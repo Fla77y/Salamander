@@ -34,6 +34,7 @@
 
 //    - option to define your own messages; otherwise just copy it into the code
 
+#ifndef RENAMER_WIDE_REGEX
 const char* RegExpErrorText(CRegExpErrors err)
 {
     CALL_STACK_MESSAGE_NONE
@@ -97,6 +98,28 @@ const char* RegExpErrorText(CRegExpErrors err)
  * The first byte of the regexp internal "program" is actually this magic
  * number; the start node begins in the second byte.
  */
+#endif
+
+#ifndef RENAMER_WIDE_REGEX
+#define RX_TEXT(text) text
+#define RX_BITMAP_UNITS 32
+#define RX_ALPHABET_SIZE 256
+#define RX_BITMAP_SHIFT 3
+#define RX_BITMAP_MASK 7
+#define RX_BITMAP_ALL 0xFF
+#define RX_NODE_SIZE 3
+#define RX_PROGRAM_LIMIT 32767L
+#else
+#define RX_TEXT(text) L##text
+#define RX_BITMAP_UNITS 4096
+#define RX_ALPHABET_SIZE 65536
+#define RX_BITMAP_SHIFT 4
+#define RX_BITMAP_MASK 15
+#define RX_BITMAP_ALL 0xFFFF
+#define RX_NODE_SIZE 5
+#define RX_PROGRAM_LIMIT (16L * 1024 * 1024)
+#endif
+
 #define MAGIC ((char)0234)
 
 /*
@@ -199,14 +222,22 @@ const char* RegExpErrorText(CRegExpErrors err)
  * but allows patterns to get big without disasters.
  */
 #define OP(p) (*(p))
+#ifndef RENAMER_WIDE_REGEX
 #define NEXT(p) (((*((p) + 1) & 0377) << 8) + (*((p) + 2) & 0377))
-#define OPERAND(p) ((p) + 3)
+#else
+#define NEXT(p) ((((p)[1] & 255) << 24) | (((p)[2] & 255) << 16) | (((p)[3] & 255) << 8) | ((p)[4] & 255))
+#endif
+#define OPERAND(p) ((p) + RX_NODE_SIZE)
 
 /*
  * Utility definitions.
  */
 #ifndef CHARBITS
+#ifdef RENAMER_WIDE_REGEX
+#define UCHARAT(p) ((int)*(p))
+#else
 #define UCHARAT(p) ((int)*(unsigned char*)(p))
+#endif
 #else
 #define UCHARAT(p) ((int)*(p) & CHARBITS)
 #endif
@@ -217,9 +248,9 @@ const char* RegExpErrorText(CRegExpErrors err)
         return (NULL); \
     }
 #define ISMULT(c) ((c) == '*' || (c) == '+' || (c) == '?')
-#define META "^$.[()|?+*\\"
+#define META RX_TEXT("^$.[()|?+*\\")
 
-#define INCLASS(b, c) (b[c >> 3] & (1 << (c & 0x07)))
+#define INCLASS(b, c) (b[(c) >> RX_BITMAP_SHIFT] & (1u << ((c) & RX_BITMAP_MASK)))
 
 /*
  * Flags to be passed up and down.
@@ -230,12 +261,12 @@ const char* RegExpErrorText(CRegExpErrors err)
 #define WORST 0     /* Worst case. */
 
 // often used POSIX character classes
-const char* Word = "word:]";
-const char* NonWord = "^word:]";
-const char* Space = "space:]";
-const char* NonSpace = "^space:]";
-const char* Digit = "digit:]";
-const char* NonDigit = "^digit:]";
+const char* Word = RX_TEXT("word:]");
+const char* NonWord = RX_TEXT("^word:]");
+const char* Space = RX_TEXT("space:]");
+const char* NonSpace = RX_TEXT("^space:]");
+const char* Digit = RX_TEXT("digit:]");
+const char* NonDigit = RX_TEXT("^digit:]");
 
 /*
  - regcomp - compile a regular expression into internal code
@@ -280,20 +311,27 @@ BOOL CRegExp::RegComp(char* exp, unsigned options)
     }
 
     /* Small enough for pointer-storage convention? */
-    if (RegSize >= 32767L) /* Probably could be 65535L. */
+    if (RegSize >= RX_PROGRAM_LIMIT)
     {
         State = reeTooBig;
         return FALSE;
     }
 
     /* Allocate space. */
-    Program = (char*)realloc(Program, (unsigned)RegSize);
-    Startp = (char**)realloc(Startp, sizeof(char*) * SubExpCount * 2);
-    if (!Program || !Startp)
+    char* newProgram = (char*)realloc(Program, (size_t)RegSize * sizeof(char));
+    if (!newProgram)
     {
         State = reeLowMemory;
         return FALSE;
     }
+    Program = newProgram;
+    char** newStartp = (char**)realloc(Startp, sizeof(char*) * SubExpCount * 2);
+    if (!newStartp)
+    {
+        State = reeLowMemory;
+        return FALSE;
+    }
+    Startp = newStartp;
     Endp = Startp + SubExpCount;
 
     /* Second pass: emit code. */
@@ -312,7 +350,6 @@ BOOL CRegExp::RegComp(char* exp, unsigned options)
     RegMust = NULL;
     RegMLen = 0;
     scan = Program + 1; /* First BRANCH. */
-    int op = OP(RegNext(scan));
     if (OP(RegNext(scan)) == END)
     { /* Only one top-level choice. */
         scan = OPERAND(scan);
@@ -412,7 +449,8 @@ char* CRegExp::RegExt(int paren /* Parenthesized? */, int* flagp, int* fixedwp)
                 FAIL(reeBadFixedWidthLookBehind);
             if (RegCode != &RegDummy)
             {
-                *(unsigned short*)OPERAND(ret) = (unsigned short)*fixedwp;
+                OPERAND(ret)[0] = (char)(*fixedwp & 0xFF);
+                OPERAND(ret)[1] = (char)((*fixedwp >> 8) & 0xFF);
                 // (ret+3)[0] = (char) (*fixedwp & 0xFF);
                 // (ret+3)[1] = (char) ((*fixedwp >> 8) & 0xFF);
             }
@@ -462,7 +500,7 @@ char* CRegExp::Reg(int paren /* Parenthesized? */,
     char* ret;
     char* br;
     char* ender;
-    int parno;
+    int parno = 0;
     int flags;
     int fixedw;
 
@@ -480,7 +518,7 @@ char* CRegExp::Reg(int paren /* Parenthesized? */,
             parno = SubExpCount;
             SubExpCount++;
             ret = RegNode((char)(OPEN));
-            RegC(parno);
+            RegC((char)parno);
         }
         else
             ret = NULL;
@@ -521,7 +559,7 @@ char* CRegExp::Reg(int paren /* Parenthesized? */,
         else
         {
             ender = RegNode(CLOSE);
-            RegC(parno);
+            RegC((char)parno);
         }
     }
     else
@@ -718,7 +756,7 @@ char* CRegExp::RegAtom(int* flagp, int* fixedw)
         }
         ret = RegNode(ANYOF);
         if (RegCode != &RegDummy)
-            memset(RegCode, 0, 32);
+            memset(RegCode, 0, RX_BITMAP_UNITS);
         if (*RegParse == ':' && IsPosixClass(RegParse + 1))
         {
             if (!RegPosixClass(RegParse + 1))
@@ -743,7 +781,7 @@ char* CRegExp::RegAtom(int* flagp, int* fixedw)
                     {
                         if (*RegParse == '\0')
                             FAIL(reeUnmatchedBracket);
-                        _class = lastchar + 1;
+                        _class = static_cast<char>(lastchar + 1);
                         if (*RegParse == '\\')
                         {
                             RegParse++;
@@ -752,12 +790,12 @@ char* CRegExp::RegAtom(int* flagp, int* fixedw)
                                 FAIL(State);
                         }
                         else
-                            classend = *RegParse + 1;
+                            classend = static_cast<char>(*RegParse + 1);
                         for (; _class != classend; _class++)
                         {
                             RegClass(_class, RegCode);
                             if (Caseles)
-                                RegClass(InvertCase(_class), RegCode);
+                                RegClass(static_cast<char>(InvertCase(_class)), RegCode);
                         }
                         RegParse++;
                         lastchar = -1;
@@ -815,7 +853,7 @@ char* CRegExp::RegAtom(int* flagp, int* fixedw)
                         {
                             RegClass((char)lastchar, RegCode);
                             if (Caseles)
-                                RegClass(InvertCase((char)lastchar), RegCode);
+                                RegClass(static_cast<char>(InvertCase(static_cast<char>(lastchar))), RegCode);
                         }
                         RegParse++;
                     }
@@ -830,13 +868,13 @@ char* CRegExp::RegAtom(int* flagp, int* fixedw)
             if (comp)
             {
                 int i;
-                for (i = 31; i >= 0; i--)
+                for (i = RX_BITMAP_UNITS - 1; i >= 0; i--)
                     RegCode[i] = ~RegCode[i];
             }
-            RegCode += 32;
+            RegCode += RX_BITMAP_UNITS;
         }
         else
-            RegSize += 32;
+            RegSize += RX_BITMAP_UNITS;
         *flagp |= HASWIDTH | SIMPLE;
         *fixedw = 1;
     }
@@ -882,12 +920,12 @@ char* CRegExp::RegAtom(int* flagp, int* fixedw)
         LCLASS:
             ret = RegNode(ANYOF);
             if (RegCode != &RegDummy)
-                memset(RegCode, 0, 32);
+                memset(RegCode, 0, RX_BITMAP_UNITS);
             RegPosixClass(classname);
             if (RegCode != &RegDummy)
-                RegCode += 32;
+                RegCode += RX_BITMAP_UNITS;
             else
-                RegSize += 32;
+                RegSize += RX_BITMAP_UNITS;
             goto LENDSLASH;
         }
 
@@ -967,14 +1005,14 @@ char* CRegExp::RegNode(char op) /* Location. */
     ret = RegCode;
     if (ret == &RegDummy)
     {
-        RegSize += 3;
+        RegSize += RX_NODE_SIZE;
         return (ret);
     }
 
     ptr = ret;
     *ptr++ = op;
-    *ptr++ = '\0'; /* Null "next" pointer. */
-    *ptr++ = '\0';
+    for (int i = 1; i < RX_NODE_SIZE; ++i)
+        *ptr++ = '\0'; /* Null "next" pointer. */
     RegCode = ptr;
 
     return (ret);
@@ -1006,20 +1044,20 @@ void CRegExp::RegInsert(char op, char* opnd)
 
     if (RegCode == &RegDummy)
     {
-        RegSize += 3;
+        RegSize += RX_NODE_SIZE;
         return;
     }
 
     src = RegCode;
-    RegCode += 3;
+    RegCode += RX_NODE_SIZE;
     dst = RegCode;
     while (src > opnd)
         *--dst = *--src;
 
     place = opnd; /* Op node, where operand used to be. */
     *place++ = op;
-    *place++ = '\0';
-    *place++ = '\0';
+    for (int i = 1; i < RX_NODE_SIZE; ++i)
+        *place++ = '\0';
 }
 
 /*
@@ -1049,8 +1087,8 @@ void CRegExp::RegTail(char* p, char* val)
         offset = (int)(scan - val);
     else
         offset = (int)(val - scan);
-    *(scan + 1) = (char)((offset >> 8) & 0377);
-    *(scan + 2) = (char)(offset & 0377);
+    for (int i = 1; i < RX_NODE_SIZE; ++i)
+        scan[i] = (char)((offset >> ((RX_NODE_SIZE - i - 1) * 8)) & 255);
 }
 
 /*
@@ -1091,25 +1129,25 @@ struct CPosixClass
 
 CPosixClass PosixClasses[] =
     {
-        {"alnum:]", C1_ALPHA | C1_DIGIT, 0},
-        {"alpha:]", C1_ALPHA, 0},
-        {"ascii:]", 0, PC_ASCII},
-        {"cntrl:]", C1_CNTRL, 0},
+        {RX_TEXT("alnum:]"), C1_ALPHA | C1_DIGIT, 0},
+        {RX_TEXT("alpha:]"), C1_ALPHA, 0},
+        {RX_TEXT("ascii:]"), 0, PC_ASCII},
+        {RX_TEXT("cntrl:]"), C1_CNTRL, 0},
         {Digit, C1_DIGIT, 0},
-        {"graph:]", C1_PUNCT | C1_ALPHA | C1_DIGIT, 0},
-        {"lower:]", C1_LOWER, 0},
-        {"print:]", C1_PUNCT | C1_ALPHA | C1_DIGIT | C1_BLANK, 0},
-        {"punct:]", C1_PUNCT, 0},
+        {RX_TEXT("graph:]"), C1_PUNCT | C1_ALPHA | C1_DIGIT, 0},
+        {RX_TEXT("lower:]"), C1_LOWER, 0},
+        {RX_TEXT("print:]"), C1_PUNCT | C1_ALPHA | C1_DIGIT | C1_BLANK, 0},
+        {RX_TEXT("punct:]"), C1_PUNCT, 0},
         {Space, C1_SPACE, 0},
-        {"upper:]", C1_UPPER, 0},
+        {RX_TEXT("upper:]"), C1_UPPER, 0},
         {Word, C1_ALPHA | C1_DIGIT, PC_WORD},
-        {"xdigit:]", C1_XDIGIT, 0},
+        {RX_TEXT("xdigit:]"), C1_XDIGIT, 0},
         {NULL, C1_XDIGIT, 0}};
 
 int CRegExp::RegPosixClass(const char* scan)
 {
     CALL_STACK_MESSAGE_NONE
-    char tmpclass[32];
+    char tmpclass[RX_BITMAP_UNITS];
     int comp = 0;
 
     if (*scan == '^')
@@ -1127,14 +1165,14 @@ int CRegExp::RegPosixClass(const char* scan)
         return 0;
     }
 
-    memset(tmpclass, 0, 32);
+    memset(tmpclass, 0, RX_BITMAP_UNITS);
     int c;
-    for (c = 0; c < 256; c++)
+    for (c = 0; c < RX_ALPHABET_SIZE; c++)
         if (CType[c] & cls->Type)
         {
             RegClass((char)c, tmpclass);
             if (Caseles)
-                RegClass(InvertCase(c), tmpclass);
+                RegClass(static_cast<char>(InvertCase(static_cast<char>(c))), tmpclass);
         }
 
     switch (cls->ID)
@@ -1142,8 +1180,8 @@ int CRegExp::RegPosixClass(const char* scan)
     case PC_ASCII:
     {
         int i;
-        for (i = 0; i < 16; i++)
-            tmpclass[i] = 0xFF;
+        for (i = 0; i < 128 / (sizeof(char) * 8); i++)
+            tmpclass[i] = RX_BITMAP_ALL;
         break;
     }
     case PC_WORD:
@@ -1156,14 +1194,14 @@ int CRegExp::RegPosixClass(const char* scan)
     if (comp)
     {
         int i;
-        for (i = 31; i >= 0; i--)
+        for (i = RX_BITMAP_UNITS - 1; i >= 0; i--)
             tmpclass[i] = ~tmpclass[i];
     }
 
     if (RegCode != &RegDummy)
     {
         int i;
-        for (i = 31; i >= 0; i--)
+        for (i = RX_BITMAP_UNITS - 1; i >= 0; i--)
             RegCode[i] |= tmpclass[i];
     }
     return 1;
@@ -1202,9 +1240,9 @@ char CRegExp::GetEscapedChar()
             State = reeExpectingXDigit;
             return 0;
         }
-        ret = HexToNumber(*RegParse) << 4;
+        ret = static_cast<char>(HexToNumber(*RegParse) << 4);
         RegParse++;
-        ret += HexToNumber(*RegParse);
+        ret = static_cast<char>(ret + HexToNumber(*RegParse));
         return ret;
     }
     }
@@ -1667,7 +1705,7 @@ int CRegExp::RegMatch(char* prog) /* 0 failure, 1 success */
             char* save;
 
             save = RegInput;
-            RegInput -= *(unsigned short*)(OPERAND(scan));
+            RegInput -= OPERAND(scan)[0] | (OPERAND(scan)[1] << 8);
             if (RegInput < RegBol || !RegMatch(OPERAND(scan) + 2))
                 return (0);
             RegInput = save;
@@ -1679,7 +1717,7 @@ int CRegExp::RegMatch(char* prog) /* 0 failure, 1 success */
             char* save;
 
             save = RegInput;
-            RegInput -= *(unsigned short*)(OPERAND(scan));
+            RegInput -= OPERAND(scan)[0] | (OPERAND(scan)[1] << 8);
             if (RegInput >= RegBol && RegMatch(OPERAND(scan) + 2))
                 return (0);
             RegInput = save;

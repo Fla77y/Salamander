@@ -39,12 +39,20 @@ $header = 'src/plugins/renamer/crenamer.h'
 $counter = 'src/plugins/renamer/crename2.cpp'
 $nl = [string][char]10
 $types = @(
+    Get-ProductDefinition $header 'struct CSourceFile' '};'
     Get-ProductDefinition $header 'enum CChangeCase' '};'
     Get-ProductDefinition $header 'enum CRenameSpec' '};'
     Get-ProductDefinition $header 'enum CRenamerErrorType' '};'
     Get-ProductDefinition $header 'struct CExecuteNewNameParam' '};'
 )
 $definitions = @(
+    Get-ProductDefinition $rename 'void CSourceFile::SetWideName(const WCHAR* name)'
+    Get-ProductDefinition $rename 'static std::wstring SourceNameFromAnsi(const char* name)'
+    Get-ProductDefinition $rename 'CSourceFile::CSourceFile(const WIN32_FIND_DATAW& data, const WCHAR* fullName)'
+    Get-ProductDefinition $rename 'CSourceFile::CSourceFile(CSourceFile* orig)'
+    Get-ProductDefinition $rename 'CSourceFile::CSourceFile(CSourceFile* orig, const char* newName)'
+    Get-ProductDefinition $rename 'CSourceFile::~CSourceFile()'
+    Get-ProductDefinition 'src/plugins/renamer/rendlg2.cpp' 'static void SwapCycleName(CSourceFile* file, CSourceFile* replacement)'
     Get-ProductDefinition $utils ('const char*' + $nl + 'StrQChr(const char* start, const char* end, char q, char c)')
     Get-ProductDefinition $utils 'BOOL IsValidInt(const char* begin, const char* end, BOOL isSigned)'
     Get-ProductDefinition $utils 'BOOL IsValidFloat(const char* begin, const char* end)'
@@ -66,6 +74,38 @@ $generatedTypes = Join-Path $work 'renamer_native_types.inc'
 [IO.File]::WriteAllText($generatedTypes,($types -join ($nl + $nl)) + $nl,[Text.UTF8Encoding]::new($false))
 $generated = Join-Path $work 'renamer_native_product.inc'
 [IO.File]::WriteAllText($generated,($definitions -join ($nl + $nl)) + $nl,[Text.UTF8Encoding]::new($false))
+$unicodeDefinitions = @(
+    Get-ProductDefinition $rename 'void CSourceFile::SetWideName(const WCHAR* name)'
+    Get-ProductDefinition $rename 'static std::wstring SourceNameFromAnsi(const char* name)'
+    Get-ProductDefinition $rename 'CSourceFile::CSourceFile(const WIN32_FIND_DATAW& data, const WCHAR* fullName)'
+    Get-ProductDefinition $rename 'CSourceFile::~CSourceFile()'
+    Get-ProductDefinition $rename 'void CRenamerOptions::Reset(BOOL soft)'
+    Get-ProductDefinition $utils 'int ReadManualLineWide(HWND edit, int index, TBuffer<WCHAR>& result)'
+    Get-ProductDefinition $utils 'BOOL CBuffer::Reserve(size_t size)'
+    Get-ProductDefinition $utils 'int GetRegExpErrorID(CRegExpErrors err)'
+    Get-ProductDefinition 'src/plugins/renamer/regexp.cpp' 'const char* RegExpErrorText(CRegExpErrors err)'
+)
+$wideSupport = 'src/plugins/renamer/wide_support.cpp'
+$unicodeSupport = @(
+    Get-ProductDefinition $wideSupport 'BOOL EncodeText(const std::wstring& text, TextEncoding encoding, std::string& bytes)'
+    Get-ProductDefinition $wideSupport 'BOOL DecodeText(const char* bytes, size_t length, TextEncoding encoding, std::wstring& text)'
+    Get-ProductDefinition $wideSupport 'BOOL ReadManualBytes(HWND edit, BOOL forEditor, std::string& bytes, TextEncoding& encoding)'
+    Get-ProductDefinition $wideSupport 'BOOL SetManualBytes(HWND edit, const char* bytes, size_t length, TextEncoding encoding, BOOL undo)'
+    Get-ProductDefinition $wideSupport 'std::wstring FromAnsi(const char* text)'
+    Get-ProductDefinition $wideSupport 'BOOL LoadString(HKEY key, const char* name, std::wstring& value, CSalamanderRegistryAbstract* registry)'
+    Get-ProductDefinition $wideSupport 'BOOL SaveString(HKEY key, const char* name, const std::wstring& value, CSalamanderRegistryAbstract* registry)'
+    Get-ProductDefinition $wideSupport 'BOOL ToLegacy(const std::wstring& value, char* buffer, size_t capacity)'
+    Get-ProductDefinition $wideSupport 'int SalPrintf(WCHAR* buffer, unsigned capacity, const WCHAR* format, ...)'
+    Get-ProductDefinition $wideSupport 'const WCHAR* StrQChr(const WCHAR* start, const WCHAR* end, WCHAR quote, WCHAR separator)'
+    Get-ProductDefinition $wideSupport 'BOOL IsValidInt(const WCHAR* begin, const WCHAR* end, BOOL isSigned)'
+    Get-ProductDefinition $wideSupport 'BOOL IsValidFloat(const WCHAR* begin, const WCHAR* end)'
+    Get-ProductDefinition $wideSupport 'std::wstring ApiPath(const WCHAR* path)'
+    Get-ProductDefinition $wideSupport 'BOOL Move(const WCHAR* source, const WCHAR* target, DWORD* error)'
+    Get-ProductDefinition $wideSupport 'DWORD Attributes(const WCHAR* path)'
+)
+[IO.File]::WriteAllText((Join-Path $work 'renamer_unicode_product.inc'),
+    ($unicodeDefinitions -join ($nl+$nl)) + $nl + 'namespace RenamerWide {' + $nl +
+    ($unicodeSupport -join ($nl+$nl)) + $nl + '}' + $nl,[Text.UTF8Encoding]::new($false))
 $test = Join-Path $repository 'tools\tests\renamer_native_contracts.cpp'
 $shared = Join-Path $repository 'src\plugins\shared'
 $flags = if ($Configuration -eq 'Debug') { '/MDd /Od /Zi /D_DEBUG' } else { '/MD /O2 /DNDEBUG' }
@@ -81,6 +121,49 @@ $cmd = Join-Path $work 'compile.cmd'
         ' /I"' + $work + '" /I"' + $shared + '" /Fo"renamer_native_contracts.obj" /Fd"renamer_native_contracts.pdb" /Fe"renamer_native_contracts.exe" "' + $test + '" user32.lib')
     'exit /b %errorlevel%'
 ) | Set-Content -LiteralPath $cmd -Encoding Ascii
+$unicodeCmd = Join-Path $work 'compile-unicode.cmd'
+$plugin = Join-Path $repository 'src\plugins\renamer'
+$unicodeTest = Join-Path $repository 'tools\tests\renamer_unicode_contracts.cpp'
+# Reuse the independent, unchanged GUI rule corpus even when the desktop is
+# unavailable. These native checks do not count as execution of GUI cases.
+$hostCases = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Renamer-HostCases.ps1'))
+$caseFunction = [regex]::Match($hostCases, '(?ms)^function Get-RenamerCase \{.*?^\}')
+if (-not $caseFunction.Success) { throw 'Renamer GUI rule corpus missing.' }
+. ([scriptblock]::Create($caseFunction.Value))
+function Convert-CppWideLiteral([string]$Value) {
+    return 'L"' + $Value.Replace('\','\\').Replace('"','\"').Replace("`r",'\r').Replace("`n",'\n') + '"'
+}
+$ruleRows = @(
+    foreach ($caseName in [regex]::Matches($caseFunction.Value, "(?m)^        '([^']+)' =")) {
+        $RenamerHostCase = $caseName.Groups[1].Value
+        $plan = Get-RenamerCase
+        if ($plan.Manual) { continue }
+        $counterIndex = 0
+        foreach ($index in $plan.Preview) {
+            $values = @($RenamerHostCase, $plan.Old[$index], $plan.NewName, $plan.Search, $plan.Replace,
+                        $plan.New[$index]) | ForEach-Object { Convert-CppWideLiteral ([string]$_) }
+            $flags = @([int]$plan.Sensitive,[int]$plan.Once,[int]$plan.Whole,[int]$plan.Regex,
+                       [int]$plan.Exclude,[int]$plan.NameCase,[int]$plan.ExtCase,$counterIndex,[int]([string]::IsNullOrEmpty($plan.Error)))
+            '{' + ($values -join ',') + ',' + ($flags -join ',') + '},'
+            $counterIndex++
+        }
+    }
+)
+if ($ruleRows.Count -lt 100) { throw 'Incomplete independent GUI rule corpus.' }
+[IO.File]::WriteAllText((Join-Path $work 'renamer_legacy_rules.inc'),
+    ($ruleRows -join $nl), [Text.UTF8Encoding]::new($false))
+@(
+    '@echo off'
+    'call "%~1" >nul'
+    'if errorlevel 1 exit /b 1'
+    ('cl.exe /nologo /W4 /Gy /J /std:c++17 /EHsc /utf-8 /DCALLSTK_DISABLE /D_CRT_SECURE_NO_WARNINGS /DWINVER=0x0601 /D_WIN32_WINNT=0x0601 ' + $flags +
+        ' /I"' + $work + '" /I"' + $shared + '" /I"' + (Join-Path $shared 'lukas') + '" /I"' + $plugin +
+        '" /Fd"renamer_unicode_contracts.pdb" /Fe"renamer_unicode_contracts.exe" "' + $unicodeTest +
+        '" "' + (Join-Path $plugin 'wide_rules.cpp') + '" "' + (Join-Path $plugin 'wide_regex.cpp') +
+        '" "' + (Join-Path $shared 'winliblt.cpp') + '" "' + (Join-Path $shared 'dbg.cpp') +
+        '" user32.lib comctl32.lib gdi32.lib /link /OPT:REF')
+    'exit /b %errorlevel%'
+) | Set-Content -LiteralPath $unicodeCmd -Encoding Ascii
 
 Write-Host "Renamer native source contracts: $Configuration x64, $($definitions.Count + $types.Count) exact current definitions."
 Write-Host "Diagnostic build directory: $work"
@@ -90,6 +173,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Renamer native compilation failed: $LASTEXITCODE" }
     & (Join-Path $work 'renamer_native_contracts.exe')
     if ($LASTEXITCODE -ne 0) { throw "Renamer native contracts failed: $LASTEXITCODE" }
+    & cmd.exe /d /c compile-unicode.cmd $Vcvars64
+    if ($LASTEXITCODE -ne 0) { throw "Renamer linked UTF-16 compilation failed: $LASTEXITCODE" }
+    & (Join-Path $work 'renamer_unicode_contracts.exe') $work
+    if ($LASTEXITCODE -ne 0) { throw "Renamer linked UTF-16 contracts failed: $LASTEXITCODE" }
     Write-Host "PASS: Renamer native $Configuration x64."
 }
 finally { Pop-Location }

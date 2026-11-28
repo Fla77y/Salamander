@@ -2,3 +2,4 @@ LIBRARY renamer.spl
 
 EXPORTS SalamanderPluginEntry
 EXPORTS SalamanderPluginGetReqVer
+EXPORTS SalamanderPluginQueryUnicodeMenu

@@ -59,9 +59,22 @@ public static class RenamerHostNative
     private static bool Match(IntPtr dlg, uint pid)
     {
         return Owned(dlg,pid) && IsWindowVisible(dlg) && ClassIs(dlg,"#32770") &&
-            Text(dlg)=="Batch Rename" && Control(dlg,pid,104,"SysListView32")!=IntPtr.Zero &&
+            RenamerTitle(dlg,pid) && Control(dlg,pid,104,"SysListView32")!=IntPtr.Zero &&
             Control(dlg,pid,106,"ComboBox")!=IntPtr.Zero && Control(dlg,pid,108,"ComboBox")!=IntPtr.Zero &&
             Control(dlg,pid,109,"ComboBox")!=IntPtr.Zero && Control(dlg,pid,1,"Button")!=IntPtr.Zero;
+    }
+    private static bool RenamerTitle(IntPtr dlg, uint pid)
+    {
+        string title=Text(dlg);
+        if(title=="Batch Rename") return true;
+        if(title!="[#] Batch Rename [#]") return false;
+        // Sandboxie decorates top-level captions outside the application.
+        // Accept its exact decoration only with the injector in this verified
+        // process. Control identities and all behavior assertions stay exact.
+        using(var process=System.Diagnostics.Process.GetProcessById(checked((int)pid)))
+            foreach(System.Diagnostics.ProcessModule module in process.Modules)
+                if(String.Equals(module.ModuleName,"SbieDll.dll",StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
     }
     public static IntPtr Find(uint pid)
     {

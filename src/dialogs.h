@@ -387,6 +387,7 @@ protected:
 class CFileErrorDlg : public CCommonDialog
 {
 public:
+    const WCHAR* FileW = nullptr; // borrowed for the synchronous dialog only
     CFileErrorDlg(HWND parent, const char* caption, const char* file, const char* error,
                   BOOL noSkip = FALSE, int altRes = 0);
 
@@ -468,6 +469,8 @@ protected:
 class COverwriteDlg : public CCommonDialog
 {
 public:
+    const WCHAR* SourceNameW = nullptr;
+    const WCHAR* TargetNameW = nullptr;
     COverwriteDlg(HWND parent, const char* sourceName, const char* sourceAttr,
                   const char* targetName, const char* targetAttr, BOOL yesnocancel = FALSE,
                   BOOL dirOverwrite = FALSE);
@@ -487,6 +490,7 @@ protected:
 class CHiddenOrSystemDlg : public CCommonDialog
 {
 public:
+    const WCHAR* NameW = nullptr;
     CHiddenOrSystemDlg(HWND parent, const char* caption, const char* name,
                        const char* error, BOOL yesnocancel = FALSE, BOOL yesallcancel = FALSE);
 

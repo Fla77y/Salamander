@@ -536,7 +536,7 @@ HWND CSalamanderGeneral::GetMsgBoxParent()
 }
 
 int DialogError(HWND parent, DWORD flags, const char* fileName,
-                const char* error, const char* title)
+                const char* error, const char* title, const WCHAR* fileNameW)
 {
     HWND mainWnd = GetWndToFlash(parent);
     DWORD resID;
@@ -577,9 +577,10 @@ int DialogError(HWND parent, DWORD flags, const char* fileName,
         return DIALOG_FAIL;
     }
     }
-    int res = (int)CFileErrorDlg(parent, title != NULL ? title : ::LoadStr(IDS_ERRORTITLE),
-                                 fileName, error, noSkip, resID)
-                  .Execute();
+    CFileErrorDlg dialog(parent, title != NULL ? title : ::LoadStr(IDS_ERRORTITLE),
+                         fileName, error, noSkip, resID);
+    dialog.FileW = fileNameW;
+    int res = (int)dialog.Execute();
     if (mainWnd != NULL)
         FlashWindow(mainWnd, FALSE);
     switch (res)
@@ -614,7 +615,8 @@ int CSalamanderGeneral::DialogError(HWND parent, DWORD flags, const char* fileNa
 }
 
 int DialogOverwrite(HWND parent, DWORD flags, const char* fileName1, const char* fileData1,
-                    const char* fileName2, const char* fileData2)
+                    const char* fileName2, const char* fileData2,
+                    const WCHAR* fileName1W, const WCHAR* fileName2W)
 {
     HWND mainWnd = GetWndToFlash(parent);
     BOOL yesnocancel;
@@ -639,7 +641,10 @@ int DialogOverwrite(HWND parent, DWORD flags, const char* fileName1, const char*
     }
     }
 
-    int res = (int)COverwriteDlg(parent, fileName1, fileData1, fileName2, fileData2, yesnocancel).Execute();
+    COverwriteDlg dialog(parent, fileName1, fileData1, fileName2, fileData2, yesnocancel);
+    dialog.SourceNameW = fileName1W;
+    dialog.TargetNameW = fileName2W;
+    int res = (int)dialog.Execute();
     if (mainWnd != NULL)
         FlashWindow(mainWnd, FALSE);
     switch (res)
@@ -680,7 +685,7 @@ int CSalamanderGeneral::DialogOverwrite(HWND parent, DWORD flags, const char* fi
 }
 
 int DialogQuestion(HWND parent, DWORD flags, const char* fileName,
-                   const char* question, const char* title)
+                   const char* question, const char* title, const WCHAR* fileNameW)
 {
     HWND mainWnd = GetWndToFlash(parent);
     BOOL yesnocancel, yesallcancel;
@@ -713,9 +718,10 @@ int DialogQuestion(HWND parent, DWORD flags, const char* fileName,
         return DIALOG_FAIL;
     }
     }
-    int res = (int)CHiddenOrSystemDlg(parent, title != NULL ? title : ::LoadStr(IDS_QUESTION), fileName,
-                                      question, yesnocancel, yesallcancel)
-                  .Execute();
+    CHiddenOrSystemDlg dialog(parent, title != NULL ? title : ::LoadStr(IDS_QUESTION), fileName,
+                              question, yesnocancel, yesallcancel);
+    dialog.NameW = fileNameW;
+    int res = (int)dialog.Execute();
     if (mainWnd != NULL)
         FlashWindow(mainWnd, FALSE);
     switch (res)

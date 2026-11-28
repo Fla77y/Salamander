@@ -3,6 +3,49 @@
 
 #include "precomp.h"
 
+namespace
+{
+BOOL WINAPI CanExecuteUnicodeMenu(int id)
+{
+    return id == MID_RENAME;
+}
+
+BOOL WINAPI ExecuteUnicodeMenu(HWND parent, int id, DWORD,
+                              const SalamanderSdk::UnicodeMenuSelectionV2* selection)
+{
+    if (id != MID_RENAME || !selection)
+        return FALSE;
+    PARENT(parent);
+    try
+    {
+        SG->GetConfigParameter(SALCFG_ALWAYSONTOP, &AlwaysOnTop, sizeof(AlwaysOnTop), NULL);
+        // The constructor copies all borrowed selection text synchronously.
+        CRenamerDialogThread* thread = new CRenamerDialogThread(selection);
+        if (!thread->Create(ThreadQueue))
+            delete thread;
+    }
+    catch (const std::bad_alloc&)
+    {
+        Error(IDS_LOWMEM);
+    }
+    // Retain the legacy selection, including when the dialog cannot start.
+    return FALSE;
+}
+}
+
+extern "C" BOOL WINAPI SalamanderPluginQueryUnicodeMenu(
+    DWORD version, DWORD capacity, SalamanderSdk::UnicodeMenuV2* output)
+{
+    if (version != SalamanderSdk::UnicodeMenuVersion2 ||
+        capacity < sizeof(*output) || !output)
+        return FALSE;
+    const SalamanderSdk::UnicodeMenuV2 extension{
+        sizeof(extension), SalamanderSdk::UnicodeMenuVersion2,
+        CanExecuteUnicodeMenu, ExecuteUnicodeMenu};
+    *output = extension;
+    return TRUE;
+}
+
 // ****************************************************************************
 //
 // CPluginInterfaceForMenuExt

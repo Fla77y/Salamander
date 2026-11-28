@@ -8,6 +8,97 @@
 // CSourceFile
 //
 
+void CSourceFile::SetWideName(const WCHAR* name)
+{
+    std::wstring full(name);
+    const size_t slash = full.find_last_of(L'\\');
+    const size_t leaf = slash == std::wstring::npos ? 0 : slash + 1;
+    const size_t dot = full.find_last_of(L'.');
+    const size_t ext = IsDir || dot == std::wstring::npos || dot < leaf ? full.size() : dot + 1;
+    FullNameW.swap(full);
+    NameOffsetW = leaf;
+    ExtOffsetW = ext;
+}
+
+static std::wstring SourceNameFromAnsi(const char* name)
+{
+    const int size = MultiByteToWideChar(CP_ACP, MB_ERR_INVALID_CHARS, name, -1, NULL, 0);
+    if (size <= 0)
+        return std::wstring();
+    std::wstring wide(size, L'\0');
+    if (MultiByteToWideChar(CP_ACP, MB_ERR_INVALID_CHARS, name, -1, &wide[0], size) != size)
+        return std::wstring();
+    wide.resize(size - 1);
+    return wide;
+}
+
+CSourceFile::CSourceFile(const WIN32_FIND_DATAW& data, const WCHAR* fullName)
+{
+    IsDir = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+    State = 0;
+    Size = CQuadWord(data.nFileSizeLow, data.nFileSizeHigh);
+    Attr = data.dwFileAttributes;
+    FileTimeToLocalFileTime(&data.ftLastWriteTime, &LastWrite);
+    SetWideName(fullName);
+
+    // No best-fit name is ever made available to the legacy operation path.
+    // Empty legacy storage is deliberately distinguishable from a filename.
+    const int bytes = WideCharToMultiByte(CP_ACP, 0, fullName, -1, NULL, 0, NULL, NULL);
+    std::string ansi;
+    if (bytes > 0 && bytes <= MAX_PATH)
+    {
+        ansi.resize(bytes);
+        if (WideCharToMultiByte(CP_ACP, 0, fullName, -1, &ansi[0], bytes, NULL, NULL) != bytes ||
+            SourceNameFromAnsi(ansi.c_str()) != FullNameW)
+            ansi.clear();
+    }
+    FullName = _strdup(ansi.c_str());
+    if (!FullName)
+        throw std::bad_alloc();
+    NameLen = static_cast<unsigned>(strlen(FullName));
+    Name = FullName;
+    Ext = FullName + NameLen;
+    if (!ansi.empty())
+    {
+        char* slash = strrchr(FullName, '\\');
+        Name = slash ? slash + 1 : FullName;
+        char* dot = strrchr(Name, '.');
+        if (!IsDir && dot)
+            Ext = dot + 1;
+    }
+}
+
+static WIN32_FIND_DATAW SourceMetadataW(const CSourceFile* original)
+{
+    WIN32_FIND_DATAW data{};
+    data.dwFileAttributes = original->Attr;
+    data.nFileSizeLow = original->Size.LoDWord;
+    data.nFileSizeHigh = original->Size.HiDWord;
+    LocalFileTimeToFileTime(&original->LastWrite, &data.ftLastWriteTime);
+    return data;
+}
+
+CSourceFile::CSourceFile(CSourceFile* original, const WCHAR* fullName)
+    : CSourceFile(SourceMetadataW(original), fullName)
+{
+    LastWrite = original->LastWrite;
+}
+
+CSourceFile* CSourceFile::SetName(const WCHAR* name)
+{
+    CSourceFile replacement(this, name);
+    std::swap(FullName, replacement.FullName);
+    std::swap(Name, replacement.Name);
+    std::swap(Ext, replacement.Ext);
+    unsigned length = NameLen;
+    NameLen = replacement.NameLen;
+    replacement.NameLen = length;
+    FullNameW.swap(replacement.FullNameW);
+    std::swap(NameOffsetW, replacement.NameOffsetW);
+    std::swap(ExtOffsetW, replacement.ExtOffsetW);
+    return this;
+}
+
 CSourceFile::CSourceFile(const CFileData* fileData,
                          const char* path, int pathLen, BOOL isDir)
 {
@@ -32,6 +123,7 @@ CSourceFile::CSourceFile(const CFileData* fileData,
     FileTimeToLocalFileTime(&fileData->LastWrite, &LastWrite);
     IsDir = isDir ? 1 : 0;
     State = 0;
+    SetWideName(SourceNameFromAnsi(FullName).c_str());
 }
 
 CSourceFile::CSourceFile(CSourceFile* orig)
@@ -46,6 +138,9 @@ CSourceFile::CSourceFile(CSourceFile* orig)
     NameLen = orig->NameLen;
     IsDir = orig->IsDir;
     State = 0;
+    FullNameW = orig->FullNameW;
+    NameOffsetW = orig->NameOffsetW;
+    ExtOffsetW = orig->ExtOffsetW;
 }
 
 CSourceFile::CSourceFile(CSourceFile* orig, const char* newName)
@@ -73,6 +168,7 @@ CSourceFile::CSourceFile(CSourceFile* orig, const char* newName)
     LastWrite = orig->LastWrite;
     IsDir = orig->IsDir;
     State = 0;
+    SetWideName(SourceNameFromAnsi(FullName).c_str());
 }
 
 CSourceFile::CSourceFile(WIN32_FIND_DATA& fd, const char* path, int pathLen)
@@ -96,6 +192,7 @@ CSourceFile::CSourceFile(WIN32_FIND_DATA& fd, const char* path, int pathLen)
     FileTimeToLocalFileTime(&fd.ftLastWriteTime, &LastWrite);
     IsDir = FALSE;
     State = 0;
+    SetWideName(SourceNameFromAnsi(FullName).c_str());
 }
 
 CSourceFile::~CSourceFile()
@@ -128,6 +225,7 @@ CSourceFile::SetName(const char* name)
     if (IsDir || Ext == NULL)
         Ext = iterator; // directories do not have an extension + when a file has no extension
     NameLen = iterator - FullName;
+    SetWideName(SourceNameFromAnsi(FullName).c_str());
     return this;
 }
 
@@ -153,6 +251,9 @@ void CRenamerOptions::Reset(BOOL soft)
 {
     CALL_STACK_MESSAGE_NONE
     strcpy(NewName, "$(OriginalName)");
+    WideNewName = L"$(OriginalName)";
+    WideSearchFor.clear();
+    WideReplaceWith.clear();
     SearchFor[0] = 0;
     ReplaceWith[0] = 0;
     CaseSensitive = TRUE;
@@ -183,12 +284,26 @@ BOOL CRenamerOptions::Load(HKEY regKey, CSalamanderRegistryAbstract* registry)
     registry->GetValue(regKey, CONFIG_EXTCASE, REG_DWORD, &ExtCase, sizeof(int));
     registry->GetValue(regKey, CONFIG_INCLUDEPATH, REG_DWORD, &IncludePath, sizeof(BOOL));
     registry->GetValue(regKey, CONFIG_SPEC, REG_DWORD, &Spec, sizeof(int));
+    WideNewName = SourceNameFromAnsi(NewName);
+    WideSearchFor = SourceNameFromAnsi(SearchFor);
+    WideReplaceWith = SourceNameFromAnsi(ReplaceWith);
+    RenamerWide::LoadString(regKey, CONFIG_NEWNAME, WideNewName, registry);
+    RenamerWide::LoadString(regKey, CONFIG_SEARCHFOR, WideSearchFor, registry);
+    RenamerWide::LoadString(regKey, CONFIG_REPLACEWITH, WideReplaceWith, registry);
+    RenamerWide::LoadString(regKey, "Mask", WideMask, registry);
     return TRUE;
 }
 
 BOOL CRenamerOptions::Save(HKEY regKey, CSalamanderRegistryAbstract* registry)
 {
     CALL_STACK_MESSAGE1("CRenamerOptions::Save(, )");
+    RenamerWide::ToLegacy(WideNewName, NewName, _countof(NewName));
+    RenamerWide::ToLegacy(WideSearchFor, SearchFor, _countof(SearchFor));
+    RenamerWide::ToLegacy(WideReplaceWith, ReplaceWith, _countof(ReplaceWith));
+    RenamerWide::SaveString(regKey, CONFIG_NEWNAME, WideNewName, registry);
+    RenamerWide::SaveString(regKey, CONFIG_SEARCHFOR, WideSearchFor, registry);
+    RenamerWide::SaveString(regKey, CONFIG_REPLACEWITH, WideReplaceWith, registry);
+    RenamerWide::SaveString(regKey, "Mask", WideMask, registry);
     registry->SetValue(regKey, CONFIG_NEWNAME, REG_SZ, NewName, -1);
     registry->SetValue(regKey, CONFIG_SEARCHFOR, REG_SZ, SearchFor, -1);
     registry->SetValue(regKey, CONFIG_REPLACEWITH, REG_SZ, ReplaceWith, -1);

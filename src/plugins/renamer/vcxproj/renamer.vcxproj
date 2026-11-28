@@ -149,6 +149,10 @@
     </ClCompile>
     <ClCompile Include="..\regexp.cpp">
     </ClCompile>
+    <ClCompile Include="..\wide_regex.cpp">
+    </ClCompile>
+    <ClCompile Include="..\wide_rules.cpp" />
+    <ClCompile Include="..\wide_support.cpp" />
     <ClCompile Include="..\renamer.cpp">
     </ClCompile>
     <ClCompile Include="..\rendlg.cpp">
@@ -199,6 +203,10 @@
     </ClInclude>
     <ClInclude Include="..\regexp.h">
     </ClInclude>
+    <ClInclude Include="..\wide_regex.h">
+    </ClInclude>
+    <ClInclude Include="..\wide_rules.h" />
+    <ClInclude Include="..\wide_support.h" />
     <ClInclude Include="..\regiface.h">
     </ClInclude>
     <ClInclude Include="..\renamer.h">

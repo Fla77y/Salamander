@@ -10,6 +10,7 @@ extern int DialogHeight;
 extern BOOL Maximized;
 
 extern CRenamerOptions LastOptions;
+extern std::mutex LastOptionsMutex;
 extern char LastMask[MAX_GROUPMASK];
 extern BOOL LastSubdirs;
 extern BOOL LastRemoveSourcePath;
@@ -26,8 +27,8 @@ struct CRenameScriptEntry;
 
 struct CUndoStackEntry
 {
-    char* Source;
-    char* Target;
+    WCHAR* Source;
+    WCHAR* Target;
     CSourceFile* RenamedFile;
     unsigned int IsDir : 1;
     unsigned int Blocks : 1;
@@ -36,7 +37,7 @@ struct CUndoStackEntry
     unsigned int Intermediate : 1; // undo returns to temporary name, not original
     unsigned int Independent : 1; // for path components so the undo operation can be reattached
                                   // later
-    CUndoStackEntry(char* source, char* target, CSourceFile* renamedFile,
+    CUndoStackEntry(const WCHAR* source, const WCHAR* target, CSourceFile* renamedFile,
                     BOOL isDir, BOOL blocks);
     ~CUndoStackEntry();
 };
@@ -62,6 +63,8 @@ protected:
     int PreviewY;
     HFONT ManualModeHFont;
     CSalamanderMaskGroup* SalMaskGroup;
+    Salamander::LegacyFindMasks WideMasks;
+    const SalamanderSdk::UnicodeMenuServicesV2* UnicodeServices = NULL;
     BOOL SkipAllLongNames;
     BOOL SkipAllBadDirs;
     HWND FocusHWnd;
@@ -70,10 +73,12 @@ protected:
     BOOL WaitCursor;
     BOOL CloseOnEnable;
     char TempFile[MAX_PATH];
+    RenamerWide::TextEncoding TempEncoding = RenamerWide::TextEncoding::Legacy;
 
     CPreviewWindow* Preview;
     CComboboxEdit *MaskEdit, *NewName, *SearchFor, *ReplaceWith;
     CNotifyEdit ManualEdit;
+    CManualRenameText ManualText;
     CGUIMenuPopupAbstract* MainMenu;
     CGUIMenuBarAbstract* MenuBar;
 
@@ -94,6 +99,7 @@ protected:
     BOOL SourceFilesNeedUpdate;
     DWORD LastUpdateTime;
     char Root[MAX_PATH];
+    std::wstring RootW;
     int RootLen;
 
     BOOL Errors;
@@ -108,7 +114,9 @@ protected:
     BOOL Undoing;
 
 public:
-    CRenamerDialog(HWND parent);
+    CRenamerDialog(HWND parent, const SalamanderSdk::UnicodeMenuSelectionV2* selection = NULL);
+    const SalamanderSdk::UnicodeMenuServicesV2* GetUnicodeServices() const { return UnicodeServices; }
+    BOOL HasSelection() const { return NotRenamedFiles.Count != 0; }
     ~CRenamerDialog();
     void SetZeroOnDestroy(CRenamerDialog** zeroOnDestroy)
     {
@@ -129,8 +137,9 @@ public:
     void SetWait(BOOL wait);
 
     void LoadSelection();
+    BOOL LoadWideSelection(const SalamanderSdk::UnicodeMenuSelectionV2& selection);
     void ReloadSourceFiles();
-    BOOL LoadSubdir(char* path, const char* subdir);
+    BOOL LoadSubdir(WCHAR* path, const WCHAR* subdir);
 
     BOOL ReloadManualModeEdit();
 
@@ -148,18 +157,18 @@ public:
     BOOL BuildScript(CRenameScriptEntry*& script, int& count,
                      BOOL validate, BOOL& somethingToDo);
     int GetManualModeNewName(CSourceFile* file, int index,
-                             char* newName, char*& newPart);
+                             WCHAR* newName, WCHAR*& newPart);
     void ExecuteScript(CRenameScriptEntry* script, int count);
-    BOOL MoveCycleFile(const char* source, const char* target);
+    BOOL MoveCycleFile(const WCHAR* source, const WCHAR* target);
     BOOL ExecuteCycleMove(CSourceFile* source, CSourceFile*& renamed,
-                          const char* target, BOOL stage, BOOL blocks);
+                          const WCHAR* target, BOOL stage, BOOL blocks);
     BOOL UndoCycleMove(CUndoStackEntry* entry);
     void Undo();
 
-    BOOL MoveFile(char* sourceName, char* targetName, char* newPart,
+    BOOL MoveFile(const WCHAR* sourceName, const WCHAR* targetName, const WCHAR* newPart,
                   BOOL overwrite, BOOL isDir, BOOL& skip);
-    BOOL CheckAndCreateDirectory(char* directory, char* newPart, BOOL& skip);
-    BOOL CopyFile(char* sourceName, char* targetName, BOOL overwrite,
+    BOOL CheckAndCreateDirectory(WCHAR* directory, WCHAR* newPart, BOOL& skip);
+    BOOL CopyFile(const WCHAR* sourceName, const WCHAR* targetName, BOOL overwrite,
                   BOOL& skip);
 
     BOOL ExportToTempFile();
@@ -168,6 +177,7 @@ public:
 
 protected:
     virtual INT_PTR DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam);
+    INT_PTR DialogProcImpl(UINT uMsg, WPARAM wParam, LPARAM lParam);
 
     virtual void NotifDlgJustCreated();
 
@@ -180,7 +190,7 @@ class CRenamerDialogThread : public CThread
     CRenamerDialog* Dialog;
 
 public:
-    CRenamerDialogThread();
+    CRenamerDialogThread(const SalamanderSdk::UnicodeMenuSelectionV2* selection = NULL);
     virtual ~CRenamerDialogThread()
     {
         if (Dialog)

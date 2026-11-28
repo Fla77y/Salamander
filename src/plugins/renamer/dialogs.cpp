@@ -292,6 +292,40 @@ void HistoryComboBox(CTransferInfo& ti, int id, char* text, int textMax,
     }
 }
 
+void HistoryComboBoxWide(CTransferInfo& ti, int id, std::wstring& text,
+                         std::vector<std::wstring>& history, BOOL saveHistory)
+{
+    HWND combo;
+    if (!ti.GetControl(combo, id)) return;
+    std::vector<std::wstring> snapshot;
+    if (ti.Type == ttDataFromWindow)
+    {
+        const int length = GetWindowTextLengthW(combo);
+        if (length < 0 || length >= 32768) { ti.ErrorOn(id); return; }
+        std::wstring input(length + 1, 0);
+        if (GetWindowTextW(combo, &input[0], length + 1) != length) { ti.ErrorOn(id); return; }
+        input.resize(length);
+        text.swap(input);
+        if (!saveHistory) return;
+        std::lock_guard<std::mutex> guard(WideHistoryMutex);
+        for (auto it = history.begin(); it != history.end(); ++it)
+            if (CompareStringOrdinal(it->c_str(), -1, text.c_str(), -1, TRUE) == CSTR_EQUAL)
+            { history.erase(it); break; }
+        history.insert(history.begin(), text);
+        if (history.size() > MAX_HISTORY_ENTRIES) history.resize(MAX_HISTORY_ENTRIES);
+    }
+    {
+        std::lock_guard<std::mutex> guard(WideHistoryMutex);
+        snapshot = history;
+    }
+    SendMessageW(combo, CB_RESETCONTENT, 0, 0);
+    for (const auto& item : snapshot)
+        SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(item.c_str()));
+    SendMessageW(combo, CB_LIMITTEXT, 32767, 0);
+    SetWindowTextW(combo, text.c_str());
+    if (ti.Type == ttDataToWindow) SendMessageW(combo, CB_SETEDITSEL, 0, -1);
+}
+
 void TransferCombo(CTransferInfo& ti, int id, int* comboContent, int& value)
 {
     CALL_STACK_MESSAGE3("TransferCombo(, %d, , %d)", id, value);

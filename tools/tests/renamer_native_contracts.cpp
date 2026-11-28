@@ -9,6 +9,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <commctrl.h>
 #include <algorithm>
 #include <array>
 #include <clocale>
@@ -23,6 +24,7 @@
 #include <string_view>
 
 #include "../../src/plugins/shared/lukas/str.h"
+#include "../../src/plugins/shared/spl_com.h"
 #include "../../src/plugins/renamer/renamer.rh2"
 
 // The original tracing macros are observational only. The declarations below
@@ -45,6 +47,7 @@ struct CaptureFixture
 };
 struct GeneralFixture
 {
+    char* DupStr(const char* text) { return _strdup(text); }
     int StrNICmp(const char* left, const char* right, size_t n)
     {
         return _strnicmp(left, right, n);
@@ -407,6 +410,56 @@ void BoundedCopy()
     End();
 }
 
+void WideSourceIdentity()
+{
+    Begin("UTF-16 source identity and cycle bookkeeping");
+    // Arrange: the identities include distinct normalization forms, CJK,
+    // supplementary units and a parent beyond the legacy path capacity.
+    const std::wstring parent = L"C:\\" + std::wstring(150, L'a') + L"\\" + std::wstring(150, L'b') + L"\\";
+    const std::array<std::wstring, 5> leaves{
+        L"a-\u6771\u4eac-\U0001f600.txt", L"b-\u5927\u962a-\U0001f98e.txt",
+        L"caf\u00e9.txt", L"cafe\u0301.txt", std::wstring(251, L'x') + L".txt"};
+    WIN32_FIND_DATAW data{};
+    data.nFileSizeLow = 137;
+    data.nFileSizeHigh = 1;
+    data.dwFileAttributes = FILE_ATTRIBUTE_ARCHIVE;
+    SYSTEMTIME time{};
+    time.wYear = 2024; time.wMonth = 2; time.wDay = 29;
+    Check(SystemTimeToFileTime(&time, &data.ftLastWriteTime) != FALSE, "fixture timestamp");
+    for (const auto& leaf : leaves)
+    {
+        const std::wstring full = parent + leaf;
+        // Act: construct from an exact W enumeration record and copy it.
+        CSourceFile source(data, full.c_str());
+        CSourceFile copied(&source);
+        // Assert: no normalization, ACP alias or MAX_PATH truncation.
+        Check(source.FullNameW == full, "exact long UTF-16 full name");
+        Check(source.NameW() == leaf, "exact UTF-16 leaf");
+        Check(std::wstring(source.ExtW()) == L"txt", "extension offset in UTF-16 units");
+        Check(source.FullName[0] == 0, "unrepresentable identity has no legacy alias");
+        Check(copied.FullNameW == full && copied.NameW() == leaf, "copy retains exact identity");
+        Check(copied.FullName != source.FullName, "copy owns legacy storage independently");
+        Check(copied.Size.Value == source.Size.Value && copied.Attr == source.Attr &&
+                  CompareFileTime(&copied.LastWrite, &source.LastWrite) == 0,
+              "copy retains metadata");
+    }
+    // Arrange / Act / Assert: cycle bookkeeping must move both identities
+    // together; otherwise a later Unicode undo could address a stale name.
+    CSourceFile original(data, L"C:\\old.txt");
+    CSourceFile staged(data, L"C:\\~stage.tmp");
+    SwapCycleName(&original, &staged);
+    Check(original.FullNameW == L"C:\\~stage.tmp" && strcmp(original.FullName, "C:\\~stage.tmp") == 0,
+          "staged legacy and W identity agree");
+    Check(staged.FullNameW == L"C:\\old.txt" && std::wstring(staged.NameW()) == L"old.txt",
+          "previous identity remains owned by replacement");
+    data.dwFileAttributes = FILE_ATTRIBUTE_DIRECTORY;
+    CSourceFile directory(data, L"C:\\folder.with.dot");
+    Check(directory.IsDir && *directory.ExtW() == 0, "directory has no extension");
+    CSourceFile renamed(&original, "C:\\new.txt");
+    Check(renamed.FullNameW == L"C:\\new.txt", "legacy rename rebuilds W identity");
+    End();
+}
+
 void PathsAndQuotes()
 {
     Begin("bounded quote search, path fragments and shell quoting");
@@ -509,6 +562,7 @@ int main()
     Replacement();
     BoundedCopy();
     PathsAndQuotes();
+    WideSourceIdentity();
     std::cout << "Renamer native summary: " << total-failed << " PASS / " << failed
               << " FAIL / " << total << " checks\n";
     return failed ? 1 : 0;

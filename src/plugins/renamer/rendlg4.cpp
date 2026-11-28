@@ -7,10 +7,10 @@ BOOL CRenamerDialog::ExportToTempFile()
 {
     CALL_STACK_MESSAGE1("CRenamerDialog::ExportToTempFile()");
 
-    TBuffer<char> buffer;
-    DWORD len = 0;
-    if (!ReadManualTextAnsi(ManualEdit.HWindow, buffer, len))
-        return Error(HWindow, "The rename list cannot be exported to the legacy editor without loss.");
+    std::string buffer;
+    if (!RenamerWide::ReadManualBytes(ManualEdit.HWindow, TRUE, buffer, TempEncoding))
+        return Error(IDS_WRITETEMP);
+    const DWORD len = static_cast<DWORD>(buffer.size());
 
     // create the name of the tmp file
     if (!SG->SalGetTempFileName(NULL, "SAL", TempFile, FALSE, NULL) ||
@@ -28,7 +28,7 @@ BOOL CRenamerDialog::ExportToTempFile()
     }
 
     DWORD written = 0;
-    BOOL b = WriteFile(file, buffer.Get(), len, &written, NULL) && written == len;
+    BOOL b = WriteFile(file, buffer.data(), len, &written, NULL) && written == len;
 
     CloseHandle(file);
 
@@ -80,8 +80,8 @@ BOOL CRenamerDialog::ImportFromTempFile()
     if (b)
     {
         buffer.Get()[size.LoDWord] = 0;
-        b = SetManualTextFromAnsi(ManualEdit.HWindow, buffer.Get(),
-                                  size.LoDWord, TRUE, FALSE);
+        b = RenamerWide::SetManualBytes(ManualEdit.HWindow, buffer.Get(),
+                                        size.LoDWord, TempEncoding, FALSE);
     }
     if (!b)
         Error(IDS_READTEMP);
@@ -152,8 +152,12 @@ BOOL CRenamerDialog::ExecuteCommand(const char* command)
     CQuadWord size;
     BOOL ret = TRUE;
     DWORD len = 0;
-    if (!ReadManualTextAnsi(ManualEdit.HWindow, buffer, len))
-        return Error(HWindow, "The rename list cannot be passed to the legacy filter without loss.");
+    std::string input;
+    std::wstring commandLine = RenamerWide::FromAnsi(cmdLine);
+    RenamerWide::TextEncoding encoding;
+    if (!RenamerWide::ReadManualBytes(ManualEdit.HWindow, FALSE, input, encoding))
+        return Error(IDS_WRITEPIPE);
+    len = static_cast<DWORD>(input.size());
 
     // so the handles can be inherited
     saAttr.nLength = sizeof(SECURITY_ATTRIBUTES);
@@ -196,20 +200,19 @@ BOOL CRenamerDialog::ExecuteCommand(const char* command)
         goto LERROR;
     }
 
-    STARTUPINFO si;
+    STARTUPINFOW si;
     PROCESS_INFORMATION pi;
-    memset(&si, 0, sizeof(STARTUPINFO));
-    si.cb = sizeof(STARTUPINFO);
-    si.lpTitle = cmdLine;
+    memset(&si, 0, sizeof(si));
+    si.cb = sizeof(si);
     si.dwFlags = STARTF_USESHOWWINDOW | STARTF_USESTDHANDLES;
     si.wShowWindow = SW_SHOWMINIMIZED;
     si.hStdInput = inPipeRd;
     si.hStdOutput = outFile;
     si.hStdError = errFile;
 
-    if (!CreateProcess(NULL, cmdLine, NULL, NULL, TRUE,
+    if (!CreateProcessW(NULL, &commandLine[0], NULL, NULL, TRUE,
                        CREATE_DEFAULT_ERROR_MODE | NORMAL_PRIORITY_CLASS,
-                       NULL, *Root ? Root : NULL, &si, &pi))
+                       NULL, RootW.empty() ? NULL : RootW.c_str(), &si, &pi))
     {
         ret = Error(IDS_PROCESS);
         goto LERROR;
@@ -219,7 +222,7 @@ BOOL CRenamerDialog::ExecuteCommand(const char* command)
     inPipeRd = INVALID_HANDLE_VALUE;
 
     DWORD written;
-    if (!WriteFile(inPipeWrDup, buffer.Get(), len, &written, NULL) || written != len)
+    if (!WriteFile(inPipeWrDup, input.data(), len, &written, NULL) || written != len)
     {
         if (GetLastError() != ERROR_BROKEN_PIPE)
             ret = Error(IDS_WRITEPIPE);
@@ -293,8 +296,8 @@ BOOL CRenamerDialog::ExecuteCommand(const char* command)
     if (ReadFile(outFile, buffer.Get(), size.LoDWord, &read, NULL) && read == size.LoDWord)
     {
         buffer.Get()[size.LoDWord] = 0;
-        if (!SetManualTextFromAnsi(ManualEdit.HWindow, buffer.Get(),
-                                    size.LoDWord, TRUE, TRUE))
+        if (!RenamerWide::SetManualBytes(ManualEdit.HWindow, buffer.Get(),
+                                         size.LoDWord, encoding, TRUE))
         {
             ret = Error(IDS_READTEMP);
             goto LERROR;

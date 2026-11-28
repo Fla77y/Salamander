@@ -8,8 +8,8 @@ char DirText[100];
 
 CPreviewWindow::CPreviewWindow(CRenamerDialog* renamerDialog)
     : RenamerOptions(renamerDialog->RenamerOptions),
-      Renamer(renamerDialog->Root, renamerDialog->RootLen),
-      Root(renamerDialog->Root),
+      Renamer(renamerDialog->RootW, renamerDialog->RootLen),
+      Root(renamerDialog->RootW),
       RootLen(renamerDialog->RootLen),
       SourceFiles(renamerDialog->SourceFiles),
       SourceFilesValid(renamerDialog->SourceFilesValid)
@@ -89,6 +89,8 @@ void CPreviewWindow::Update(BOOL force)
     }
     else
         TransferError = TRUE;
+    if (RenamerDialog->ManualMode && !RenamerDialog->ManualText.Capture(RenamerDialog->ManualEdit.HWindow))
+        TransferError = TRUE;
 
     CachedItem = -1;
 
@@ -116,31 +118,22 @@ void CPreviewWindow::Update(BOOL force)
 
 void CPreviewWindow::GetDispInfo(LV_DISPINFO* info)
 {
-    CALL_STACK_MESSAGE1("CPreviewWindow::GetDispInfo()");
-    // TRACE_I("get-disp-info item=" << info->item.iItem <<
-    //     " subitem=" << info->item.iSubItem <<
-    //     (info->item.mask & LVIF_IMAGE ? " image" : "") <<
-    //     (info->item.mask & LVIF_TEXT ? " text" : ""));
-
-    if (info->item.iItem < SourceFiles.Count)
+    auto& item = info->item;
+    if (item.iItem < 0 || item.iItem >= SourceFiles.Count) return;
+    const WCHAR* text = GetItemTextW(item.iItem, item.iSubItem);
+    if (item.mask & LVIF_IMAGE)
     {
-        if (info->item.mask & LVIF_IMAGE)
-        {
-            if (CachedItem != info->item.iItem)
-                GetItemText(info->item.iItem, CI_NEWNAME);
-            info->item.iImage =
-                NewNameValid ? (SourceFiles[info->item.iItem]->IsDir ? ILS_DIRECTORY : ILS_FILE) : ILS_WARNING;
-        }
-        if (info->item.mask & LVIF_TEXT)
-            info->item.pszText = GetItemText(info->item.iItem, info->item.iSubItem);
+        GetItemTextW(item.iItem, CI_NEWNAME);
+        item.iImage = !NewNameValid ? ILS_WARNING : SourceFiles[item.iItem]->IsDir ? ILS_DIRECTORY : ILS_FILE;
     }
-    else
+    if (item.mask & LVIF_TEXT)
     {
-        static char emptyBuffer[] = "";
-        if (info->item.mask & LVIF_IMAGE)
-            info->item.iImage = ILS_FILE;
-        if (info->item.mask & LVIF_TEXT)
-            info->item.pszText = emptyBuffer;
+        const int bytes = WideCharToMultiByte(CP_ACP, 0, text, -1, NULL, 0, NULL, NULL);
+        static char empty[] = "";
+        item.pszText = empty;
+        if (bytes > 0 && AnsiText.Reserve(bytes) &&
+            WideCharToMultiByte(CP_ACP, 0, text, -1, AnsiText.Get(), bytes, NULL, NULL) == bytes)
+            item.pszText = AnsiText.Get();
     }
 }
 
@@ -151,7 +144,7 @@ void CPreviewWindow::GetDispInfoW(NMLVDISPINFOW* info)
     if (request.mask & LVIF_IMAGE)
     {
         if (inRange && CachedItem != request.iItem)
-            GetItemText(request.iItem, CI_NEWNAME);
+            GetItemTextW(request.iItem, CI_NEWNAME);
         request.iImage = inRange && !NewNameValid ? ILS_WARNING :
             (inRange && SourceFiles[request.iItem]->IsDir ? ILS_DIRECTORY : ILS_FILE);
     }
@@ -162,22 +155,7 @@ void CPreviewWindow::GetDispInfoW(NMLVDISPINFOW* info)
     const WCHAR* text = empty;
     if (inRange)
     {
-        // Keep the same owner-data list and legacy validity/colour logic.
-        // Manual proposals must be displayed as entered, even if the still
-        // ANSI execution engine cannot address them yet.
-        if (request.iSubItem == CI_NEWNAME && RenamerDialog->ManualMode &&
-            ReadManualLineWide(RenamerDialog->ManualEdit.HWindow, request.iItem, WideText) >= 0)
-        {
-            text = WideText.Get();
-        }
-        else
-        {
-            const char* ansi = GetItemText(request.iItem, request.iSubItem);
-            const int units = MultiByteToWideChar(GetACP(), 0, ansi, -1, NULL, 0);
-            if (units > 0 && WideText.Reserve(units) &&
-                MultiByteToWideChar(GetACP(), 0, ansi, -1, WideText.Get(), units) == units)
-                text = WideText.Get();
-        }
+        text = GetItemTextW(request.iItem, request.iSubItem);
     }
     if (request.pszText && request.pszText != LPSTR_TEXTCALLBACKW && request.cchTextMax > 0)
     {
@@ -196,25 +174,25 @@ void CPreviewWindow::GetDispInfoW(NMLVDISPINFOW* info)
         request.pszText = const_cast<WCHAR*>(text);
 }
 
-char* CPreviewWindow::GetItemText(int index, int subItem)
+const WCHAR* CPreviewWindow::GetItemTextW(int index, int subItem)
 {
-    CALL_STACK_MESSAGE3("CPreviewWindow::GetItemText(%d, %d)", index, subItem);
+    
     CSourceFile* item = SourceFiles[index];
-    static char emptyBuffer[] = "";
-    char* ret = emptyBuffer;
+    static WCHAR emptyBuffer[] = L"";
+    const WCHAR* ret = emptyBuffer;
     switch (subItem)
     {
     case CI_OLDNAME:
         switch (RenamerOptions.Spec)
         {
         case rsFileName:
-            ret = item->Name;
+            ret = item->NameW();
             break;
         case rsRelativePath:
-            ret = StripRoot(item->FullName, RootLen);
+            ret = RenamerWide::StripRoot(item->FullNameW.c_str(), RootLen);
             break;
         case rsFullPath:
-            ret = item->FullName;
+            ret = item->FullNameW.c_str();
             break;
         }
         break;
@@ -225,19 +203,19 @@ char* CPreviewWindow::GetItemText(int index, int subItem)
             NewNameValid = FALSE;
             if (RenamerDialog->ManualMode)
             {
-                const int l = ReadManualLineAnsi(RenamerDialog->ManualEdit.HWindow,
-                                                     index, NewNameCache, MAX_PATH);
-                if (l == -2)
-                    strcpy(NewNameCache, "<Name requires Unicode rename engine>");
-                else if (l < 0)
-                    SalPrintf(NewNameCache, MAX_PATH, LoadStr(IDS_GENERICERR), LoadStr(IDS_EXP_SMALLBUFFER));
-                else
+                TBuffer<WCHAR> line;
+                const int l = TransferError ? -1 : RenamerDialog->ManualText.CopyLine(index, line);
+                if (l >= 0)
+                {
+                    wmemcpy(NewNameCache, line.Get(), l + 1);
                     NewNameValid = ValidateFileName(NewNameCache, l, RenamerOptions.Spec, NULL, NULL);
+                }
+                else wcscpy(NewNameCache, L"<Invalid rename list>");
             }
             else
             {
                 if (TransferError)
-                    strcpy(NewNameCache, LoadStr(IDS_TRANSFERERROR));
+                    wcscpy(NewNameCache, RenamerWide::FromAnsi(LoadStr(IDS_TRANSFERERROR)).c_str());
                 else
                 {
                     if (Renamer.IsGood())
@@ -245,7 +223,7 @@ char* CPreviewWindow::GetItemText(int index, int subItem)
                         int l = Renamer.Rename(item, index, NewNameCache, FALSE);
                         if (l < 0)
                         {
-                            SalPrintf(NewNameCache, MAX_PATH, LoadStr(IDS_GENERICERR), LoadStr(IDS_EXP_SMALLBUFFER));
+                            RenamerWide::SalPrintf(NewNameCache, 32768, RenamerWide::FromAnsi(LoadStr(IDS_GENERICERR)).c_str(), RenamerWide::FromAnsi(LoadStr(IDS_EXP_SMALLBUFFER)).c_str());
                         }
                         else
                         {
@@ -255,28 +233,28 @@ char* CPreviewWindow::GetItemText(int index, int subItem)
                     else
                     {
                         int error, errorPos1, errorPos2;
-                        CRenamerErrorType errorType;
+                        RenamerWide::CRenamerErrorType errorType;
                         Renamer.GetError(error, errorPos1, errorPos2, errorType);
                         int et;
                         switch (errorType)
                         {
-                        case retNewName:
+                        case RenamerWide::retNewName:
                             et = IDS_NEWNAMEERR;
                             break;
-                        case retBMSearch:
+                        case RenamerWide::retBMSearch:
                             et = IDS_BMERR;
                             break;
-                        case retRegExp:
+                        case RenamerWide::retRegExp:
                             et = IDS_REGEXPERR;
                             break;
-                        case retReplacePattern:
+                        case RenamerWide::retReplacePattern:
                             et = IDS_REPLACEERR;
                             break;
                         default:
                             et = IDS_GENERICERR;
                             break;
                         }
-                        SalPrintf(NewNameCache, MAX_PATH, LoadStr(et), LoadStr(error));
+                        RenamerWide::SalPrintf(NewNameCache, 32768, RenamerWide::FromAnsi(LoadStr(et)).c_str(), RenamerWide::FromAnsi(LoadStr(error)).c_str());
                     }
                 }
             }
@@ -290,17 +268,17 @@ char* CPreviewWindow::GetItemText(int index, int subItem)
         {
         case rsFileName:
         {
-            lstrcpyn(TextBuffer, item->FullName, _countof(TextBuffer));
-            if (item->NameLen < _countof(TextBuffer) ||
-                strchr(item->FullName + _countof(TextBuffer) - 1, '\\') == NULL)
+            wcsncpy_s(TextBuffer, item->FullNameW.c_str(), _TRUNCATE);
+            if (item->FullNameW.size() < _countof(TextBuffer) ||
+                wcschr(item->FullNameW.c_str() + _countof(TextBuffer) - 1, L'\\') == NULL)
             {
-                SG->CutDirectory(TextBuffer);
+                RenamerWide::CutDirectory(TextBuffer);
             }
             ret = TextBuffer;
             break;
         }
         case rsRelativePath:
-            ret = Root;
+            ret = Root.c_str();
             break;
         case rsFullPath:
             break;
@@ -311,11 +289,14 @@ char* CPreviewWindow::GetItemText(int index, int subItem)
     {
         if (item->IsDir)
         {
-            ret = DirText;
+            wcscpy(TextBuffer, RenamerWide::FromAnsi(DirText).c_str());
+            ret = TextBuffer;
         }
         else
         {
-            SG->NumberToStr(TextBuffer, item->Size);
+            char number[100];
+            SG->NumberToStr(number, item->Size);
+            wcscpy(TextBuffer, RenamerWide::FromAnsi(number).c_str());
             ret = TextBuffer;
         }
         break;
@@ -326,8 +307,8 @@ char* CPreviewWindow::GetItemText(int index, int subItem)
         // TODO: what time do we get from Salamander? what time do we get from FindXXFile?
         SYSTEMTIME st;
         FileTimeToSystemTime(&item->LastWrite, &st);
-        if (!GetDateFormat(LOCALE_USER_DEFAULT, DATE_SHORTDATE, &st, NULL, TextBuffer, 100))
-            SalPrintf(TextBuffer, 100, "%u.%u.%u", st.wDay, st.wMonth, st.wYear);
+        if (!GetDateFormatW(LOCALE_USER_DEFAULT, DATE_SHORTDATE, &st, NULL, TextBuffer, 100))
+            RenamerWide::SalPrintf(TextBuffer, 100, L"%u.%u.%u", st.wDay, st.wMonth, st.wYear);
         ret = TextBuffer;
         break;
     }
@@ -336,8 +317,8 @@ char* CPreviewWindow::GetItemText(int index, int subItem)
     {
         SYSTEMTIME st;
         FileTimeToSystemTime(&item->LastWrite, &st);
-        if (!GetTimeFormat(LOCALE_USER_DEFAULT, 0, &st, NULL, TextBuffer, 100))
-            SalPrintf(TextBuffer, 100, "%d:%d:%d", st.wHour, st.wMinute, st.wSecond);
+        if (!GetTimeFormatW(LOCALE_USER_DEFAULT, 0, &st, NULL, TextBuffer, 100))
+            RenamerWide::SalPrintf(TextBuffer, 100, L"%d:%d:%d", st.wHour, st.wMinute, st.wSecond);
         ret = TextBuffer;
         break;
     }
@@ -381,7 +362,7 @@ BOOL CPreviewWindow::CustomDraw(LPNMLVCUSTOMDRAW cd, LRESULT& result)
         }
 
         if (subItem == CI_NEWNAME &&
-            strcmp(GetItemText(item, CI_OLDNAME), GetItemText(item, CI_NEWNAME)) == 0)
+            wcscmp(GetItemTextW(item, CI_OLDNAME), GetItemTextW(item, CI_NEWNAME)) == 0)
             cd->clrText = GetSysColor(COLOR_GRAYTEXT);
         else
             cd->clrText = GetSysColor(COLOR_WINDOWTEXT);
@@ -432,16 +413,16 @@ int CPreviewWindow::CompareFunc(CSourceFile* f1, CSourceFile* f2, int sortBy)
                 switch (RenamerOptions.Spec)
                 {
                 case rsFileName:
-                    res = SG->RegSetStrICmp(f1->Name, f2->Name);
+                    res = RenamerWide::CompareNames(f1->NameW(), wcslen(f1->NameW()), f2->NameW(), wcslen(f2->NameW()), TRUE);
                     if (!res)
-                        res = SG->RegSetStrCmp(f1->Name, f2->Name);
+                        res = RenamerWide::CompareNames(f1->NameW(), wcslen(f1->NameW()), f2->NameW(), wcslen(f2->NameW()), FALSE);
                     break;
 
                 case rsFullPath:
                 case rsRelativePath:
-                    res = SG->RegSetStrICmp(f1->FullName, f2->FullName);
+                    res = RenamerWide::CompareNames(f1->FullNameW.c_str(), f1->FullNameW.size(), f2->FullNameW.c_str(), f2->FullNameW.size(), TRUE);
                     if (!res)
-                        res = SG->RegSetStrCmp(f1->FullName, f2->FullName);
+                        res = RenamerWide::CompareNames(f1->FullNameW.c_str(), f1->FullNameW.size(), f2->FullNameW.c_str(), f2->FullNameW.size(), FALSE);
                     break;
                 }
             }
@@ -456,11 +437,9 @@ int CPreviewWindow::CompareFunc(CSourceFile* f1, CSourceFile* f2, int sortBy)
             {
             case rsFileName:
             {
-                res = SG->RegSetStrICmpEx(f1->FullName, (int)(f1->FullName - f1->Name),
-                                          f2->FullName, (int)(f2->FullName - f2->Name), NULL);
+                res = RenamerWide::CompareNames(f1->FullNameW.c_str(), f1->NameOffsetW, f2->FullNameW.c_str(), f2->NameOffsetW, TRUE);
                 if (!res)
-                    res = SG->RegSetStrCmpEx(f1->FullName, (int)(f1->FullName - f1->Name),
-                                             f2->FullName, (int)(f2->FullName - f2->Name), NULL);
+                    res = RenamerWide::CompareNames(f1->FullNameW.c_str(), f1->NameOffsetW, f2->FullNameW.c_str(), f2->NameOffsetW, FALSE);
                 break;
             }
             case rsRelativePath:

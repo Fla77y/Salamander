@@ -3,35 +3,34 @@
 
 #include "precomp.h"
 
-BOOL CRenamerDialog::MoveFile(char* sourceName, char* targetName, char* newPart,
+BOOL CRenamerDialog::MoveFile(const WCHAR* sourceName, const WCHAR* targetName, const WCHAR* newPart,
                               BOOL overwrite, BOOL isDir, BOOL& skip)
 {
-    CALL_STACK_MESSAGE4("CRenamerDialog::MoveFile(, , , %d, %d, %d)", overwrite,
-                        isDir, skip);
+    
     // create the path
-    char dir[MAX_PATH];
-    strcpy(dir, targetName);
-    SG->CutDirectory(dir);
+    WCHAR dir[32768];
+    wcscpy(dir, targetName);
+    RenamerWide::CutDirectory(dir);
     if (!CheckAndCreateDirectory(dir, dir + (newPart - targetName), skip))
         return FALSE;
 
     // perform the move
-    if (SG->HasTheSameRootPath(sourceName, targetName))
+    if (RenamerWide::SameRoot(sourceName, targetName))
     {
         while (1)
         {
             DWORD err = 0;
-            if (SG->StrICmp(sourceName, targetName) == 0 &&
-                    strcmp(
-                        SG->SalPathFindFileName(sourceName),
-                        SG->SalPathFindFileName(targetName)) == 0 ||
-                SG->SalMoveFile(sourceName, targetName, &err))
+            if (RenamerWide::IdentityCompare(sourceName, targetName) == 0 &&
+                    wcscmp(
+                        RenamerWide::FileName(sourceName),
+                        RenamerWide::FileName(targetName)) == 0 ||
+                RenamerWide::Move(sourceName, targetName, &err))
                 return TRUE; // success
 
             if ((err == ERROR_ALREADY_EXISTS || err == ERROR_FILE_EXISTS) &&
-                SG->StrICmp(sourceName, targetName) != 0)
+                RenamerWide::IdentityCompare(sourceName, targetName) != 0)
             {
-                DWORD attr = SG->SalGetFileAttributes(targetName);
+                DWORD attr = RenamerWide::Attributes(targetName);
                 if (attr != 0xFFFFFFFF && attr & FILE_ATTRIBUTE_DIRECTORY) // cannot overwrite a directory
                 {
                     return FileError(HWindow, targetName,
@@ -44,10 +43,35 @@ BOOL CRenamerDialog::MoveFile(char* sourceName, char* targetName, char* newPart,
                                    IDS_CNFRM_SHOVERWRITE, IDS_OVEWWRITETITLE, &skip, &Silent))
                     return FALSE;
 
-                SG->ClearReadOnlyAttr(targetName); // so it can be deleted ...
+                // Existing confirmed-overwrite contract: BuildScript sets
+                // 'overwrite' only after FileOverwrite accepts the target;
+                // a racing target goes through the same confirmation above.
+                // The unchanged AdvancedOverwrite* host tests explicitly
+                // click Yes and require both originals after a locked-source
+                // failure. Replace the old delete-then-rename for regular
+                // files with one kernel rename so that failure keeps target
+                // bytes. This does not enable unconfirmed overwrites.
+                if (!isDir)
+                {
+                    const auto from = RenamerWide::ApiPath(sourceName);
+                    const auto to = RenamerWide::ApiPath(targetName);
+                    while (true)
+                    {
+                        RenamerWide::ClearReadOnly(targetName);
+                        if (MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING))
+                            return TRUE;
+                        const DWORD error = GetLastError();
+                        if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_READONLY))
+                            SetFileAttributesW(to.c_str(), attr);
+                        SetLastError(error);
+                        if (!FileError(HWindow, sourceName, IDS_MOVEERROR, TRUE, &skip, &SkipAllMove, IDS_ERROR))
+                            return FALSE;
+                    }
+                }
+                RenamerWide::ClearReadOnly(targetName); // so it can be deleted ...
                 while (1)
                 {
-                    if (DeleteFile(targetName))
+                    if (DeleteFileW(RenamerWide::ApiPath(targetName).c_str()))
                         break;
 
                     if (!FileError(HWindow, targetName, IDS_OVERWRITEERROR,
@@ -73,37 +97,37 @@ BOOL CRenamerDialog::MoveFile(char* sourceName, char* targetName, char* newPart,
         if (!CopyFile(sourceName, targetName, overwrite, skip))
             return FALSE;
         // we still need to clean up the file from the sources
-        SG->ClearReadOnlyAttr(sourceName); // so it can be deleted ...
+        RenamerWide::ClearReadOnly(sourceName); // so it can be deleted ...
         while (1)
         {
-            if (DeleteFile(sourceName))
+            if (DeleteFileW(RenamerWide::ApiPath(sourceName).c_str()))
                 break;
 
             if (!FileError(HWindow, sourceName, IDS_DELETEERROR,
                            TRUE, &skip, &SkipAllDeleteErr, IDS_ERROR))
-                return skip;
+                return FALSE; // a remaining source is never a successful move
         }
         return TRUE;
     }
 }
 
-BOOL CRenamerDialog::CheckAndCreateDirectory(char* directory, char* newPart, BOOL& skip)
+BOOL CRenamerDialog::CheckAndCreateDirectory(WCHAR* directory, WCHAR* newPart, BOOL& skip)
 {
-    CALL_STACK_MESSAGE2("CRenamerDialog::CheckAndCreateDirectory(, , %d)", skip);
-    WIN32_FIND_DATA fd;
+    
+    WIN32_FIND_DATAW fd;
     HANDLE f;
-    char* directoryEnd = directory + strlen(directory);
+    WCHAR* directoryEnd = directory + wcslen(directory);
 
     // skip drives
-    char *start = directory, *end;
-    if (start[0] == '\\' && start[1] == '\\') // UNC
+    WCHAR *start = directory, *end;
+    if (start[0] == L'\\' && start[1] == L'\\') // UNC
     {
         start += 2;
-        while (*start != 0 && *start != '\\')
+        while (*start != 0 && *start != L'\\')
             start++;
         if (*start != 0)
             start++; // '\\'
-        while (*start != 0 && *start != '\\')
+        while (*start != 0 && *start != L'\\')
             start++;
         start++;
     }
@@ -115,23 +139,23 @@ BOOL CRenamerDialog::CheckAndCreateDirectory(char* directory, char* newPart, BOO
     // existing part
     while (start < directoryEnd)
     {
-        end = (char*)GetNextPathComponent(start);
+        end = (WCHAR*)RenamerWide::GetNextPathComponent(start);
         *end = 0;
-        f = FindFirstFile(directory, &fd);
+        f = FindFirstFileW(RenamerWide::ApiPath(directory).c_str(), &fd);
         if (f == INVALID_HANDLE_VALUE)
             goto CREATE_PATH;
         else
         {
             FindClose(f);
             // adjust the case of the name
-            if (strcmp(start, fd.cFileName))
+            if (wcscmp(start, fd.cFileName))
             {
-                char old[MAX_PATH];
-                memcpy(old, directory, start - directory);
-                strcpy(old + (start - directory), fd.cFileName);
+                WCHAR old[32768];
+                wmemcpy(old, directory, start - directory);
+                wcscpy(old + (start - directory), fd.cFileName);
                 while (1)
                 {
-                    if (SG->SalMoveFile(old, directory, NULL))
+                    if (RenamerWide::Move(old, directory, NULL))
                     {
                         if (!Undoing)
                             UndoStack.Add(new CUndoStackEntry(directory, old, NULL, FALSE, FALSE));
@@ -148,19 +172,19 @@ BOOL CRenamerDialog::CheckAndCreateDirectory(char* directory, char* newPart, BOO
                 }
             }
         }
-        *end = '\\';
+        *end = L'\\';
         start = end + 1;
     }
     // non-existing part
     while (start < directoryEnd)
     {
-        end = (char*)GetNextPathComponent(start);
+        end = (WCHAR*)RenamerWide::GetNextPathComponent(start);
         *end = 0;
     CREATE_PATH:
 
         while (1)
         {
-            if (CreateDirectory(directory, NULL))
+            if (CreateDirectoryW(RenamerWide::ApiPath(directory).c_str(), NULL))
             {
                 if (!Undoing)
                     UndoStack.Add(new CUndoStackEntry(directory, NULL, NULL, FALSE, FALSE));
@@ -171,17 +195,17 @@ BOOL CRenamerDialog::CheckAndCreateDirectory(char* directory, char* newPart, BOO
                            TRUE, &skip, &SkipAllCreateDir, IDS_ERROR))
                 return FALSE;
         }
-        *end = '\\';
+        *end = L'\\';
         start = end + 1;
     }
     return TRUE;
 }
 
-BOOL CRenamerDialog::CopyFile(char* sourceName, char* targetName, BOOL overwrite,
+BOOL CRenamerDialog::CopyFile(const WCHAR* sourceName, const WCHAR* targetName, BOOL overwrite,
                               BOOL& skip)
 {
-    CALL_STACK_MESSAGE3("CRenamerDialog::CopyFile(, , %d, %d)", overwrite, skip);
-    char buffer[OPERATION_BUFFER];
+    
+    BYTE buffer[OPERATION_BUFFER];
 
     CQuadWord operationDone;
 
@@ -192,7 +216,7 @@ COPY_AGAIN:
 
     while (1)
     {
-        in = CreateFile(sourceName, GENERIC_READ,
+        in = CreateFileW(RenamerWide::ApiPath(sourceName).c_str(), GENERIC_READ,
                         FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
                         OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
         if (in != INVALID_HANDLE_VALUE)
@@ -200,7 +224,7 @@ COPY_AGAIN:
             HANDLE out;
             while (1)
             {
-                out = CreateFile(targetName, GENERIC_WRITE, 0, NULL,
+                out = CreateFileW(RenamerWide::ApiPath(targetName).c_str(), GENERIC_WRITE, 0, NULL,
                                  CREATE_NEW, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
                 if (out != INVALID_HANDLE_VALUE)
                 {
@@ -230,14 +254,14 @@ COPY_AGAIN:
                                             CloseHandle(in);
                                         if (out != NULL)
                                             CloseHandle(out);
-                                        DeleteFile(targetName);
+                                        DeleteFileW(RenamerWide::ApiPath(targetName).c_str());
                                         return FALSE;
                                     }
 
                                     // retry
                                     if (out != NULL)
                                         CloseHandle(out); // close the invalid handle
-                                    out = CreateFile(targetName, GENERIC_WRITE, 0, NULL,
+                                    out = CreateFileW(RenamerWide::ApiPath(targetName).c_str(), GENERIC_WRITE, 0, NULL,
                                                      OPEN_ALWAYS, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
                                     if (out != INVALID_HANDLE_VALUE) // opened, now set the offset
                                     {
@@ -248,7 +272,7 @@ COPY_AGAIN:
                                         { // cannot get the size or the file is too small, start over
                                             CloseHandle(in);
                                             CloseHandle(out);
-                                            DeleteFile(targetName);
+                                            DeleteFileW(RenamerWide::ApiPath(targetName).c_str());
                                             goto COPY_AGAIN;
                                         }
                                         else // success (the file is large enough), set the offset
@@ -263,7 +287,7 @@ COPY_AGAIN:
                                             { // cannot set the offset, start over
                                                 CloseHandle(in);
                                                 CloseHandle(out);
-                                                DeleteFile(targetName);
+                                                DeleteFileW(RenamerWide::ApiPath(targetName).c_str());
                                                 goto COPY_AGAIN;
                                             }
                                             break;
@@ -289,13 +313,13 @@ COPY_AGAIN:
                                         CloseHandle(in);
                                     if (out != NULL)
                                         CloseHandle(out);
-                                    DeleteFile(targetName);
+                                    DeleteFileW(RenamerWide::ApiPath(targetName).c_str());
                                     return FALSE;
                                 }
 
                                 if (in != NULL)
                                     CloseHandle(in); // close the invalid handle
-                                in = CreateFile(sourceName, GENERIC_READ,
+                                in = CreateFileW(RenamerWide::ApiPath(sourceName).c_str(), GENERIC_READ,
                                                 FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
                                                 OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
                                 if (in != INVALID_HANDLE_VALUE) // opened, now set the offset
@@ -307,7 +331,7 @@ COPY_AGAIN:
                                     { // cannot get the size or the file is too small, start over
                                         CloseHandle(in);
                                         CloseHandle(out);
-                                        DeleteFile(targetName);
+                                        DeleteFileW(RenamerWide::ApiPath(targetName).c_str());
                                         goto COPY_AGAIN;
                                     }
                                     else // success (the file is large enough), set the offset
@@ -322,7 +346,7 @@ COPY_AGAIN:
                                         { // cannot set the offset, start over
                                             CloseHandle(in);
                                             CloseHandle(out);
-                                            DeleteFile(targetName);
+                                            DeleteFileW(RenamerWide::ApiPath(targetName).c_str());
                                             goto COPY_AGAIN;
                                         }
                                         break;
@@ -344,15 +368,15 @@ COPY_AGAIN:
                     CloseHandle(out);
 
                     DWORD attr;
-                    attr = SG->SalGetFileAttributes(sourceName);
+                    attr = RenamerWide::Attributes(sourceName);
                     if (attr != -1)
-                        SetFileAttributes(targetName, attr | FILE_ATTRIBUTE_ARCHIVE);
+                        SetFileAttributesW(RenamerWide::ApiPath(targetName).c_str(), attr | FILE_ATTRIBUTE_ARCHIVE);
                     return TRUE;
                 }
                 else
                 {
                     DWORD err = GetLastError();
-                    DWORD attr = SG->SalGetFileAttributes(targetName);
+                    DWORD attr = RenamerWide::Attributes(targetName);
                     if (err == ERROR_FILE_EXISTS || err == ERROR_ALREADY_EXISTS)
                     {
                         // overwrite the file?
@@ -369,10 +393,10 @@ COPY_AGAIN:
                         if (attr != 0xFFFFFFFF && (attr & FILE_ATTRIBUTE_READONLY))
                         {
                             readonly = TRUE;
-                            SetFileAttributes(targetName, attr & (~FILE_ATTRIBUTE_READONLY));
+                            SetFileAttributesW(RenamerWide::ApiPath(targetName).c_str(), attr & (~FILE_ATTRIBUTE_READONLY));
                         }
 
-                        out = CreateFile(targetName, GENERIC_WRITE, 0, NULL,
+                        out = CreateFileW(RenamerWide::ApiPath(targetName).c_str(), GENERIC_WRITE, 0, NULL,
                                          OPEN_ALWAYS, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
 
                         if (out != INVALID_HANDLE_VALUE)
@@ -387,7 +411,7 @@ COPY_AGAIN:
                         {
                             err = GetLastError();
                             if (readonly)
-                                SetFileAttributes(targetName, attr);
+                                SetFileAttributesW(RenamerWide::ApiPath(targetName).c_str(), attr);
                             goto NORMAL_ERROR;
                         }
                     }

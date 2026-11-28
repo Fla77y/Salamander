@@ -108,7 +108,7 @@ if ($LargeUnicodeCopyCase -ne 'Copy' -and -not $LargeUnicodeCopyOnly) {
 if ($ZipHostMutation -and $ZipHostEncryption -ne 'None') { throw 'ZIP mutation requires the unencrypted ZIP host scenario.' }
 if ($RenamerHostCase) {
     foreach ($parameter in $PSBoundParameters.Keys) {
-        if ($parameter -notin @('SalamanderExe','RenamerHostCase','KeepFixture','TimeoutSeconds','StartupReadyTimeoutSeconds')) {
+        if ($parameter -notin @('SalamanderExe','RenamerHostCase','KeepFixture','TimeoutSeconds','StartupReadyTimeoutSeconds','IsolatedConfiguration')) {
             throw "Renamer host tests are standalone; incompatible parameter: $parameter"
         }
     }

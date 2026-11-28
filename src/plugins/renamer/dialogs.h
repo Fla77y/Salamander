@@ -24,6 +24,10 @@ extern char* NewNameHistory[MAX_HISTORY_ENTRIES];
 extern char* SearchHistory[MAX_HISTORY_ENTRIES];
 extern char* ReplaceHistory[MAX_HISTORY_ENTRIES];
 extern char* CommandHistory[MAX_HISTORY_ENTRIES];
+extern std::vector<std::wstring> WideMaskHistory, WideNewNameHistory, WideSearchHistory, WideReplaceHistory;
+extern std::mutex WideHistoryMutex;
+void HistoryComboBoxWide(CTransferInfo& ti, int id, std::wstring& text,
+                         std::vector<std::wstring>& history, BOOL saveHistory);
 
 BOOL InitDialogs();
 void ReleaseDialogs();

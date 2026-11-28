@@ -26,19 +26,20 @@ class CPreviewWindow : public CWindow
 protected:
     CRenamerDialog* RenamerDialog;
     CRenamerOptions& RenamerOptions; // options
-    CRenamer Renamer;
+    RenamerWide::CRenamer Renamer;
 
     // data for rename operation
-    char (&Root)[MAX_PATH];
+    std::wstring& Root;
     int& RootLen;
     TIndirectArray<CSourceFile>& SourceFiles;
     BOOL& SourceFilesValid;
 
     BOOL TransferError;
     BOOL Dirty;
-    char TextBuffer[MAX_PATH];
+    WCHAR TextBuffer[32768];
     int CachedItem;
-    char NewNameCache[MAX_PATH];
+    WCHAR NewNameCache[32768];
+    TBuffer<char> AnsiText;
     TBuffer<WCHAR> WideText; // callback-owned UTF-16 display buffer
     BOOL NewNameValid;
 
@@ -54,7 +55,7 @@ public:
     void Update(BOOL force = FALSE);
     void GetDispInfo(LV_DISPINFO* info);
     void GetDispInfoW(NMLVDISPINFOW* info);
-    char* GetItemText(int index, int subItem);
+    const WCHAR* GetItemTextW(int index, int subItem);
     BOOL CustomDraw(LPNMLVCUSTOMDRAW cd, LRESULT& result);
 
     int CompareFunc(CSourceFile* f1, CSourceFile* f2, int sortBy);

@@ -3,6 +3,10 @@
 
 #pragma once
 
+// This header and regexp.cpp are instantiated once for the legacy byte
+// alphabet and once, in a private namespace, for UTF-16. The diagnostic text
+// remains in the host's language encoding in both instantiations.
+
 // ******************************************************************
 //
 // Internal RegExp routines
@@ -27,7 +31,7 @@ public:
     virtual BOOL RegExec(char* string, int length, int offset, BOOL separateThread = FALSE);
     virtual BOOL IsGood() { return State == reeNoError; }
     virtual CRegExpErrors GetState() { return State; }
-    virtual const char* GetStateText() { return RegExpErrorText(State); }
+    virtual const RegExpDiagnosticChar* GetStateText() { return ::RegExpErrorText(State); }
 
     CRegExp()
     {
@@ -68,7 +72,7 @@ private:
     void RegClass(char c, char* cls) //insert character in the class
     {
         if (RegCode != &RegDummy)
-            cls[c >> 3] |= 1 << (c & 0x07);
+            cls[c >> (sizeof(char) == 1 ? 3 : 4)] |= 1u << (c & (sizeof(char) == 1 ? 7 : 15));
     }
     int IsPosixClass(char* scan);
     int RegPosixClass(const char* scan);

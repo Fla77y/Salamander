@@ -5608,6 +5608,11 @@ MENU_TEMPLATE_ITEM AddToSystemMenu[] =
     case WM_USER_POSTMENUEXTCMD:
     {
         CPluginData* data = Plugins.GetPluginData((CPluginInterfaceAbstract*)wParam);
+        BOOL unicodeUnselect = FALSE;
+        if (data != NULL && data->GetLoaded() &&
+            data->TryExecuteUnicodeMenuItem(GetActivePanel(), HWindow,
+                                             static_cast<int>(lParam), 0, unicodeUnselect))
+            return 0;
         // Posted callbacks bypass the regular plug-in menu command gate.
         if (GetActivePanel()->HasUnsupportedLegacyPluginSelection())
         {

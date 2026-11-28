@@ -8,6 +8,7 @@ int DialogHeight;
 BOOL Maximized;
 
 CRenamerOptions LastOptions;
+std::mutex LastOptionsMutex;
 char LastMask[MAX_GROUPMASK];
 BOOL LastSubdirs;
 BOOL LastRemoveSourcePath;
@@ -25,6 +26,8 @@ char* NewNameHistory[MAX_HISTORY_ENTRIES];
 char* SearchHistory[MAX_HISTORY_ENTRIES];
 char* ReplaceHistory[MAX_HISTORY_ENTRIES];
 char* CommandHistory[MAX_HISTORY_ENTRIES];
+std::vector<std::wstring> WideMaskHistory, WideNewNameHistory, WideSearchHistory, WideReplaceHistory;
+std::mutex WideHistoryMutex;
 
 // ****************************************************************************
 //
@@ -732,7 +735,7 @@ BOOL GetRESubExp(HWND parent, char* buffer)
     return FALSE;
 }
 
-CRenamerDialog::CRenamerDialog(HWND parent)
+CRenamerDialog::CRenamerDialog(HWND parent, const SalamanderSdk::UnicodeMenuSelectionV2* selection)
     : CDialog(HLanguage, IDD_RENAME, IDD_RENAME, parent),
       RenamedFiles(32, 64),
       NotRenamedFiles(32, 64),
@@ -742,6 +745,7 @@ CRenamerDialog::CRenamerDialog(HWND parent)
     CALL_STACK_MESSAGE1("CRenamerDialog::CRenamerDialog()");
     ZeroOnDestroy = NULL;
     Preview = NULL;
+    Progress = NULL;
     MainMenu = NULL;
     MenuBar = NULL;
 
@@ -755,6 +759,7 @@ CRenamerDialog::CRenamerDialog(HWND parent)
     if (!SG->GetFilterFromPanel(PANEL_SOURCE, DefMask, MAX_GROUPMASK))
         strcpy(DefMask, "*.*");
     strcpy(Mask, DefMask);
+    RenamerOptions.WideMask = RenamerWide::FromAnsi(DefMask);
     Subdirs = FALSE;
     ProcessRenamed = FALSE;
     ProcessNotRenamed = TRUE;
@@ -770,13 +775,61 @@ CRenamerDialog::CRenamerDialog(HWND parent)
     Undoing = FALSE;
 
     // load the selection from the panel
-    LoadSelection();
+    if (selection)
+        LoadWideSelection(*selection);
+    else
+        LoadSelection();
 }
 
 CRenamerDialog::~CRenamerDialog()
 {
     CALL_STACK_MESSAGE1("CRenamerDialog::~CRenamerDialog()");
     SG->FreeSalamanderMaskGroup(SalMaskGroup);
+}
+
+static BOOL MakeRuleComboUnicode(HWND dialog, int id)
+{
+    HWND original = GetDlgItem(dialog, id);
+    if (!original) return FALSE;
+    if (IsWindowUnicode(original)) return TRUE;
+    // Conversion happens before history/text/subclasses are attached. Keep
+    // the resource's geometry, dropdown dimensions, styles, font and tab order.
+    if (GetWindowTextLengthW(original) || SendMessage(original, CB_GETCOUNT, 0, 0) > 0)
+        return FALSE;
+    RECT rect{}, dropdown{};
+    if (!GetWindowRect(original, &rect) || !SendMessage(original, CB_GETDROPPEDCONTROLRECT, 0, reinterpret_cast<LPARAM>(&dropdown)))
+        return FALSE;
+    const int height = dropdown.bottom - dropdown.top;
+    MapWindowPoints(NULL, dialog, reinterpret_cast<POINT*>(&rect), 2);
+    const DWORD style = static_cast<DWORD>(GetWindowLongPtr(original, GWL_STYLE));
+    const DWORD exStyle = static_cast<DWORD>(GetWindowLongPtr(original, GWL_EXSTYLE));
+    const HFONT font = reinterpret_cast<HFONT>(SendMessage(original, WM_GETFONT, 0, 0));
+    const LRESULT selectionHeight = SendMessage(original, CB_GETITEMHEIGHT, -1, 0);
+    const LRESULT itemHeight = SendMessage(original, CB_GETITEMHEIGHT, 0, 0);
+    const LRESULT width = SendMessage(original, CB_GETDROPPEDWIDTH, 0, 0);
+    const LRESULT extended = SendMessage(original, CB_GETEXTENDEDUI, 0, 0);
+    HWND combo = CreateWindowExW(exStyle, L"COMBOBOX", L"", style & ~WS_VISIBLE,
+        rect.left, rect.top, rect.right - rect.left, height, dialog, NULL, DLLInstance, NULL);
+    if (!combo) return FALSE;
+    SendMessageW(combo, WM_SETFONT, reinterpret_cast<WPARAM>(font), FALSE);
+    if (selectionHeight >= 0) SendMessageW(combo, CB_SETITEMHEIGHT, -1, selectionHeight);
+    if (itemHeight >= 0) SendMessageW(combo, CB_SETITEMHEIGHT, 0, itemHeight);
+    if (width > 0) SendMessageW(combo, CB_SETDROPPEDWIDTH, width, 0);
+    SendMessageW(combo, CB_SETEXTENDEDUI, extended, 0);
+    if (!SetWindowPos(combo, original, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) ||
+        !DestroyWindow(original))
+    {
+        DestroyWindow(combo);
+        return FALSE;
+    }
+    SetLastError(ERROR_SUCCESS);
+    if (!SetWindowLongPtrW(combo, GWLP_ID, id) && GetLastError() != ERROR_SUCCESS)
+    {
+        DestroyWindow(combo);
+        return FALSE;
+    }
+    if (style & WS_VISIBLE) ShowWindow(combo, SW_SHOWNA);
+    return TRUE;
 }
 
 BOOL CRenamerDialog::Init()
@@ -787,6 +840,8 @@ BOOL CRenamerDialog::Init()
                 (LPARAM)LoadIcon(DLLInstance, MAKEINTRESOURCE(IDI_RENAMER)));
 
     // attach our class to the combo boxes
+    for (int id : {IDC_MASK, IDC_NEWNAME, IDC_SEARCH, IDC_REPLACE})
+        if (!MakeRuleComboUnicode(HWindow, id)) return FALSE;
     MaskEdit = new CComboboxEdit();
     NewName = new CComboboxEdit(TRUE);
     SearchFor = new CComboboxEdit(TRUE);
@@ -1204,7 +1259,9 @@ void CRenamerDialog::LoadSelection()
         SourceFilesValid = FALSE;
         return;
     }
-    RootLen = (int)strlen(Root);
+    const int ansiRootLen = (int)strlen(Root);
+    RootW = RenamerWide::FromAnsi(Root);
+    RootLen = static_cast<int>(RootW.size());
 
     // load the selection from the panel
     const CFileData* fd;
@@ -1212,14 +1269,68 @@ void CRenamerDialog::LoadSelection()
     if (files + dirs == 0)
     {
         fd = SG->GetPanelFocusedItem(PANEL_SOURCE, &isDir);
-        NotRenamedFiles.Add(new CSourceFile(fd, Root, RootLen, isDir));
+        NotRenamedFiles.Add(new CSourceFile(fd, Root, ansiRootLen, isDir));
     }
     else
     {
         int i = 0;
         while ((fd = SG->GetPanelSelectedItem(PANEL_SOURCE, &i, &isDir)) != NULL)
-            NotRenamedFiles.Add(new CSourceFile(fd, Root, RootLen, isDir));
+            NotRenamedFiles.Add(new CSourceFile(fd, Root, ansiRootLen, isDir));
     }
+}
+
+BOOL CRenamerDialog::LoadWideSelection(const SalamanderSdk::UnicodeMenuSelectionV2& input)
+{
+    const auto& selection = input.Selection;
+    if (selection.Size != sizeof(selection) || !selection.Root || !selection.Items || !selection.Count ||
+        !input.Services || input.Services->Size != sizeof(*input.Services) ||
+        !input.Services->DialogErrorW || !input.Services->DialogOverwriteW || !input.Services->DialogQuestionW)
+        return FALSE;
+    UnicodeServices = input.Services;
+    Root[0] = 0;
+    RootW = selection.Root;
+    RootLen = static_cast<int>(RootW.size());
+    if (RootW.empty() || RootW.size() >= 32760 || RenamerWide::ApiPath(RootW.c_str()).empty())
+        return FALSE;
+    for (DWORD i = 0; i < selection.Count; ++i)
+    {
+        const WCHAR* leaf = selection.Items[i].Name;
+        if (!leaf || !*leaf || wcscmp(leaf, L".") == 0 || wcscmp(leaf, L"..") == 0 ||
+            wcspbrk(leaf, L"\\/:"))
+        {
+            NotRenamedFiles.DestroyMembers();
+            return FALSE;
+        }
+        std::wstring full = RootW;
+        if (full.back() != L'\\') full += L'\\';
+        full += leaf;
+        const auto api = RenamerWide::ApiPath(full.c_str());
+        WIN32_FIND_DATAW data{};
+        const HANDLE find = api.empty() ? INVALID_HANDLE_VALUE : FindFirstFileW(api.c_str(), &data);
+        if (find == INVALID_HANDLE_VALUE)
+        {
+            char error[512];
+            SG->GetErrorText(GetLastError(), error, _countof(error));
+            UnicodeServices->DialogErrorW(GetParent(), BUTTONS_OK, full.c_str(), error, LoadStr(IDS_ERROR));
+            NotRenamedFiles.DestroyMembers();
+            return FALSE;
+        }
+        FindClose(find);
+        if (!!(data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != !!selection.Items[i].IsDirectory)
+        {
+            NotRenamedFiles.DestroyMembers();
+            return FALSE;
+        }
+        CSourceFile* file = new CSourceFile(data, full.c_str());
+        if (NotRenamedFiles.Add(file) < 0)
+        {
+            delete file;
+            NotRenamedFiles.ResetState();
+            NotRenamedFiles.DestroyMembers();
+            return FALSE;
+        }
+    }
+    return TRUE;
 }
 
 void CRenamerDialog::ReloadSourceFiles()
@@ -1232,20 +1343,19 @@ void CRenamerDialog::ReloadSourceFiles()
     // tell the list view the new item count
     // Preview->SetItemCount(0, 0, 3);
 
-    char mask[MAX_GROUPMASK];
+    WCHAR mask[32768];
     BOOL subdirs =
         SendDlgItemMessage(HWindow, IDC_SUBDIRS, BM_GETCHECK, 0, 0) == BST_CHECKED;
 
-    if (!GetDlgItemText(HWindow, IDC_MASK, mask, MAX_GROUPMASK))
+    if (!GetDlgItemTextW(HWindow, IDC_MASK, mask, _countof(mask)))
     {
         Preview->SetItemCount(0, 0, 2);
         SetDlgItemText(HWindow, IDS_COUNT, "");
         return;
     }
 
-    SalMaskGroup->SetMasksString(mask, FALSE);
-    int err;
-    if (!SalMaskGroup->PrepareMasks(err))
+    size_t err;
+    if (!WideMasks.Prepare(mask, err, false))
     {
         Preview->SetItemCount(0, 0, 2);
         SetDlgItemText(HWindow, IDS_COUNT, "");
@@ -1260,8 +1370,8 @@ void CRenamerDialog::ReloadSourceFiles()
     EnableWindow(HWindow, FALSE);
 
     BOOL success = TRUE;
-    char pathBuf[MAX_PATH];
-    strcpy(pathBuf, Root);
+    WCHAR pathBuf[32768];
+    wcscpy(pathBuf, RootW.c_str());
     SkipAllLongNames = FALSE;
     SkipAllBadDirs = FALSE;
     TRACE_I("start reading files");
@@ -1278,13 +1388,13 @@ void CRenamerDialog::ReloadSourceFiles()
             ProcessRenamed && i < RenamedFiles.Count ? RenamedFiles[i++] : NotRenamedFiles[j++];
         if (subdirs && item->IsDir)
         {
-            success = LoadSubdir(pathBuf, item->Name);
+            success = LoadSubdir(pathBuf, item->NameW());
             if (!success)
                 break;
         }
         else
         {
-            if (SalMaskGroup->AgreeMasks(item->Name, item->IsDir ? NULL : item->Ext))
+            if (WideMasks.Matches(item->NameW()))
             {
                 SourceFiles.Add(new CSourceFile(item));
                 if (item->IsDir)
@@ -1367,38 +1477,38 @@ void CRenamerDialog::ReloadSourceFiles()
     SetWait(FALSE);
 }
 
-BOOL CRenamerDialog::LoadSubdir(char* path, const char* subdir)
+BOOL CRenamerDialog::LoadSubdir(WCHAR* path, const WCHAR* subdir)
 {
-    CALL_STACK_MESSAGE2("CRenamerDialog::LoadSubdir(, %s)", subdir);
-    BOOL b = SG->SalPathAppend(path, subdir, MAX_PATH);
-    if (!b || !SG->SalPathAppend(path, "*.*", MAX_PATH))
+    
+    BOOL b = RenamerWide::PathAppend(path, subdir, 32768);
+    if (!b || !RenamerWide::PathAppend(path, L"*.*", 32768))
     {
         if (b)
-            SG->CutDirectory(path); // trim the subdirectory portion
+            RenamerWide::CutDirectory(path); // trim the subdirectory portion
         BOOL skip;
         FileError(HWindow, subdir, IDS_TOOLONGPATH, FALSE,
                   &skip, &SkipAllLongNames, IDS_ERROR);
         return skip;
     }
 
-    WIN32_FIND_DATA fd;
+    WIN32_FIND_DATAW fd;
     HANDLE hFind;
 
-    while ((hFind = FindFirstFile(path, &fd)) == INVALID_HANDLE_VALUE)
+    while ((hFind = FindFirstFileW(RenamerWide::ApiPath(path).c_str(), &fd)) == INVALID_HANDLE_VALUE)
     {
         BOOL skip;
         if (!FileError(HWindow, path, IDS_ERRREADDIR, TRUE,
                        &skip, &SkipAllBadDirs, IDS_ERROR))
         {
-            SG->CutDirectory(path); // trim the *.* wildcard
-            SG->CutDirectory(path); // trim the subdirectory portion
+            RenamerWide::CutDirectory(path); // trim the *.* wildcard
+            RenamerWide::CutDirectory(path); // trim the subdirectory portion
             return skip;
         }
     }
 
-    SG->CutDirectory(path); // trim the *.* wildcard
+    RenamerWide::CutDirectory(path); // trim the *.* wildcard
 
-    int pathLen = (int)strlen(path);
+    int pathLen = (int)wcslen(path);
     BOOL more = TRUE, ret = TRUE;
     do
     {
@@ -1440,7 +1550,7 @@ BOOL CRenamerDialog::LoadSubdir(char* path, const char* subdir)
             Preview->SetItemCount(0, 0, 3);
         }
 
-        if (fd.cFileName[0] != 0 && strcmp(fd.cFileName, ".") && strcmp(fd.cFileName, ".."))
+        if (fd.cFileName[0] != 0 && wcscmp(fd.cFileName, L".") && wcscmp(fd.cFileName, L".."))
         {
             if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
             {
@@ -1452,21 +1562,21 @@ BOOL CRenamerDialog::LoadSubdir(char* path, const char* subdir)
             }
             else
             {
-                char* ext = _tcsrchr(fd.cFileName, '.');
+                WCHAR* ext = wcsrchr(fd.cFileName, L'.');
                 if (!ext)
-                    ext = fd.cFileName + strlen(fd.cFileName); // ".cvspass" is an extension in Windows
+                    ext = fd.cFileName + wcslen(fd.cFileName); // ".cvspass" is an extension in Windows
                 else
                     ext++;
 
-                if (SalMaskGroup->AgreeMasks(fd.cFileName, ext))
+                if (WideMasks.Matches(fd.cFileName))
                 {
-                    CSourceFile* item = new CSourceFile(fd, path, pathLen);
-                    if (item->NameLen < MAX_PATH)
+                    CSourceFile* item = new CSourceFile(fd, (std::wstring(path) + L"\\" + fd.cFileName).c_str());
+                    if (item->FullNameW.size() < 32760)
                         SourceFiles.Add(item);
                     else
                     {
                         BOOL skip;
-                        FileError(HWindow, item->FullName, IDS_TOOLONGPATH, FALSE,
+                        FileError(HWindow, item->FullNameW.c_str(), IDS_TOOLONGPATH, FALSE,
                                   &skip, &SkipAllLongNames, IDS_ERROR);
                         delete item;
                         if (!skip)
@@ -1479,7 +1589,7 @@ BOOL CRenamerDialog::LoadSubdir(char* path, const char* subdir)
             }
         }
 
-        while (!FindNextFile(hFind, &fd))
+        while (!FindNextFileW(hFind, &fd))
         {
             if (GetLastError() == ERROR_NO_MORE_FILES ||
                 !FileError(HWindow, path, IDS_ERRREADDIR, TRUE,
@@ -1492,7 +1602,7 @@ BOOL CRenamerDialog::LoadSubdir(char* path, const char* subdir)
     } while (more);
 
     FindClose(hFind);
-    SG->CutDirectory(path); // trim the subdirectory portion
+    RenamerWide::CutDirectory(path); // trim the subdirectory portion
 
     return ret;
 }
@@ -1503,38 +1613,28 @@ BOOL CRenamerDialog::ReloadManualModeEdit()
     if (!SourceFilesValid)
         return FALSE;
 
-    TBuffer<char> buf(TRUE);
-    int size = 0;
-    char* name;
-    int l;
-    int i;
-    for (i = 0; i < SourceFiles.Count; i++)
+    std::wstring text;
+    for (int i = 0; i < SourceFiles.Count; i++)
     {
+        const WCHAR* name = L"";
         switch (RenamerOptions.Spec)
         {
         case rsFileName:
-            name = SourceFiles[i]->Name;
+            name = SourceFiles[i]->NameW();
             break;
         case rsRelativePath:
-            name = StripRoot(SourceFiles[i]->FullName, RootLen);
+            name = RenamerWide::StripRoot(SourceFiles[i]->FullNameW.c_str(), RootLen);
             break;
         case rsFullPath:
-            name = SourceFiles[i]->FullName;
+            name = SourceFiles[i]->FullNameW.c_str();
             break;
         }
-        l = (int)strlen(name);
-        if (!buf.Reserve(size + l + 2))
+        if (text.size() + wcslen(name) + 2 >= INT_MAX / sizeof(WCHAR))
             return Error(IDS_LOWMEM);
-        memcpy(buf.Get() + size, name, l);
-        buf.Get()[size + l] = '\r';
-        buf.Get()[size + l + 1] = '\n';
-        size += l + 2;
+        text += name;
+        text += L"\r\n";
     }
-    if (!buf.Reserve(size + 1))
-        return Error(IDS_LOWMEM);
-    buf.Get()[size] = 0;
-
-    return SetManualTextFromAnsi(ManualEdit.HWindow, buf.Get(), size, FALSE, FALSE);
+    return SetWindowTextW(ManualEdit.HWindow, text.c_str());
 }
 
 void CRenamerDialog::OnEnterIdle()
@@ -1564,6 +1664,7 @@ void CRenamerDialog::SetOptions(CRenamerOptions& options, char* mask,
                         removeSourcePath);
     RenamerOptions = options;
     strcpy(Mask, mask);
+    if (RenamerOptions.WideMask.empty()) RenamerOptions.WideMask = RenamerWide::FromAnsi(mask);
     Subdirs = subdirs;
     RemoveSourcePath = removeSourcePath;
 
@@ -1584,6 +1685,7 @@ void CRenamerDialog::ResetOptions(BOOL soft)
         RemoveSourcePath = TRUE;
     }
     strcpy(Mask, DefMask);
+    RenamerOptions.WideMask = RenamerWide::FromAnsi(DefMask);
 
     TransferData(ttDataToWindow);
     Preview->Update(TRUE);
@@ -1604,32 +1706,22 @@ BOOL CRenamerDialog::TransferForPreview()
 void CRenamerDialog::Validate(CTransferInfo& ti)
 {
     CALL_STACK_MESSAGE1("CRenamerDialog::Validate()");
-    char mask[MAX_GROUPMASK];
-    int err = 0;
-    ti.EditLine(IDC_MASK, mask, MAX_GROUPMASK);
-    SalMaskGroup->SetMasksString(mask, FALSE);
-    if (strlen(mask) <= 0 || !SalMaskGroup->PrepareMasks(err))
+    WCHAR mask[32768];
+    size_t err = 0;
+    GetDlgItemTextW(HWindow, IDC_MASK, mask, _countof(mask));
+    if (!*mask || !WideMasks.Prepare(mask, err, false))
     {
         SG->SalMessageBox(HWindow, LoadStr(IDS_INVALIDMASK), LoadStr(IDS_ERROR),
                           MB_OK | MB_ICONEXCLAMATION);
         ti.ErrorOn(IDE_START);
-        MaskEdit->SetSel(err, err);
+        MaskEdit->SetSel(static_cast<DWORD>(err), static_cast<DWORD>(err));
         return;
     }
 
     if (ManualMode)
     {
-        // ignore empty lines at the end
-        int lines = (int)SendMessage(ManualEdit.HWindow, EM_GETLINECOUNT, 0, 0);
-        while (lines > 0)
-        {
-            int index = (int)SendMessage(ManualEdit.HWindow, EM_LINEINDEX, lines - 1, 0);
-            if (SendMessage(ManualEdit.HWindow, EM_LINELENGTH, index, 0) <= 0)
-                lines--;
-            else
-                break;
-        }
-        if (lines != SourceFiles.Count)
+        // Count stored rename entries, not the Edit's internal 1024-unit wraps.
+        if (!ManualText.Capture(ManualEdit.HWindow) || ManualText.Count() != static_cast<size_t>(SourceFiles.Count))
         {
             SG->SalMessageBox(HWindow, LoadStr(IDS_BADLINECOUNT), LoadStr(IDS_ERROR),
                               MB_OK | MB_ICONEXCLAMATION);
@@ -1637,41 +1729,29 @@ void CRenamerDialog::Validate(CTransferInfo& ti)
             return;
         }
 
-        // The W editor may contain names that the legacy script cannot yet
-        // address. Refuse the complete operation before building any script.
-        TBuffer<char> ansi;
-        DWORD length = 0;
-        if (!ReadManualTextAnsi(ManualEdit.HWindow, ansi, length))
-        {
-            SG->SalMessageBox(HWindow,
-                              "The rename list cannot be represented without loss by the legacy rename engine. No files were changed.",
-                              LoadStr(IDS_ERROR), MB_OK | MB_ICONEXCLAMATION);
-            ti.ErrorOn(IDE_MANUAL);
-            return;
-        }
+        // The script, collision/dependency names, moves and Undo now consume
+        // WCHAR identities throughout (rendlg2/3). Keep an execution guard,
+        // but validate the actual W capacity rather than ACP representability.
+        // Native linked contracts cover exact CJK/emoji text, 32767/32768-unit
+        // stored lines, long-path rename, collision and inverse rename.
+        TBuffer<WCHAR> line;
+        for (size_t i = 0; i < ManualText.Count(); ++i)
+            if (ManualText.CopyLine(i, line) < 0)
+            {
+                SG->SalMessageBox(HWindow, LoadStr(IDS_EXP_SMALLBUFFER), LoadStr(IDS_ERROR), MB_OK | MB_ICONEXCLAMATION);
+                ti.ErrorOn(IDE_MANUAL);
+                return;
+            }
     }
 }
 
 void CRenamerDialog::Transfer(CTransferInfo& ti)
 {
     CALL_STACK_MESSAGE1("CRenamerDialog::Transfer()");
-    if (TransferDontSaveHistory)
-    {
-        ti.EditLine(IDC_MASK, Mask, MAX_GROUPMASK);
-        ti.EditLine(IDC_NEWNAME, RenamerOptions.NewName, 2 * MAX_PATH);
-        ti.EditLine(IDC_SEARCH, RenamerOptions.SearchFor, 2 * MAX_PATH);
-        ti.EditLine(IDC_REPLACE, RenamerOptions.ReplaceWith, MAX_PATH);
-    }
-    else
-    {
-        HistoryComboBox(ti, IDC_MASK, Mask, MAX_GROUPMASK, MAX_HISTORY_ENTRIES, MaskHistory);
-        HistoryComboBox(ti, IDC_NEWNAME, RenamerOptions.NewName,
-                        2 * MAX_PATH, MAX_HISTORY_ENTRIES, NewNameHistory);
-        HistoryComboBox(ti, IDC_SEARCH, RenamerOptions.SearchFor,
-                        2 * MAX_PATH, MAX_HISTORY_ENTRIES, SearchHistory);
-        HistoryComboBox(ti, IDC_REPLACE, RenamerOptions.ReplaceWith,
-                        MAX_PATH, MAX_HISTORY_ENTRIES, ReplaceHistory);
-    }
+    HistoryComboBoxWide(ti, IDC_MASK, RenamerOptions.WideMask, WideMaskHistory, !TransferDontSaveHistory);
+    HistoryComboBoxWide(ti, IDC_NEWNAME, RenamerOptions.WideNewName, WideNewNameHistory, !TransferDontSaveHistory);
+    HistoryComboBoxWide(ti, IDC_SEARCH, RenamerOptions.WideSearchFor, WideSearchHistory, !TransferDontSaveHistory);
+    HistoryComboBoxWide(ti, IDC_REPLACE, RenamerOptions.WideReplaceWith, WideReplaceHistory, !TransferDontSaveHistory);
     ti.CheckBox(IDC_SUBDIRS, Subdirs);
     ti.CheckBox(IDC_CASESENSITIVE, RenamerOptions.CaseSensitive);
     ti.CheckBox(IDC_WHOLEWORDS, RenamerOptions.WholeWords);
@@ -1698,6 +1778,24 @@ void CRenamerDialog::Transfer(CTransferInfo& ti)
 
 INT_PTR
 CRenamerDialog::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
+    try
+    {
+        return DialogProcImpl(uMsg, wParam, lParam);
+    }
+    catch (const std::bad_alloc&)
+    {
+        SourceFilesValid = FALSE;
+        SourceFilesNeedUpdate = FALSE;
+        SetWait(FALSE);
+        EnableWindow(HWindow, TRUE);
+        Error(IDS_LOWMEM);
+        return TRUE;
+    }
+}
+
+INT_PTR
+CRenamerDialog::DialogProcImpl(UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
     SLOW_CALL_STACK_MESSAGE4("CRenamerDialog::DialogProc(0x%X, 0x%IX, 0x%IX)", uMsg,
                              wParam, lParam);
@@ -1747,10 +1845,13 @@ CRenamerDialog::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
             if (!ValidateData() || !TransferData(ttDataFromWindow))
                 return TRUE;
             // store the options
-            LastOptions = RenamerOptions;
-            strcpy(LastMask, Mask);
-            LastSubdirs = Subdirs;
-            LastRemoveSourcePath = RemoveSourcePath;
+            {
+                std::lock_guard<std::mutex> lock(LastOptionsMutex);
+                LastOptions = RenamerOptions;
+                strcpy(LastMask, Mask);
+                LastSubdirs = Subdirs;
+                LastRemoveSourcePath = RemoveSourcePath;
+            }
 
             Rename(FALSE);
             return TRUE;
@@ -2101,7 +2202,17 @@ CRenamerDialog::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
 
         case CMD_LAST:
         {
-            SetOptions(LastOptions, LastMask, LastSubdirs, LastRemoveSourcePath);
+            CRenamerOptions options;
+            char mask[MAX_GROUPMASK];
+            BOOL subdirs, removeSourcePath;
+            {
+                std::lock_guard<std::mutex> lock(LastOptionsMutex);
+                options = LastOptions;
+                strcpy(mask, LastMask);
+                subdirs = LastSubdirs;
+                removeSourcePath = LastRemoveSourcePath;
+            }
+            SetOptions(options, mask, subdirs, removeSourcePath);
             break;
         }
 
@@ -2271,8 +2382,9 @@ CRenamerDialog::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
     {
         if (!ManualEdit.HWindow || !Preview)
             return 0;
-        int i = (int)SendMessage(ManualEdit.HWindow, EM_LINEINDEX, -1, 0);
-        i = (int)SendMessage(ManualEdit.HWindow, EM_LINEFROMCHAR, i, 0);
+        const LRESULT position = SendMessageW(ManualEdit.HWindow, EM_LINEINDEX, -1, 0);
+        if (!ManualText.Capture(ManualEdit.HWindow)) return 0;
+        int i = static_cast<int>(ManualText.LineForOffset(position > 0 ? position : 0));
         TRACE_I("I = " << i);
         int count = ListView_GetItemCount(Preview->HWindow);
         if (i >= count)
@@ -2351,11 +2463,11 @@ void CRenamerDialog::NotifDlgJustCreated()
 // CRenamerDialogThread
 //
 
-CRenamerDialogThread::CRenamerDialogThread()
+CRenamerDialogThread::CRenamerDialogThread(const SalamanderSdk::UnicodeMenuSelectionV2* selection)
     : CThread("CRenamerDialogThread")
 {
     CALL_STACK_MESSAGE1("CRenamerDialogThread::CRenamerDialogThread()");
-    Dialog = new CRenamerDialog(NULL);
+    Dialog = new CRenamerDialog(NULL, selection);
     if (!Dialog)
         Error(IDS_LOWMEM);
 }
@@ -2364,7 +2476,7 @@ HANDLE
 CRenamerDialogThread::Create(CThreadQueue& queue)
 {
     CALL_STACK_MESSAGE1("CRenamerDialogThread::Create()");
-    if (!Dialog)
+    if (!Dialog || !Dialog->HasSelection())
         return NULL;
 
     return CThread::Create(queue);
@@ -2379,6 +2491,8 @@ CRenamerDialogThread::Body()
     // we no longer want the Dialog to be deallocated in the destructor
     CRenamerDialog* dlg = Dialog;
     Dialog = NULL;
+
+    RenamerWide::HostServices = dlg->GetUnicodeServices();
 
     HWND wnd = dlg->Create();
     if (!wnd)
@@ -2421,7 +2535,15 @@ CRenamerDialogThread::Body()
                                           QS_ALLINPUT | QS_ALLPOSTMESSAGE) == WAIT_TIMEOUT)
             {
                 if (dlg != NULL)
-                    dlg->OnEnterIdle();
+                {
+                    try { dlg->OnEnterIdle(); }
+                    catch (const std::bad_alloc&)
+                    {
+                        Error(IDS_LOWMEM);
+                        DestroyWindow(wnd);
+                        break;
+                    }
+                }
             }
         }
     }

@@ -191,7 +191,8 @@ HWND CWindow::Create(LPCTSTR lpszClassName,  // address of registered class name
 
 void CWindow::AttachToWindow(HWND hWnd)
 {
-    DefWndProc = (WNDPROC)GetWindowLongPtr(hWnd, GWLP_WNDPROC);
+    const BOOL unicode = IsWindowUnicode(hWnd);
+    DefWndProc = (WNDPROC)(unicode ? GetWindowLongPtrW(hWnd, GWLP_WNDPROC) : GetWindowLongPtrA(hWnd, GWLP_WNDPROC));
     if (DefWndProc == NULL)
     {
         TRACE_E("Bad window handle. hWnd = " << hWnd);
@@ -205,7 +206,10 @@ void CWindow::AttachToWindow(HWND hWnd)
         return;
     }
     HWindow = hWnd;
-    SetWindowLongPtr(HWindow, GWLP_WNDPROC, (LONG_PTR)CWindowProc);
+    if (unicode)
+        SetWindowLongPtrW(HWindow, GWLP_WNDPROC, (LONG_PTR)CWindowProc);
+    else
+        SetWindowLongPtrA(HWindow, GWLP_WNDPROC, (LONG_PTR)CWindowProc);
 
     if (DefWndProc == CWindow::CWindowProc) // that would recurse
     {
@@ -233,7 +237,10 @@ void CWindow::DetachWindow()
     if (HWindow != NULL)
     {
         WindowsManager.DetachWindow(HWindow);
-        SetWindowLongPtr(HWindow, GWLP_WNDPROC, (LONG_PTR)DefWndProc);
+        if (IsWindowUnicode(HWindow))
+            SetWindowLongPtrW(HWindow, GWLP_WNDPROC, (LONG_PTR)DefWndProc);
+        else
+            SetWindowLongPtrA(HWindow, GWLP_WNDPROC, (LONG_PTR)DefWndProc);
         HWindow = NULL;
     }
 }
@@ -256,7 +263,9 @@ CWindow::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
         return TRUE; // if this is not a child window, stop processing F1
     }
     }
-    return CallWindowProc((WNDPROC)DefWndProc, HWindow, uMsg, wParam, lParam);
+    return IsWindowUnicode(HWindow) ?
+        CallWindowProcW((WNDPROC)DefWndProc, HWindow, uMsg, wParam, lParam) :
+        CallWindowProcA((WNDPROC)DefWndProc, HWindow, uMsg, wParam, lParam);
 }
 
 LRESULT CALLBACK
@@ -306,9 +315,15 @@ CWindow::CWindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
             // if the current WndProc is not ours, do not change it,
             // because someone in the subclass chain has already restored the original WndProc
-            WNDPROC currentWndProc = (WNDPROC)GetWindowLongPtr(wnd->HWindow, GWLP_WNDPROC);
+            const BOOL unicode = IsWindowUnicode(wnd->HWindow);
+            WNDPROC currentWndProc = (WNDPROC)(unicode ? GetWindowLongPtrW(wnd->HWindow, GWLP_WNDPROC) : GetWindowLongPtrA(wnd->HWindow, GWLP_WNDPROC));
             if (currentWndProc == CWindow::CWindowProc)
-                SetWindowLongPtr(wnd->HWindow, GWLP_WNDPROC, (LONG_PTR)wnd->DefWndProc);
+            {
+                if (unicode)
+                    SetWindowLongPtrW(wnd->HWindow, GWLP_WNDPROC, (LONG_PTR)wnd->DefWndProc);
+                else
+                    SetWindowLongPtrA(wnd->HWindow, GWLP_WNDPROC, (LONG_PTR)wnd->DefWndProc);
+            }
 
             if (wnd->IsAllocated())
                 delete wnd;
@@ -337,7 +352,7 @@ CWindow::CWindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
     if (wnd != NULL)
         return wnd->WindowProc(uMsg, wParam, lParam);
     else
-        return DefWindowProc(hwnd, uMsg, wParam, lParam);
+        return IsWindowUnicode(hwnd) ? DefWindowProcW(hwnd, uMsg, wParam, lParam) : DefWindowProcA(hwnd, uMsg, wParam, lParam);
     // error, or the message arrived before WM_CREATE
 }
 

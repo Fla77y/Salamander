@@ -5,6 +5,17 @@
 
 struct CSourceFile
 {
+    // The filesystem identity is never reconstructed from a display alias.
+    // Legacy rule/editor clients retain their original narrow fields below.
+    std::wstring FullNameW;
+    size_t NameOffsetW = 0;
+    size_t ExtOffsetW = 0;
+    const WCHAR* NameW() const { return FullNameW.c_str() + NameOffsetW; }
+    const WCHAR* ExtW() const { return FullNameW.c_str() + ExtOffsetW; }
+    void SetWideName(const WCHAR* name);
+    CSourceFile(const WIN32_FIND_DATAW& data, const WCHAR* fullName);
+    CSourceFile(CSourceFile* original, const WCHAR* fullName);
+    CSourceFile* SetName(const WCHAR* name);
     char* FullName;        // allocated file name (with full path)
     char* Name;            // pointer within FullName after the last backslash or to the start of FullName
     char* Ext;             // for files: pointer in Name after the first dot from the right (except a dot at
@@ -45,6 +56,10 @@ enum CRenameSpec
 
 struct CRenamerOptions
 {
+    std::wstring WideNewName;
+    std::wstring WideSearchFor;
+    std::wstring WideReplaceWith;
+    std::wstring WideMask;
     char NewName[2 * MAX_PATH];
     char SearchFor[2 * MAX_PATH];
     char ReplaceWith[MAX_PATH];

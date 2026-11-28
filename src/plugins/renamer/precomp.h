@@ -14,6 +14,13 @@
 #include <commctrl.h>
 #include <limits.h>
 #include <tchar.h>
+#include <string>
+#include <vector>
+#include <mutex>
+#include <memory>
+#include "../../common/win32_long_path.h"
+#include "../../common/legacy_find_masks.h"
+#include "spl_unicode.h"
 
 #if defined(_DEBUG) && defined(_MSC_VER) // without passing file+line to 'new' operator, list of memory leaks shows only 'crtdbg.h(552)'
 #define new new (_NORMAL_BLOCK, __FILE__, __LINE__)
@@ -44,6 +51,8 @@
 #include "varstr.h"
 #include "renamer.h"
 #include "crenamer.h"
+#include "wide_support.h"
+#include "wide_rules.h"
 #include "dialogs.h"
 #include "preview.h"
 #include "rendlg.h"

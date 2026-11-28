@@ -1706,7 +1706,15 @@ CFileErrorDlg::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
 
         CStaticText* name;
         if ((name = new CStaticText(HWindow, IDS_FILENAME, STF_PATH_ELLIPSIS)) != NULL)
-            name->SetTextToDblQuotesIfNeeded(File);
+        {
+            if (FileW)
+            {
+                if (!Salamander::SetUtf16StaticText(name->HWindow, FileW))
+                    EndDialog(HWindow, IDCANCEL);
+            }
+            else
+                name->SetTextToDblQuotesIfNeeded(File);
+        }
         else
             TRACE_E(LOW_MEMORY);
 
@@ -1819,11 +1827,27 @@ COverwriteDlg::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
     {
         CStaticText *source, *target;
         if ((source = new CStaticText(HWindow, IDS_SOURCENAME, STF_PATH_ELLIPSIS)) != NULL)
-            source->SetTextToDblQuotesIfNeeded(SourceName);
+        {
+            if (SourceNameW)
+            {
+                if (!Salamander::SetUtf16StaticText(source->HWindow, SourceNameW))
+                    EndDialog(HWindow, IDCANCEL);
+            }
+            else
+                source->SetTextToDblQuotesIfNeeded(SourceName);
+        }
         else
             TRACE_E(LOW_MEMORY);
         if ((target = new CStaticText(HWindow, IDS_TARGETNAME, STF_PATH_ELLIPSIS)) != NULL)
-            target->SetTextToDblQuotesIfNeeded(TargetName);
+        {
+            if (TargetNameW)
+            {
+                if (!Salamander::SetUtf16StaticText(target->HWindow, TargetNameW))
+                    EndDialog(HWindow, IDCANCEL);
+            }
+            else
+                target->SetTextToDblQuotesIfNeeded(TargetName);
+        }
         else
             TRACE_E(LOW_MEMORY);
 
@@ -1876,7 +1900,15 @@ CHiddenOrSystemDlg::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
 
         CStaticText* name;
         if ((name = new CStaticText(HWindow, IDS_FILENAME, STF_PATH_ELLIPSIS)) != NULL)
-            name->SetTextToDblQuotesIfNeeded(Name);
+        {
+            if (NameW)
+            {
+                if (!Salamander::SetUtf16StaticText(name->HWindow, NameW))
+                    EndDialog(HWindow, IDCANCEL);
+            }
+            else
+                name->SetTextToDblQuotesIfNeeded(Name);
+        }
         else
             TRACE_E(LOW_MEMORY);
 

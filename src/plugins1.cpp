@@ -3491,10 +3491,32 @@ void CPluginData::InitMenuItems(HWND parent, int index, CMenuPopup* menu)
 // Only an explicitly negotiated W callback can consume an unsafe legacy
 // selection. Keep all strings owned by the host for the synchronous call;
 // never pass panel row aliases or expose CFileData across this new ABI.
+static int WINAPI UnicodeMenuDialogError(HWND parent, DWORD flags, const WCHAR* file,
+                                         const char* error, const char* title)
+{
+    return DialogError(parent, flags, "", error, title, file);
+}
+static int WINAPI UnicodeMenuDialogOverwrite(HWND parent, DWORD flags, const WCHAR* first,
+                                             const char* firstData, const WCHAR* second, const char* secondData)
+{
+    return DialogOverwrite(parent, flags, "", firstData, "", secondData, first, second);
+}
+static int WINAPI UnicodeMenuDialogQuestion(HWND parent, DWORD flags, const WCHAR* file,
+                                            const char* question, const char* title)
+{
+    return DialogQuestion(parent, flags, "", question, title, file);
+}
+int CompareUnicodeFileText(const WCHAR*, int, const WCHAR*, int, BOOL);
+static int WINAPI UnicodeMenuCompareNames(const WCHAR* a, DWORD na, const WCHAR* b, DWORD nb, BOOL ignoreCase)
+{
+    if (na > INT_MAX || nb > INT_MAX) return 0;
+    return CompareUnicodeFileText(a, static_cast<int>(na), b, static_cast<int>(nb), ignoreCase);
+}
+
 BOOL CPluginData::TryExecuteUnicodeMenuItem(CFilesWindow* panel, HWND parent,
                                            int id, DWORD eventMask, BOOL& unselect)
 {
-    if (!panel || !panel->Is(ptDisk) || !GetLoaded() || !PluginIfaceForMenuExt.NotEmpty())
+    if (!panel || !panel->Is(ptDisk) || !InitDLL(parent) || !PluginIfaceForMenuExt.NotEmpty())
         return FALSE;
     const auto query = reinterpret_cast<SalamanderSdk::QueryUnicodeMenu>(
         GetProcAddress(DLL, SalamanderSdk::UnicodeMenuExportName));
@@ -3507,8 +3529,12 @@ BOOL CPluginData::TryExecuteUnicodeMenuItem(CFilesWindow* panel, HWND parent,
         ~CallScope() { LeavePlugin(); }
     } scope;
     SalamanderSdk::UnicodeMenuV1 extension{};
-    if (!SalamanderSdk::NegotiateUnicodeMenuV1(query, extension) ||
-        !extension.CanExecuteMenuItemW(id))
+    SalamanderSdk::UnicodeMenuV2 extension2{};
+    const bool useV2 = SalamanderSdk::NegotiateUnicodeMenuV2(
+        reinterpret_cast<SalamanderSdk::QueryUnicodeMenuV2>(query), extension2) &&
+        extension2.CanExecuteMenuItemW(id);
+    if (!useV2 && (!SalamanderSdk::NegotiateUnicodeMenuV1(query, extension) ||
+        !extension.CanExecuteMenuItemW(id)))
         return FALSE;
 
     try
@@ -3556,11 +3582,16 @@ BOOL CPluginData::TryExecuteUnicodeMenuItem(CFilesWindow* panel, HWND parent,
         const SalamanderSdk::UnicodeMenuSelectionV1 selection{
             static_cast<DWORD>(sizeof(SalamanderSdk::UnicodeMenuSelectionV1)),
             root.c_str(), static_cast<DWORD>(count), items.data()};
+        static const SalamanderSdk::UnicodeMenuServicesV2 services{
+            sizeof(SalamanderSdk::UnicodeMenuServicesV2), UnicodeMenuDialogError,
+            UnicodeMenuDialogOverwrite, UnicodeMenuDialogQuestion, UnicodeMenuCompareNames};
+        const SalamanderSdk::UnicodeMenuSelectionV2 selection2{selection, &services};
         // No ABI exception is permitted. Even if a third-party callback
         // violates the contract, the outer caller must never replay it.
         try
         {
-            unselect = extension.ExecuteMenuItemW(parent, id, eventMask, &selection);
+            unselect = useV2 ? extension2.ExecuteMenuItemW(parent, id, eventMask, &selection2) :
+                extension.ExecuteMenuItemW(parent, id, eventMask, &selection);
         }
         catch (...)
         {
@@ -3581,6 +3612,14 @@ BOOL CPluginData::ExecuteMenuItem(CFilesWindow* panel, HWND parent, int index, i
 {
     CALL_STACK_MESSAGE5("CPluginData::ExecuteMenuItem(, , %d, %d, ) (%s v. %s)", index, suid, DLLName, Version);
     unselect = FALSE;
+    for (int item = 0; item < MenuItems.Count; ++item)
+        if (MenuItems[item]->SUID == suid &&
+            TryExecuteUnicodeMenuItem(panel, parent, MenuItems[item]->ID,
+                                      GetMaskForMenuItems(index), unselect))
+        {
+            Plugins.SetLastPlgCmd(DLLName, MenuItems[item]->ID);
+            return TRUE;
+        }
     if (panel != NULL && panel->HasUnsupportedLegacyPluginSelection())
     {
         for (int i = 0; i < MenuItems.Count; ++i)
@@ -3624,6 +3663,11 @@ BOOL CPluginData::ExecuteMenuItem2(CFilesWindow* panel, HWND parent, int index, 
 {
     CALL_STACK_MESSAGE5("CPluginData::ExecuteMenuItem2(, , %d, %d, ) (%s v. %s)", index, id, DLLName, Version);
     unselect = FALSE;
+    if (TryExecuteUnicodeMenuItem(panel, parent, id, GetMaskForMenuItems(index), unselect))
+    {
+        Plugins.SetLastPlgCmd(DLLName, id);
+        return TRUE;
+    }
     if (panel != NULL && panel->HasUnsupportedLegacyPluginSelection())
     {
         for (int i = 0; i < MenuItems.Count; ++i)

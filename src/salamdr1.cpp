@@ -4640,7 +4640,11 @@ FIND_NEW_SLG_FILE:
                                             LastSalamanderIdleTime = GetTickCount();
                                             // Deferred menu callbacks bypass the ordinary
                                             // plugin command path and need the same ABI gate.
-                                            if (data != NULL && data->GetLoaded() &&
+                                            BOOL unicodeUnselect = FALSE;
+                                            const BOOL unicodeHandled = data != NULL && data->GetLoaded() &&
+                                                data->TryExecuteUnicodeMenuItem(MainWindow->GetActivePanel(),
+                                                    MainWindow->HWindow, id, 0, unicodeUnselect);
+                                            if (!unicodeHandled && data != NULL && data->GetLoaded() &&
                                                 !MainWindow->GetActivePanel()->HasUnsupportedLegacyPluginSelection())
                                             {
                                                 if (data->GetPluginInterfaceForMenuExt()->NotEmpty())

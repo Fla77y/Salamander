@@ -579,11 +579,12 @@ extern CPackerConfig PackerConfig;
 extern CUnpackerConfig UnpackerConfig;
 
 int DialogError(HWND parent, DWORD flags, const char* fileName,
-                const char* error, const char* title);
+                const char* error, const char* title, const WCHAR* fileNameW = nullptr);
 int DialogOverwrite(HWND parent, DWORD flags, const char* fileName1, const char* fileData1,
-                    const char* fileName2, const char* fileData2);
+                    const char* fileName2, const char* fileData2,
+                    const WCHAR* fileName1W = nullptr, const WCHAR* fileName2W = nullptr);
 int DialogQuestion(HWND parent, DWORD flags, const char* fileName,
-                   const char* question, const char* title);
+                   const char* question, const char* title, const WCHAR* fileNameW = nullptr);
 
 BOOL ViewFileInPluginViewer(const char* pluginSPL,
                             CSalamanderPluginViewerData* pluginData,

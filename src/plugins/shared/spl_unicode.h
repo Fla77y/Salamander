@@ -110,4 +110,47 @@ inline bool NegotiateUnicodeMenuV1(QueryUnicodeMenu query, UnicodeMenuV1& output
     output = candidate;
     return true;
 }
+
+// Version 2 leaves every V1 layout intact and supplies the original host
+// file-error/overwrite/question dialogs with exact UTF-16 path statics.
+// Service function pointers are valid until host shutdown, including while a
+// plugin-owned dialog thread is alive. All text arguments are call-borrowed;
+// localized descriptions retain the existing SDK language encoding.
+constexpr DWORD UnicodeMenuVersion2 = 2;
+#pragma pack(push, 4)
+struct UnicodeMenuServicesV2
+{
+    DWORD Size;
+    int (WINAPI* DialogErrorW)(HWND, DWORD, const WCHAR*, const char*, const char*);
+    int (WINAPI* DialogOverwriteW)(HWND, DWORD, const WCHAR*, const char*, const WCHAR*, const char*);
+    int (WINAPI* DialogQuestionW)(HWND, DWORD, const WCHAR*, const char*, const char*);
+    int (WINAPI* CompareNamesW)(const WCHAR*, DWORD, const WCHAR*, DWORD, BOOL);
+};
+struct UnicodeMenuSelectionV2
+{
+    UnicodeMenuSelectionV1 Selection;
+    const UnicodeMenuServicesV2* Services;
+};
+struct UnicodeMenuV2
+{
+    DWORD Size;
+    DWORD Version;
+    BOOL (WINAPI* CanExecuteMenuItemW)(int id);
+    BOOL (WINAPI* ExecuteMenuItemW)(HWND, int, DWORD, const UnicodeMenuSelectionV2*);
+};
+#pragma pack(pop)
+using QueryUnicodeMenuV2 = BOOL (WINAPI*)(DWORD, DWORD, UnicodeMenuV2*);
+inline bool NegotiateUnicodeMenuV2(QueryUnicodeMenuV2 query, UnicodeMenuV2& output)
+{
+    output = {};
+    if (!query)
+        return false;
+    UnicodeMenuV2 candidate{};
+    if (!query(UnicodeMenuVersion2, static_cast<DWORD>(sizeof(candidate)), &candidate) ||
+        candidate.Size != sizeof(candidate) || candidate.Version != UnicodeMenuVersion2 ||
+        !candidate.CanExecuteMenuItemW || !candidate.ExecuteMenuItemW)
+        return false;
+    output = candidate;
+    return true;
+}
 } // namespace SalamanderSdk

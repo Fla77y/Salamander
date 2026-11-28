@@ -3,6 +3,8 @@
 
 #pragma once
 
+using RegExpDiagnosticChar = char;
+
 #ifndef _CHAR_UNSIGNED
 #error Signed char required to compile regexp. Use /J compiler option (MS).
 #endif

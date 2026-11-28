@@ -43,22 +43,8 @@ BOOL ReadManualTextAnsi(HWND edit, TBuffer<char>& result, DWORD& length)
 
 int ReadManualLineWide(HWND edit, int index, TBuffer<WCHAR>& result)
 {
-    if (!IsWindowUnicode(edit))
-        return -1;
-    const LRESULT pos = SendMessageW(edit, EM_LINEINDEX, index, 0);
-    const LRESULT units = pos < 0 ? 0 : SendMessageW(edit, EM_LINELENGTH, pos, 0);
-    // EM_GETLINE takes a WORD capacity; the Windows extended path bound is
-    // smaller than that. Do not wrap the capacity or show a truncated name.
-    if (units < 0 || units > 32767 || !result.Reserve(static_cast<size_t>(units + 1)))
-        return -1;
-    if (units)
-    {
-        result.Get()[0] = static_cast<WCHAR>(units + 1);
-        if (SendMessageW(edit, EM_GETLINE, index, reinterpret_cast<LPARAM>(result.Get())) != units)
-            return -1;
-    }
-    result.Get()[units] = 0;
-    return static_cast<int>(units);
+    CManualRenameText text;
+    return index >= 0 && text.Capture(edit) ? text.CopyLine(static_cast<size_t>(index), result) : -1;
 }
 
 int ReadManualLineAnsi(HWND edit, int index, char* result, int capacity)

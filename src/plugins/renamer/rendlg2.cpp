@@ -11,9 +11,9 @@
 struct CRenameScriptEntry
 {
     CSourceFile* Source;
-    char* NewName;
-    char* NewPart;
-    char* CycleTemp; // owned only by the first entry of a closed cycle
+    WCHAR* NewName;
+    WCHAR* NewPart;
+    WCHAR* CycleTemp; // owned only by the first entry of a closed cycle
     int CycleLength;
     int Blocks : 28;            // script construction: index of an item depending on this one
                                 // script processing: the following item depends on this entry
@@ -45,19 +45,19 @@ struct CRenameScriptEntry
     }
     static int __cdecl CompareOldNames(const void* elem1, const void* elem2)
     {
-        return SG->StrICmp(
-            ((CRenameScriptEntry*)elem1)->Source->FullName,
-            ((CRenameScriptEntry*)elem2)->Source->FullName);
+        return RenamerWide::IdentityCompare(
+            ((CRenameScriptEntry*)elem1)->Source->FullNameW.c_str(),
+            ((CRenameScriptEntry*)elem2)->Source->FullNameW.c_str());
     }
     static int __cdecl CompareOldName(const void* key, const void* elem2)
     {
-        return SG->StrICmp((const char*)key, ((CRenameScriptEntry*)elem2)->Source->FullName);
+        return RenamerWide::IdentityCompare((const WCHAR*)key, ((CRenameScriptEntry*)elem2)->Source->FullNameW.c_str());
     }
     static int __cdecl CompareNewNames(const void* elem1, const void* elem2)
     {
         if (((CRenameScriptEntry*)elem1)->NewName && ((CRenameScriptEntry*)elem2)->NewName)
         {
-            return SG->StrICmp(
+            return RenamerWide::IdentityCompare(
                 ((CRenameScriptEntry*)elem1)->NewName,
                 ((CRenameScriptEntry*)elem2)->NewName);
         }
@@ -77,13 +77,13 @@ struct CRenameScriptEntry
 // CUndoStackEntry
 //
 
-CUndoStackEntry::CUndoStackEntry(char* source, char* target, CSourceFile* renamedFile,
+CUndoStackEntry::CUndoStackEntry(const WCHAR* source, const WCHAR* target, CSourceFile* renamedFile,
                                  BOOL isDir, BOOL blocks)
 {
-    CALL_STACK_MESSAGE_NONE
-    Source = SG->DupStr(source);
+    
+    Source = _wcsdup(source);
     if (target)
-        Target = SG->DupStr(target);
+        Target = _wcsdup(target);
     else
         Target = NULL;
     RenamedFile = renamedFile;
@@ -97,7 +97,7 @@ CUndoStackEntry::CUndoStackEntry(char* source, char* target, CSourceFile* rename
 
 CUndoStackEntry::~CUndoStackEntry()
 {
-    CALL_STACK_MESSAGE_NONE
+    
     if (Source)
         free(Source);
     if (Target)
@@ -111,7 +111,7 @@ CUndoStackEntry::~CUndoStackEntry()
 
 void CRenamerDialog::Rename(BOOL validate)
 {
-    CALL_STACK_MESSAGE2("CRenamerDialog::Rename(%d)", validate);
+    
     Progress = NULL;
 
     // A partial cycle still owns a temporary filename. Do not discard the
@@ -122,7 +122,7 @@ void CRenamerDialog::Rename(BOOL validate)
         {
             CUndoStackEntry* entry = UndoStack[i];
             if (entry->CycleStage && entry->RenamedFile &&
-                strcmp(entry->RenamedFile->FullName, entry->Source) == 0)
+                wcscmp(entry->RenamedFile->FullNameW.c_str(), entry->Source) == 0)
             {
                 SG->SalMessageBox(HWindow, LoadStr(IDS_DEPENDENCE),
                                   LoadStr(IDS_ERROR), MB_ICONERROR);
@@ -184,7 +184,7 @@ void CRenamerDialog::Rename(BOOL validate)
             // Also expose actual temporary names if a cycle was interrupted.
             for (int j = 0; j < UndoStack.Count; ++j)
                 if (UndoStack[j]->CycleStage &&
-                    strcmp(UndoStack[j]->RenamedFile->FullName, UndoStack[j]->Source) == 0)
+                    wcscmp(UndoStack[j]->RenamedFile->FullNameW.c_str(), UndoStack[j]->Source) == 0)
                     ProcessRenamed = TRUE;
         }
         else
@@ -198,6 +198,7 @@ void CRenamerDialog::Rename(BOOL validate)
         if (RenamerOptions.Spec == rsFullPath)
         {
             Root[0] = 0;
+            RootW.clear();
             RootLen = 0;
         }
 
@@ -217,13 +218,12 @@ void CRenamerDialog::Rename(BOOL validate)
 BOOL CRenamerDialog::BuildScript(CRenameScriptEntry*& script, int& count,
                                  BOOL validate, BOOL& somethingToDo)
 {
-    CALL_STACK_MESSAGE4("CRenamerDialog::BuildScript(, %d, %d, %d)", count,
-                        validate, somethingToDo);
+    
     BOOL ret = FALSE;
     CRenameScriptEntry* tmpScript = NULL;
     script = NULL;
-    char newName[MAX_PATH];
-    char* newPart;
+    WCHAR newName[32768];
+    WCHAR* newPart;
     BOOL skip;
     BOOL skipAllLongNames = FALSE,
          skipAllBadNames = FALSE,
@@ -235,28 +235,30 @@ BOOL CRenamerDialog::BuildScript(CRenameScriptEntry*& script, int& count,
     somethingToDo = FALSE;
     int i = 0;
     BOOL usrBreak = FALSE;
+    if (ManualMode && !ManualText.Capture(ManualEdit.HWindow))
+        return Error(IDS_LOWMEM);
 
     // set the options
-    CRenamer renamer(Root, RootLen);
+    RenamerWide::CRenamer renamer(RootW, RootLen);
     if (!ManualMode && !renamer.SetOptions(&RenamerOptions))
     {
         int error, errorPos1, errorPos2;
-        CRenamerErrorType errorType;
+        RenamerWide::CRenamerErrorType errorType;
         renamer.GetError(error, errorPos1, errorPos2, errorType);
         Error(error);
         int id;
         switch (errorType)
         {
-        case retNewName:
+        case RenamerWide::retNewName:
             id = IDC_NEWNAME;
             break;
-        case retBMSearch:
+        case RenamerWide::retBMSearch:
             id = IDC_SEARCH;
             break;
-        case retRegExp:
+        case RenamerWide::retRegExp:
             id = IDC_SEARCH;
             break;
-        case retReplacePattern:
+        case RenamerWide::retReplacePattern:
             id = IDC_REPLACE;
             break;
         default:
@@ -294,7 +296,7 @@ BOOL CRenamerDialog::BuildScript(CRenameScriptEntry*& script, int& count,
         int l = ManualMode ? GetManualModeNewName(SourceFiles[i], i, newName, newPart) : renamer.Rename(SourceFiles[i], i, newName, &newPart);
         if (l < 0)
         {
-            FileError(HWindow, SourceFiles[i]->FullName, IDS_EXP_SMALLBUFFER,
+            FileError(HWindow, SourceFiles[i]->FullNameW.c_str(), IDS_EXP_SMALLBUFFER,
                       FALSE, &skip, &skipAllLongNames, IDS_ERROR);
             if (!skip)
                 goto LBUILD_SCRIPT_ERROR;
@@ -310,16 +312,16 @@ BOOL CRenamerDialog::BuildScript(CRenameScriptEntry*& script, int& count,
             continue;
         }
         CutTrailingDots(newPart, l, RenamerOptions.Spec);
-        tmpScript[i].NewName = SG->DupStr(newName);
+        tmpScript[i].NewName = _wcsdup(newName);
         tmpScript[i].NewPart = tmpScript[i].NewName + (newPart - newName);
-        somethingToDo = somethingToDo || strcmp(SourceFiles[i]->FullName, newName);
+        somethingToDo = somethingToDo || wcscmp(SourceFiles[i]->FullNameW.c_str(), newName);
     }
 
     // remove duplicate names
     qsort(tmpScript, SourceFiles.Count, sizeof(*tmpScript), CRenameScriptEntry::CompareNewNames);
     for (i = 1; i < SourceFiles.Count; i++)
         if (!tmpScript[i - 1].Skip && !tmpScript[i].Skip &&
-            SG->StrICmp(tmpScript[i - 1].NewName, tmpScript[i].NewName) == 0)
+            RenamerWide::IdentityCompare(tmpScript[i - 1].NewName, tmpScript[i].NewName) == 0)
         {
             FileError(HWindow, tmpScript[i].NewName, IDS_DUPLICATENAME,
                       FALSE, &skip, &skipAllDuplicateNames, IDS_ERROR);
@@ -329,7 +331,7 @@ BOOL CRenamerDialog::BuildScript(CRenameScriptEntry*& script, int& count,
             do
                 tmpScript[i].Skip = 1;
             while (++i < SourceFiles.Count &&
-                   SG->StrICmp(tmpScript[i - 1].NewName, tmpScript[i].NewName) == 0);
+                   RenamerWide::IdentityCompare(tmpScript[i - 1].NewName, tmpScript[i].NewName) == 0);
             continue;
         }
 
@@ -343,9 +345,9 @@ BOOL CRenamerDialog::BuildScript(CRenameScriptEntry*& script, int& count,
         {
             // verify that directories share the same root (we cannot handle recursive directory copies)
             if (tmpScript[i].Source->IsDir &&
-                !SG->HasTheSameRootPath(tmpScript[i].Source->FullName, tmpScript[i].NewName))
+                !RenamerWide::SameRoot(tmpScript[i].Source->FullNameW.c_str(), tmpScript[i].NewName))
             {
-                FileError(HWindow, tmpScript[i].Source->FullName, IDS_DIRNOTSAMEROOT,
+                FileError(HWindow, tmpScript[i].Source->FullNameW.c_str(), IDS_DIRNOTSAMEROOT,
                           FALSE, &skip, &skipDifferentDirRoots, IDS_ERROR);
                 if (!skip)
                     goto LBUILD_SCRIPT_ERROR;
@@ -353,7 +355,7 @@ BOOL CRenamerDialog::BuildScript(CRenameScriptEntry*& script, int& count,
                 continue;
             }
             // verify that target names do not exist and request overwrite confirmation
-            DWORD attr = SG->SalGetFileAttributes(tmpScript[i].NewName);
+            DWORD attr = RenamerWide::Attributes(tmpScript[i].NewName);
             if (attr != 0xFFFFFFFF)
             {
                 if ((attr & FILE_ATTRIBUTE_DIRECTORY) ||
@@ -367,7 +369,7 @@ BOOL CRenamerDialog::BuildScript(CRenameScriptEntry*& script, int& count,
                     {
                         if (attr & FILE_ATTRIBUTE_DIRECTORY) // cannot overwrite a directory
                         {
-                            FileError(HWindow, tmpScript[i].Source->FullName,
+                            FileError(HWindow, tmpScript[i].Source->FullNameW.c_str(),
                                       tmpScript[i].Source->IsDir ? IDS_DIRDIR : IDS_FILEDIR,
                                       FALSE, &skip, &SkipAllFileDir, IDS_ERROR);
                             if (!skip)
@@ -376,7 +378,7 @@ BOOL CRenamerDialog::BuildScript(CRenameScriptEntry*& script, int& count,
                             continue;
                         }
                         if (!FileOverwrite(HWindow, tmpScript[i].NewName, NULL,
-                                           tmpScript[i].Source->FullName, NULL, attr,
+                                           tmpScript[i].Source->FullNameW.c_str(), NULL, attr,
                                            IDS_CNFRM_SHOVERWRITE, IDS_OVEWWRITETITLE, &skip, &Silent))
                         {
                             if (!skip)
@@ -464,7 +466,7 @@ BOOL CRenamerDialog::BuildScript(CRenameScriptEntry*& script, int& count,
         if (tmpScript[i].Skip || tmpScript[i].Done)
             continue;
         CSourceFile* first = tmpScript[i].Source;
-        const int parentLen = (int)(first->Name - first->FullName);
+        const int parentLen = (int)(first->NameOffsetW);
         int length = 0;
         int current = i;
         do
@@ -475,8 +477,8 @@ BOOL CRenamerDialog::BuildScript(CRenameScriptEntry*& script, int& count,
                 break;
             CSourceFile* file = tmpScript[current].Source;
             if (file->IsDir || (file->Attr & FILE_ATTRIBUTE_REPARSE_POINT) ||
-                file->Name - file->FullName != parentLen ||
-                SG->StrNICmp(file->FullName, first->FullName, parentLen) != 0)
+                file->NameOffsetW != parentLen ||
+                RenamerWide::IdentityComparePrefix(file->FullNameW.c_str(), first->FullNameW.c_str(), parentLen) != 0)
                 break;
             ++length;
             current = tmpScript[current].Blocks;
@@ -484,25 +486,25 @@ BOOL CRenamerDialog::BuildScript(CRenameScriptEntry*& script, int& count,
         if (current != i || length < 2)
             continue;
 
-        char temp[MAX_PATH];
-        if (parentLen + sizeof("~osren-00000000-00.tmp") > sizeof(temp))
+        WCHAR temp[32768];
+        if (parentLen + _countof(L"~osren-00000000-00.tmp") > _countof(temp))
             continue;
         bool vacant = false;
         for (unsigned int attempt = 0; attempt < 256; ++attempt)
         {
-            const int len = sprintf_s(temp, sizeof(temp), "%.*s~osren-%08lX-%02X.tmp",
-                                      parentLen, first->FullName, GetTickCount(), attempt);
+            const int len = swprintf_s(temp, _countof(temp), L"%.*s~osren-%08lX-%02X.tmp",
+                                      parentLen, first->FullNameW.c_str(), GetTickCount(), attempt);
             if (len <= 0)
                 break;
             bool conflicts = false;
             for (int j = 0; j < SourceFiles.Count && !conflicts; ++j)
-                conflicts = SG->StrICmp(temp, tmpScript[j].Source->FullName) == 0 ||
-                            (tmpScript[j].NewName && SG->StrICmp(temp, tmpScript[j].NewName) == 0);
+                conflicts = RenamerWide::IdentityCompare(temp, tmpScript[j].Source->FullNameW.c_str()) == 0 ||
+                            (tmpScript[j].NewName && RenamerWide::IdentityCompare(temp, tmpScript[j].NewName) == 0);
             if (!validate)
                 for (int j = 0; j < count && !conflicts; ++j)
-                    conflicts = SG->StrICmp(temp, script[j].NewName) == 0 ||
-                                (script[j].CycleTemp && SG->StrICmp(temp, script[j].CycleTemp) == 0);
-            if (!conflicts && GetFileAttributesA(temp) == INVALID_FILE_ATTRIBUTES &&
+                    conflicts = RenamerWide::IdentityCompare(temp, script[j].NewName) == 0 ||
+                                (script[j].CycleTemp && RenamerWide::IdentityCompare(temp, script[j].CycleTemp) == 0);
+            if (!conflicts && RenamerWide::Attributes(temp) == INVALID_FILE_ATTRIBUTES &&
                 GetLastError() == ERROR_FILE_NOT_FOUND)
             {
                 vacant = true;
@@ -514,7 +516,7 @@ BOOL CRenamerDialog::BuildScript(CRenameScriptEntry*& script, int& count,
 
         if (!validate)
         {
-            script[count].CycleTemp = SG->DupStr(temp);
+            script[count].CycleTemp = _wcsdup(temp);
             if (!script[count].CycleTemp)
                 goto LBUILD_SCRIPT_ERROR;
             script[count].CycleLength = length;
@@ -545,7 +547,7 @@ BOOL CRenamerDialog::BuildScript(CRenameScriptEntry*& script, int& count,
         {
             if (!tmpScript[i].Skip && !tmpScript[i].Done)
             {
-                FileError(HWindow, tmpScript[i].Source->FullName, IDS_DEPENDENCE,
+                FileError(HWindow, tmpScript[i].Source->FullNameW.c_str(), IDS_DEPENDENCE,
                           FALSE, &skip, &SkipAllDependingNames, IDS_ERROR);
                 if (!skip)
                     goto LBUILD_SCRIPT_ERROR;
@@ -569,7 +571,7 @@ LBUILD_SCRIPT_ERROR:
         // position the cursor on the line with the error
         if (ManualMode)
         {
-            int charIndex = (int)SendMessage(ManualEdit.HWindow, EM_LINEINDEX, i, 0);
+            int charIndex = static_cast<int>(ManualText.Start(i));
             if (charIndex >= 0)
             {
                 HWND wnd = GetFocus();
@@ -598,44 +600,52 @@ LBUILD_SCRIPT_ERROR:
     return ret;
 }
 
-int CRenamerDialog::GetManualModeNewName(CSourceFile* file, int index, char* newName, char*& newPart)
+int CRenamerDialog::GetManualModeNewName(CSourceFile* file, int index, WCHAR* newName, WCHAR*& newPart)
 {
-    CALL_STACK_MESSAGE_NONE
+    
     int pathLen = 0;
     switch (RenamerOptions.Spec)
     {
     case rsFileName:
     {
-        pathLen = (int)(file->Name - file->FullName);
-        if (pathLen < 0 || pathLen >= MAX_PATH)
+        pathLen = (int)(file->NameOffsetW);
+        if (pathLen < 0 || pathLen >= 32768)
             return -1;
-        memcpy(newName, file->FullName, pathLen);
+        wmemcpy(newName, file->FullNameW.c_str(), pathLen);
         break;
     }
     case rsRelativePath:
     {
         pathLen = RootLen;
-        if (pathLen <= 0 || pathLen >= MAX_PATH)
+        if (pathLen <= 0 || pathLen >= 32768)
             return -1;
-        memcpy(newName, Root, pathLen);
-        if (newName[pathLen - 1] != '\\')
-            newName[pathLen++] = '\\';
+        wmemcpy(newName, RootW.c_str(), pathLen);
+        if (newName[pathLen - 1] != L'\\')
+            newName[pathLen++] = L'\\';
         break;
     }
     case rsFullPath:
         break;
     }
-    if (pathLen < 0 || pathLen >= MAX_PATH)
+    if (pathLen < 0 || pathLen >= 32768)
         return -1;
     newName += pathLen;
     newPart = newName;
-    return ReadManualLineAnsi(ManualEdit.HWindow, index, newName, MAX_PATH - pathLen);
+    TBuffer<WCHAR> line;
+    const int units = ManualText.CopyLine(index, line);
+    if (units < 0 || units >= 32768 - pathLen)
+        return -1;
+    wmemcpy(newName, line.Get(), units + 1);
+    return units;
 }
 
 // Exchange only the owned pathname and its interior pointers. The replacement
 // is allocated before touching the filesystem; its destructor frees the old name.
 static void SwapCycleName(CSourceFile* file, CSourceFile* replacement)
 {
+    file->FullNameW.swap(replacement->FullNameW);
+    std::swap(file->NameOffsetW, replacement->NameOffsetW);
+    std::swap(file->ExtOffsetW, replacement->ExtOffsetW);
     char* full = file->FullName;
     char* name = file->Name;
     char* ext = file->Ext;
@@ -650,18 +660,18 @@ static void SwapCycleName(CSourceFile* file, CSourceFile* replacement)
     replacement->NameLen = len;
 }
 
-BOOL CRenamerDialog::MoveCycleFile(const char* source, const char* target)
+BOOL CRenamerDialog::MoveCycleFile(const WCHAR* source, const WCHAR* target)
 {
     // Never replace a destination, even if it appeared after planning.
     // MOVEFILE_COPY_ALLOWED is deliberately not set.
     while (true)
     {
-        DWORD attr = GetFileAttributesA(source);
+        DWORD attr = RenamerWide::Attributes(source);
         if (attr != INVALID_FILE_ATTRIBUTES)
         {
             if (attr & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))
                 SetLastError(ERROR_ACCESS_DENIED);
-            else if (MoveFileExA(source, target, 0))
+            else if (RenamerWide::Move(source, target, NULL))
                 return TRUE;
         }
         BOOL skip;
@@ -672,11 +682,11 @@ BOOL CRenamerDialog::MoveCycleFile(const char* source, const char* target)
 }
 
 BOOL CRenamerDialog::ExecuteCycleMove(CSourceFile* source, CSourceFile*& renamed,
-                                      const char* target, BOOL stage, BOOL blocks)
+                                      const WCHAR* target, BOOL stage, BOOL blocks)
 {
-    char* oldName = renamed ? renamed->FullName : source->FullName;
+    const WCHAR* oldName = renamed ? renamed->FullNameW.c_str() : source->FullNameW.c_str();
     CSourceFile* result = new CSourceFile(source, target);
-    CUndoStackEntry* undo = new CUndoStackEntry(result->FullName, oldName,
+    CUndoStackEntry* undo = new CUndoStackEntry(result->FullNameW.c_str(), oldName,
                                                renamed ? renamed : result, FALSE, blocks);
     undo->CycleMove = 1;
     undo->CycleStage = stage ? 1 : 0;
@@ -729,7 +739,7 @@ BOOL CRenamerDialog::UndoCycleMove(CUndoStackEntry* entry)
     int index = RenamedFiles.Count - 1;
     while (index >= 0 && RenamedFiles[index] != entry->RenamedFile)
         --index;
-    if (index < 0 || strcmp(entry->RenamedFile->FullName, entry->Source) != 0)
+    if (index < 0 || wcscmp(entry->RenamedFile->FullNameW.c_str(), entry->Source) != 0)
         return Error(IDS_DEPENDENCE);
 
     CSourceFile* restored = new CSourceFile(entry->RenamedFile, entry->Target);
@@ -763,7 +773,7 @@ BOOL CRenamerDialog::UndoCycleMove(CUndoStackEntry* entry)
 
 void CRenamerDialog::ExecuteScript(CRenameScriptEntry* script, int count)
 {
-    CALL_STACK_MESSAGE2("CRenamerDialog::ExecuteScript(, %d)", count);
+    
     BOOL skip;
     SkipAllOverwrite = SkipAllMove = SkipAllDeleteErr = SkipAllBadWrite =
         SkipAllBadRead = SkipAllOpenOut = SkipAllOpenIn =
@@ -812,30 +822,30 @@ void CRenamerDialog::ExecuteScript(CRenameScriptEntry* script, int count)
         }
         if (success || !blocked)
         {
-            success = MoveFile(script[i].Source->FullName, script[i].NewName, script[i].NewPart,
+            success = MoveFile(script[i].Source->FullNameW.c_str(), script[i].NewName, script[i].NewPart,
                                script[i].Overwrite, script[i].Source->IsDir, skip);
         }
         else
         {
-            FileError(HWindow, script[i].Source->FullName, IDS_DEPENDENCE,
+            FileError(HWindow, script[i].Source->FullNameW.c_str(), IDS_DEPENDENCE,
                       FALSE, &skip, &SkipAllDependingNames, IDS_ERROR);
         }
         if (success)
         {
             if (RemoveSourcePath)
             {
-                char dir[MAX_PATH];
-                strcpy(dir, script[i].Source->FullName);
+                WCHAR dir[32768];
+                wcscpy(dir, script[i].Source->FullNameW.c_str());
                 do
                 {
-                    SG->CutDirectory(dir);
-                    SG->ClearReadOnlyAttr(dir); // so it can be deleted
-                } while (RemoveDirectory(dir));
+                    RenamerWide::CutDirectory(dir);
+                    RenamerWide::ClearReadOnly(dir); // so it can be deleted
+                } while (RenamerWide::RemoveDir(dir));
             }
             script[i].Source->State = 1;
             CSourceFile* f = new CSourceFile(script[i].Source, script[i].NewName);
             RenamedFiles.Add(f);
-            UndoStack.Add(new CUndoStackEntry(script[i].NewName, script[i].Source->FullName,
+            UndoStack.Add(new CUndoStackEntry(script[i].NewName, script[i].Source->FullNameW.c_str(),
                                               f, script[i].Source->IsDir, blocked));
         }
         else
@@ -855,7 +865,7 @@ void CRenamerDialog::ExecuteScript(CRenameScriptEntry* script, int count)
 
 void CRenamerDialog::Undo()
 {
-    CALL_STACK_MESSAGE1("CRenamerDialog::Undo()");
+    
     Undoing = TRUE;
     SkipAllOverwrite = SkipAllMove = SkipAllDeleteErr = SkipAllBadWrite =
         SkipAllBadRead = SkipAllOpenOut = SkipAllOpenIn =
@@ -948,7 +958,7 @@ void CRenamerDialog::Undo()
                     // undo change directory case
                     while (1)
                     {
-                        pathSuccess = SG->SalMoveFile(entry->Source, entry->Target, NULL);
+                        pathSuccess = RenamerWide::Move(entry->Source, entry->Target, NULL);
                         if (pathSuccess)
                         {
                             UndoStack.Delete(i);
@@ -970,7 +980,7 @@ void CRenamerDialog::Undo()
                     // undo create directory
                     while (1)
                     {
-                        pathSuccess = RemoveDirectory(entry->Source);
+                        pathSuccess = RenamerWide::RemoveDir(entry->Source);
                         if (pathSuccess)
                         {
                             UndoStack.Delete(i);
@@ -1006,7 +1016,7 @@ LUNDONE:
     }
     for (int j = 0; j < UndoStack.Count; ++j)
         if (UndoStack[j]->CycleStage &&
-            strcmp(UndoStack[j]->RenamedFile->FullName, UndoStack[j]->Source) == 0)
+            wcscmp(UndoStack[j]->RenamedFile->FullNameW.c_str(), UndoStack[j]->Source) == 0)
             ProcessRenamed = TRUE;
     ReloadSourceFiles();
 }

@@ -207,6 +207,14 @@ int CompareLegacyFindNames(std::wstring_view a, std::wstring_view b)
     return sorted != 0 ? sorted : CompareOrdinalText(a.data(), aLength, b.data(), bLength, TRUE);
 }
 
+int CompareUnicodeFileText(const WCHAR* a, int na, const WCHAR* b, int nb, BOOL ignoreCase)
+{
+    const int sorted = Configuration.SortDetectNumbers ?
+        CompareLogical(a, na, b, nb, NULL, ignoreCase) :
+        CompareLogicalText(a, na, b, nb, ignoreCase);
+    return sorted ? sorted : CompareOrdinalText(a, na, b, nb, ignoreCase);
+}
+
 int RegSetStrICmp(const char* s1, const char* s2)
 {
     if (Configuration.SortDetectNumbers)

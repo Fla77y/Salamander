@@ -25,6 +25,9 @@
     <ClCompile Include="..\crename2.cpp">
       <Filter>cpp</Filter>
     </ClCompile>
+    <ClCompile Include="..\wide_rules.cpp"><Filter>cpp</Filter></ClCompile>
+    <ClCompile Include="..\wide_regex.cpp"><Filter>cpp</Filter></ClCompile>
+    <ClCompile Include="..\wide_support.cpp"><Filter>cpp</Filter></ClCompile>
     <ClCompile Include="..\crenamer.cpp">
       <Filter>cpp</Filter>
     </ClCompile>

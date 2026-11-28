@@ -299,6 +299,10 @@ void CPluginInterface::LoadConfiguration(HWND parent, HKEY regKey, CSalamanderRe
         LoadHistory(regKey, CONFIG_SEARCHHISTORY, SearchHistory, buffer, MAX_PATH, registry);
         LoadHistory(regKey, CONFIG_REPLACEHISTORY, ReplaceHistory, buffer, MAX_PATH, registry);
         LoadHistory(regKey, CONFIG_COMMANDHISTORY, CommandHistory, buffer, MAX_PATH, registry);
+        RenamerWide::LoadHistory(regKey, CONFIG_MASKHISTORY, MaskHistory, WideMaskHistory, registry);
+        RenamerWide::LoadHistory(regKey, CONFIG_NEWNAMEHISTORY, NewNameHistory, WideNewNameHistory, registry);
+        RenamerWide::LoadHistory(regKey, CONFIG_SEARCHHISTORY, SearchHistory, WideSearchHistory, registry);
+        RenamerWide::LoadHistory(regKey, CONFIG_REPLACEHISTORY, ReplaceHistory, WideReplaceHistory, registry);
 
         // load from the registry
         registry->GetValue(regKey, CONFIG_CUSTOMFONT, REG_DWORD, &UseCustomFont, sizeof(int));
@@ -346,6 +350,10 @@ void CPluginInterface::SaveConfiguration(HWND parent, HKEY regKey, CSalamanderRe
         SaveHistory(regKey, CONFIG_SEARCHHISTORY, SearchHistory, registry);
         SaveHistory(regKey, CONFIG_REPLACEHISTORY, ReplaceHistory, registry);
         SaveHistory(regKey, CONFIG_COMMANDHISTORY, CommandHistory, registry);
+        RenamerWide::SaveHistory(regKey, CONFIG_MASKHISTORY, WideMaskHistory, registry);
+        RenamerWide::SaveHistory(regKey, CONFIG_NEWNAMEHISTORY, WideNewNameHistory, registry);
+        RenamerWide::SaveHistory(regKey, CONFIG_SEARCHHISTORY, WideSearchHistory, registry);
+        RenamerWide::SaveHistory(regKey, CONFIG_REPLACEHISTORY, WideReplaceHistory, registry);
     }
     else
     {
@@ -398,6 +406,7 @@ void CPluginInterface::SaveConfiguration(HWND parent, HKEY regKey, CSalamanderRe
     HKEY subKey;
     if (registry->CreateKey(regKey, CONFIG_LASTUSED, subKey))
     {
+        std::lock_guard<std::mutex> lock(LastOptionsMutex);
         LastOptions.Save(subKey, registry);
         registry->SetValue(subKey, CONFIG_LASTMASK, REG_SZ, LastMask, -1);
         registry->SetValue(subKey, CONFIG_LASTSUBDIRS, REG_DWORD, &LastSubdirs, sizeof(BOOL));
@@ -509,6 +518,13 @@ void CPluginInterface::Event(int event, DWORD param)
 void CPluginInterface::ClearHistory(HWND parent)
 {
     CALL_STACK_MESSAGE1("CPluginInterface::ClearHistory()");
+    {
+        std::lock_guard<std::mutex> guard(WideHistoryMutex);
+        WideMaskHistory.clear();
+        WideNewNameHistory.clear();
+        WideSearchHistory.clear();
+        WideReplaceHistory.clear();
+    }
 
     int i;
     for (i = 0; i < MAX_HISTORY_ENTRIES; i++)
