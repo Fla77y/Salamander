@@ -583,7 +583,7 @@ Nächste Prüfung: PowerShell-AST-Parser, dann isolierter
 
 ### [ ] UP-02 – Unicode-Plugin-/SDK-Grenzen (**P0**, BLOCKIERT/TEILBELEGT)
 
-**29.11.2026 – Renamer-W-Migration:** Menü-V2 mit unverändertem V1/SDK 103, eigener W-Auswahl vor Threadstart und W-Datei-/Undo-Pfad umgesetzt; Nacharbeit auf `de9b3155447875f59ad6b262733ee802ac6abb47`. Native Altverträge je 21269/0 in vier Konfigurationen und Originalressourcen belegt; erweiterte W-/I/O-Prüfungen 414/5, Langpfad-Prozessstart blockiert. Debug-Host 120/4 von 124; finale Gegenläufe Desktop-blockiert. Keine globale SDK-/Plugin-Parität daraus ableiten. [Nachweis und offene Grenzen](Renamer-Unicode-Status.md), AUD-PLUGIN-REN-0001, J-20261129-02.
+**29.11.2026 – Renamer-W-Migration:** Menü-V2 mit unverändertem V1/SDK 103, eigener W-Auswahl vor Threadstart und W-Datei-/Undo-Pfad umgesetzt; Nacharbeit inzwischen in Quell-Commit `907f2998beca8a79284c06f90ee6506698045a71` versioniert; Produkt-/Testdateien gegenüber den dokumentierten Läufen unverändert. Native Altverträge je 21269/0 in vier Konfigurationen und Originalressourcen belegt; erweiterte W-/I/O-Prüfungen 414/5, Langpfad-Prozessstart blockiert. Debug-Host 120/4 von 124; finale Gegenläufe Desktop-blockiert. Keine globale SDK-/Plugin-Parität daraus ableiten. [Nachweis und offene Grenzen](Renamer-Unicode-Status.md), AUD-PLUGIN-REN-0001, J-20261129-02.
 
 **26.11.2026 – Renamer-Erweiterung vorbereitet:** 120 Hostfälle je Variante; zusätzliche Validierungs-, Clipboard-, Sperr-, Überschreib- und Undo-Verträge; siehe UP-03 und J-20261126-04. Kein Laufzeitnachweis, keine Schließung.
 

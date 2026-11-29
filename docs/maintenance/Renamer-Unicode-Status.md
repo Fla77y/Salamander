@@ -2,7 +2,7 @@
 
 ## Aktueller Stand 29.11.2026
 
-Branch `bugfix/v5.2`, tatsächlicher HEAD `de9b3155447875f59ad6b262733ee802ac6abb47`, mit uncommitteten Nacharbeiten. Der zu Beginn autorisierte GitHub-Fetch und Fast-Forward führte zunächst auf `15cbbbf10aef048a6036262b3ec3a36b8c10cebd`; der inzwischen vorhandene Commit `de9b3155` enthält die erste Migration. Keine eigenen Commits, Staging-, Push- oder Releaseaktionen. Frühere Zwischenstände unten sind historisch.
+Branch `bugfix/v5.2`, Quell-Commit `907f2998beca8a79284c06f90ee6506698045a71` (Renamer-Nacharbeiten einschließlich Tests und Dokumentation). Der zu Beginn autorisierte GitHub-Fetch und Fast-Forward führte zunächst auf `15cbbbf10aef048a6036262b3ec3a36b8c10cebd`; der inzwischen vorhandene Commit `de9b3155` enthält die erste Migration. Commit und Push wurden mit dem anschließenden Nutzerauftrag ausdrücklich autorisiert; keine Releasefreigabe. Die Testläufe erfolgten vor dem Commit auf byteidentischen Produkt-/Testdateien, Nachweis über die 50 Source-Fingerprints. Ein separater Dokumentationsnachtrag hält diese konkrete Quell-SHA fest. Frühere Zwischenstände unten sind historisch.
 
 ### Verbundene Implementierung
 
@@ -14,7 +14,7 @@ Branch `bugfix/v5.2`, tatsächlicher HEAD `de9b3155447875f59ad6b262733ee802ac6ab
 
 ### Ausgeführte Nachweise
 
-Alle aktuellen Ergebnisse beziehen sich auf `de9b3155447875f59ad6b262733ee802ac6abb47` plus den uncommitteten Arbeitsbaum, Windows und VS2026/v143. Kein Test wurde auf PASS abgeschwächt. Produkt-/Testdateien der Migration sind zusätzlich in `renamer-final-source.sha256` per SHA-256 festgehalten; keine Commit-SHA für uncommittete Änderungen erfunden.
+Alle aktuellen Laufzeitergebnisse stammen vom damaligen Arbeitsbaum auf `de9b3155447875f59ad6b262733ee802ac6abb47`, dessen unveränderte Produkt-/Testdateien jetzt in `907f2998beca8a79284c06f90ee6506698045a71` versioniert sind, Windows und VS2026/v143. Kein Test wurde auf PASS abgeschwächt. Produkt-/Testdateien der Migration sind zusätzlich in `renamer-final-source.sha256` per SHA-256 festgehalten; keine Commit-SHA für uncommittete Änderungen erfunden.
 
 | Prüfung | Tatsächliches Ergebnis | Beleg |
 | --- | --- | --- |
