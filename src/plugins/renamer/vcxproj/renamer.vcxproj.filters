@@ -28,6 +28,7 @@
     <ClCompile Include="..\wide_rules.cpp"><Filter>cpp</Filter></ClCompile>
     <ClCompile Include="..\wide_regex.cpp"><Filter>cpp</Filter></ClCompile>
     <ClCompile Include="..\wide_support.cpp"><Filter>cpp</Filter></ClCompile>
+    <ClCompile Include="..\wide_editor.cpp"><Filter>cpp</Filter></ClCompile>
     <ClCompile Include="..\crenamer.cpp">
       <Filter>cpp</Filter>
     </ClCompile>
@@ -87,6 +88,10 @@
     <ClInclude Include="..\crenamer.h">
       <Filter>h</Filter>
     </ClInclude>
+    <ClInclude Include="..\wide_editor.h"><Filter>h</Filter></ClInclude>
+    <ClInclude Include="..\wide_rules.h"><Filter>h</Filter></ClInclude>
+    <ClInclude Include="..\wide_regex.h"><Filter>h</Filter></ClInclude>
+    <ClInclude Include="..\wide_support.h"><Filter>h</Filter></ClInclude>
     <ClInclude Include="..\dialogs.h">
       <Filter>h</Filter>
     </ClInclude>

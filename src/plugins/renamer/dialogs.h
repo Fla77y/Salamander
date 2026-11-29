@@ -24,7 +24,8 @@ extern char* NewNameHistory[MAX_HISTORY_ENTRIES];
 extern char* SearchHistory[MAX_HISTORY_ENTRIES];
 extern char* ReplaceHistory[MAX_HISTORY_ENTRIES];
 extern char* CommandHistory[MAX_HISTORY_ENTRIES];
-extern std::vector<std::wstring> WideMaskHistory, WideNewNameHistory, WideSearchHistory, WideReplaceHistory;
+extern std::vector<std::wstring> WideMaskHistory, WideNewNameHistory, WideSearchHistory, WideReplaceHistory, WideCommandHistory;
+BOOL MakeRenamerComboUnicode(HWND dialog, int id);
 extern std::mutex WideHistoryMutex;
 void HistoryComboBoxWide(CTransferInfo& ti, int id, std::wstring& text,
                          std::vector<std::wstring>& history, BOOL saveHistory);
@@ -206,11 +207,11 @@ public:
 
 class CCommandDialog : public CDialog
 {
-    char* Command;
+    std::wstring* Command;
     CChangeCase* Case;
 
 public:
-    CCommandDialog(HWND parent, char* command)
+    CCommandDialog(HWND parent, std::wstring* command)
         : CDialog(HLanguage, IDD_COMMAND, parent)
     {
         Command = command;
@@ -218,6 +219,8 @@ public:
 
     virtual void Validate(CTransferInfo& ti);
     virtual void Transfer(CTransferInfo& ti);
+protected:
+    virtual INT_PTR DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam);
 };
 
 // ****************************************************************************
@@ -227,13 +230,14 @@ public:
 
 class CCommandErrorDialog : public CDialog
 {
-    const char* Command;
+    CNotifyEdit CommandDisplay, ErrorDisplay;
+    const WCHAR* Command;
     DWORD ExitCode;
-    const char* StdError;
+    const WCHAR* StdError;
 
 public:
-    CCommandErrorDialog(HWND parent, const char* command, DWORD exitCode,
-                        const char* stdError)
+    CCommandErrorDialog(HWND parent, const WCHAR* command, DWORD exitCode,
+                        const WCHAR* stdError)
         : CDialog(HLanguage, IDD_ERROR, parent)
     {
         Command = command;
@@ -242,6 +246,8 @@ public:
     }
 
     virtual void Transfer(CTransferInfo& ti);
+protected:
+    virtual INT_PTR DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam);
 };
 
 // ****************************************************************************
@@ -275,6 +281,7 @@ public:
 
 class CConfigDialog : public CDialog
 {
+    CNotifyEdit EditorFields[3];
 protected:
 public:
     CConfigDialog(HWND parent) : CDialog(HLanguage, IDD_CONFIG, IDD_CONFIG, parent)
@@ -287,4 +294,5 @@ public:
 
 protected:
     virtual INT_PTR DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam);
+    INT_PTR DialogProcImpl(UINT uMsg, WPARAM wParam, LPARAM lParam);
 };

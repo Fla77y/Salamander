@@ -86,7 +86,13 @@ foreach ($plugin in $builtPlugins) {
     if ($report -notmatch '(?im)^\s*8664\s+machine\b') {
         throw "Plug-in is not a supported x64 PE image: $binary"
     }
-    foreach ($symbol in $requiredExports) {
+    $symbols = @($requiredExports)
+    if ($name -ieq 'renamer') {
+        # The migrated host must negotiate the exact Unicode selection;
+        # losing this optional export would restore the legacy path guard.
+        $symbols += 'SalamanderPluginQueryUnicodeMenu'
+    }
+    foreach ($symbol in $symbols) {
         if (-not (Test-ModuleDefinitionExport -Definition $source -Name $symbol)) {
             throw "Export $symbol missing in $declaration"
         }

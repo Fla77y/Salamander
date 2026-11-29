@@ -6,6 +6,8 @@
 char Command[MAX_PATH];
 char Arguments[MAX_PATH];
 char InitDir[MAX_PATH];
+std::wstring WideEditorCommand, WideEditorArguments, WideEditorDirectory;
+std::mutex EditorSettingsMutex;
 
 const char* EXP_FULLNAME = "FullName";
 const char* EXP_DRIVE = "Drive";
@@ -407,57 +409,68 @@ BOOL ExpandArguments(const char* varText, char* arguments,
     return SG->ExpandVarString(GetParent(), varText, arguments, MAX_PATH, ExpArgumentsVariables, &data);
 }
 
-BOOL ExecuteEditor(const char* tempFile)
+static BOOL IgnoreMissingEditorEnvironment(const WCHAR* name)
 {
-    CALL_STACK_MESSAGE2("ExecuteEditor(%s)", tempFile);
-    char command[MAX_PATH];
-    char directory[MAX_PATH];
-    char arguments[MAX_PATH];
+    char legacy[32768];
+    if (!RenamerWide::ToLegacy(name, legacy, _countof(legacy))) return FALSE;
+    const std::string expression = std::string("$[") + legacy + "]";
+    char result[32768];
+    // Retain the original localized Ignore/Cancel environment error dialog.
+    return SG->ExpandVarString(GetParent(), expression.c_str(), result, _countof(result), ExpCommandVariables, NULL);
+}
 
-    char longName[MAX_PATH];
-    char dosName[MAX_PATH];
+static std::wstring ShortEditorPath(const WCHAR* path)
+{
+    WCHAR buffer[32768];
+    const auto api = RenamerWide::ApiPath(path);
+    const DWORD count = GetShortPathNameW(api.c_str(), buffer, _countof(buffer));
+    if (!count || count >= _countof(buffer)) return std::wstring();
+    std::wstring result(buffer, count);
+    if (result.compare(0, 8, L"\\\\?\\UNC\\") == 0) result = L"\\\\" + result.substr(8);
+    else if (result.compare(0, 4, L"\\\\?\\") == 0) result.erase(0, 4);
+    return result;
+}
 
-    // expand initdir
-    SG->CutDirectory(strcpy(longName, tempFile));
-    if (!GetShortPathName(longName, dosName, MAX_PATH))
-        dosName[0] = 0;
-
-    int e1, e2;
-
-    if (!SG->ValidateVarString(GetParent(), Command, e1, e2, ExpCommandVariables) ||
-        !ExpandCommand(Command, command, MAX_PATH, FALSE))
-        return FALSE;
-
-    if (!SG->ValidateVarString(GetParent(), InitDir, e1, e2, ExpInitDirVariables) ||
-        !ExpandInitDir(InitDir, directory, longName, dosName))
-        return FALSE;
-
-    // expand arguments
-    if (!GetShortPathName(tempFile, dosName, MAX_PATH))
-        dosName[0] = 0;
-
-    if (!SG->ValidateVarString(GetParent(), Arguments, e1, e2, ExpArgumentsVariables) ||
-        !ExpandArguments(Arguments, arguments, tempFile, dosName))
-        return FALSE;
-
-    // run the command
-    if (!*command)
-        return Error(IDS_PROCESS);
-    TBuffer<char> cmdLine;
-    if (!cmdLine.Reserve(strlen(command) + 3 + strlen(arguments) + 1))
-        return Error(IDS_LOWMEM);
-    SalPrintf(cmdLine.Get(), (unsigned int)cmdLine.GetSize(), "\"%s\" %s", command, arguments);
-
-    STARTUPINFO si;
-    PROCESS_INFORMATION pi;
-    memset(&si, 0, sizeof(STARTUPINFO));
-    si.cb = sizeof(STARTUPINFO);
-    si.lpTitle = NULL;
+BOOL ExecuteEditor(const WCHAR* tempFile)
+{
+    CALL_STACK_MESSAGE1("ExecuteEditor(W)");
+    std::wstring commandTemplate, argumentsTemplate, directoryTemplate;
+    {
+        std::lock_guard<std::mutex> lock(EditorSettingsMutex);
+        commandTemplate = WideEditorCommand;
+        argumentsTemplate = WideEditorArguments;
+        directoryTemplate = WideEditorDirectory;
+    }
+    const std::wstring fullName(tempFile);
+    const std::wstring parent = fullName.substr(0, fullName.find_last_of(L'\\'));
+    std::wstring command, arguments, directory;
+    using RenamerWide::EditorField;
+    if (!RenamerWide::ExpandEditorText(commandTemplate, EditorField::Command, L"", L"", command, IgnoreMissingEditorEnvironment) ||
+        !RenamerWide::ExpandEditorText(directoryTemplate, EditorField::Directory, parent, ShortEditorPath(parent.c_str()), directory, IgnoreMissingEditorEnvironment) ||
+        !RenamerWide::ExpandEditorText(argumentsTemplate, EditorField::Arguments, fullName, ShortEditorPath(tempFile), arguments, IgnoreMissingEditorEnvironment) ||
+        command.empty()) return Error(IDS_ERRLAUNCHEDIT);
+    std::wstring cmdLine = L"\"" + command + L"\" " + arguments;
+    if (cmdLine.size() >= 32767) return Error(IDS_LONGDATA);
+    STARTUPINFOW si{};
+    PROCESS_INFORMATION pi{};
+    si.cb = sizeof(si);
     si.dwFlags = STARTF_USESHOWWINDOW;
     si.wShowWindow = SW_SHOWNORMAL;
 
-    if (!CreateProcess(NULL, cmdLine.Get(), NULL, NULL, FALSE, CREATE_DEFAULT_ERROR_MODE | NORMAL_PRIORITY_CLASS,
-                       NULL, directory[0] ? directory : NULL, &si, &pi))
+    const BOOL absolute = (command.size() > 2 && command[1] == L':' && (command[2] == L'\\' || command[2] == L'/')) ||
+        command.compare(0, 2, L"\\\\") == 0;
+    const WCHAR* application = absolute && command.size() >= 4 && _wcsicmp(command.c_str() + command.size() - 4, L".exe") == 0 ? command.c_str() : NULL;
+    RenamerWide::ProcessPath processApplication;
+    if (application)
+    {
+        if (!processApplication.Resolve(application, FALSE)) return ErrorL(GetLastError(), IDS_ERRLAUNCHEDIT);
+        application = processApplication.Path().c_str();
+        cmdLine = L"\"" + processApplication.Path() + L"\" " + arguments;
+    }
+    RenamerWide::ProcessPath processDirectory;
+    if (!processDirectory.Resolve(directory.c_str(), TRUE)) return ErrorL(GetLastError(), IDS_ERRLAUNCHEDIT);
+    if (!CreateProcessW(application, &cmdLine[0], NULL, NULL, FALSE, CREATE_DEFAULT_ERROR_MODE | NORMAL_PRIORITY_CLASS,
+                        NULL, processDirectory.Path().empty() ? NULL : processDirectory.Path().c_str(), &si, &pi))
         return Error(IDS_ERRLAUNCHEDIT);
 
     CloseHandle(pi.hProcess);

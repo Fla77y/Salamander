@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+﻿// SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include "wide_regex.h"
 
@@ -14,6 +14,54 @@ BOOL EncodeText(const std::wstring& text, TextEncoding encoding, std::string& by
 BOOL DecodeText(const char* bytes, size_t length, TextEncoding encoding, std::wstring& text);
 BOOL ReadManualBytes(HWND edit, BOOL forEditor, std::string& bytes, TextEncoding& encoding);
 BOOL SetManualBytes(HWND edit, const char* bytes, size_t length, TextEncoding encoding, BOOL undo);
+class TemporaryDirectory
+{
+    std::wstring Directory;
+    HANDLE DirectoryHandle = INVALID_HANDLE_VALUE;
+public:
+    TemporaryDirectory() = default;
+    TemporaryDirectory(const TemporaryDirectory&) = delete;
+    TemporaryDirectory& operator=(const TemporaryDirectory&) = delete;
+    ~TemporaryDirectory() { Reset(); }
+    BOOL Create(const WCHAR* parent = NULL);
+    void Reset() noexcept;
+    const std::wstring& Path() const { return Directory; }
+    std::wstring File(const WCHAR* leaf) const { return Directory + L"\\" + leaf; }
+};
+class DirectoryTraversal
+{
+    struct Identity { DWORD Volume, High, Low; };
+    std::vector<Identity> Ancestors;
+public:
+    BOOL Enter(const WCHAR* path);
+    void Leave() noexcept { if (!Ancestors.empty()) Ancestors.pop_back(); }
+};
+// CreateProcess has a separate current-directory limit. A filesystem-provided
+// short path is permitted only after proving the same file/directory identity;
+// keep the original handle against replacement until the process is started.
+class ProcessPath
+{
+    std::wstring Directory;
+    HANDLE DirectoryHandle = INVALID_HANDLE_VALUE;
+public:
+    ProcessPath() = default;
+    ~ProcessPath() { if (DirectoryHandle != INVALID_HANDLE_VALUE) CloseHandle(DirectoryHandle); }
+    ProcessPath(const ProcessPath&) = delete;
+    ProcessPath& operator=(const ProcessPath&) = delete;
+    BOOL Resolve(const WCHAR* path, BOOL directory);
+    const std::wstring& Path() const { return Directory; }
+};
+class DirectoryVisit
+{
+    DirectoryTraversal& Traversal;
+    BOOL Entered;
+public:
+    DirectoryVisit(DirectoryTraversal& traversal, const WCHAR* path) : Traversal(traversal), Entered(traversal.Enter(path)) {}
+    ~DirectoryVisit() { if (Entered) Traversal.Leave(); }
+    BOOL IsGood() const { return Entered; }
+    DirectoryVisit(const DirectoryVisit&) = delete;
+    DirectoryVisit& operator=(const DirectoryVisit&) = delete;
+};
 void LoadHistory(HKEY key, const char* pattern, char** legacy, std::vector<std::wstring>& history,
                   CSalamanderRegistryAbstract* registry);
 void SaveHistory(HKEY key, const char* pattern, const std::vector<std::wstring>& history,

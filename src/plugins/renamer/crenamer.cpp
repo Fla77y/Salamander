@@ -625,7 +625,8 @@ BOOL CRenamer::ValidetaReplacePattern()
                 int i = 0;
                 do
                 {
-                    i = i * 10 + *replace - '0';
+                    const int digit = *replace - '0';
+                    i = i > (INT_MAX - digit) / 10 ? INT_MAX : i * 10 + digit;
                 } while (IsDigit(*++replace));
                 numberEnd = replace;
                 if (paren)
@@ -732,7 +733,8 @@ BOOL CRenamer::SafeSubst(char* dest, int max, int& pos)
                 int i = 0;
                 do
                 {
-                    i = i * 10 + *replace - '0';
+                    const int digit = *replace - '0';
+                    i = i > (INT_MAX - digit) / 10 ? INT_MAX : i * 10 + digit;
                 } while (IsDigit(*++replace));
                 CChangeCase changeCase = ccDontChange;
                 if (paren)

@@ -583,6 +583,8 @@ Nächste Prüfung: PowerShell-AST-Parser, dann isolierter
 
 ### [ ] UP-02 – Unicode-Plugin-/SDK-Grenzen (**P0**, BLOCKIERT/TEILBELEGT)
 
+**29.11.2026 – Renamer-W-Migration:** Menü-V2 mit unverändertem V1/SDK 103, eigener W-Auswahl vor Threadstart und W-Datei-/Undo-Pfad umgesetzt; Nacharbeit auf `de9b3155447875f59ad6b262733ee802ac6abb47`. Native Altverträge je 21269/0 in vier Konfigurationen und Originalressourcen belegt; erweiterte W-/I/O-Prüfungen 414/5, Langpfad-Prozessstart blockiert. Debug-Host 120/4 von 124; finale Gegenläufe Desktop-blockiert. Keine globale SDK-/Plugin-Parität daraus ableiten. [Nachweis und offene Grenzen](Renamer-Unicode-Status.md), AUD-PLUGIN-REN-0001, J-20261129-02.
+
 **26.11.2026 – Renamer-Erweiterung vorbereitet:** 120 Hostfälle je Variante; zusätzliche Validierungs-, Clipboard-, Sperr-, Überschreib- und Undo-Verträge; siehe UP-03 und J-20261126-04. Kein Laufzeitnachweis, keine Schließung.
 
 **26.11.2026 – Renamer-Erweiterung vorbereitet:** 89 Fälle je Variante, zusätzliche Baum-, Unicode-/Langpfad-, Regel-, ADS- und Undo-Verträge; siehe UP-03 und J-20261126-03. Keine Laufzeitabnahme oder Schließung.
@@ -638,6 +640,8 @@ Technische Maßnahmen: [AUD-ARCH-0001](Code-Audit-und-Massnahmenkatalog-5.2.md#a
 - **Quellen:** `src/plugins/shared/`, `docs/pictview-wic-migration.md`.
 
 ### [ ] UP-03 – Archive und externe/virtuelle Dateisysteme (**P0**, OFFEN)
+
+**29.11.2026 – Renamer:** exakte W-Identität durch Regeln/Vorschau/Dateiscript/Undo; externe Editorlisten explizit UTF-16LE mit BOM, Filter behalten verlustfrei darstellbares ACP, andernfalls UTF-8. W-Temppfade, Editorvariablen/-Konfiguration und Verzeichniszyklusprüfung ergänzt. 124 Hostfälle (120 unverändert + vier Unicode-Regel-/Undo-/Cancel-Fälle); Debug 120/4, finale Release-/Debug-Gegenläufe vor Fachprüfung Desktop-blockiert. Lange externe Prozesspfade bleiben mit fünf nativen FAIL offen; kurze Unicode-Editor-/Filter-I/O besteht. Mehrvolumen/ADS und andere Plugins bleiben offen; AUD-PLUGIN-REN-0002/0004/0006 nicht geschlossen. Siehe [Arbeitsnachweis](Renamer-Unicode-Status.md).
 
 **26.11.2026 – Renamer-native Verträge ergänzt:** separater automatischer Runner, 120 bestehende Hostfälle unverändert; isolierter Zahlenparser-RED (13241/847) lokal reproduziert, vollständige Windows-Abnahme offen. Siehe QA-01 und J-20261126-05.
 
@@ -1229,6 +1233,8 @@ Technische Maßnahmen: [AUD-MGMT-0001](Code-Audit-und-Massnahmenkatalog-5.2.md#a
 
 ### [ ] MGMT-03 – Test-Registry gegen unbemerkte Auslassungen (**P2**, TEILBELEGT)
 
+**29.11.2026 – Renamer:** bestehender nativer Runner verknüpft aktuelle W-Regeln/Regex/Editorvariablen und WinLibLT; unabhängiger unveränderter GUI-Regelkorpus zusätzlich nativ. Native Architektur explizit x64/Win32, PE-Machine geprüft; manage.cmd-Weiterleitung führt Debug/Release für beide aus. Registry 100 Quellen und Syntax 78 PowerShell-Skripte PASS. Ein fehlerhafter zusätzlicher Testaufbau (Compilerflags überschrieben, falsche Rename-Arity) wurde korrigiert, keine Erwartung geändert. Standardlauf zusätzlich beim Paket-Fixture-Cleanup und win32_max_path (Fehler 998) fehlgeschlagen, danach Stillstand ohne Kindprozess; kontrolliert beendet. Vier separate finale native Läufe RED (je 414/5 W-Checks), kein Gesamt-GREEN. [Belege](Renamer-Unicode-Status.md).
+
 **26.11.2026 – Renamer-native Verträge ergänzt:** separater automatischer Runner, 120 bestehende Hostfälle unverändert; isolierter Zahlenparser-RED (13241/847) lokal reproduziert, vollständige Windows-Abnahme offen. Siehe QA-01 und J-20261126-05.
 
 **26.11.2026 – Renamer-Erweiterung vorbereitet:** 120 Hostfälle je Variante; zusätzliche Validierungs-, Clipboard-, Sperr-, Überschreib- und Undo-Verträge; siehe UP-03 und J-20261126-04. Kein Laufzeitnachweis, keine Schließung.
@@ -1709,6 +1715,8 @@ Technische Maßnahmen: [AUD-TEST-PICTVIEW-0001](Code-Audit-und-Massnahmenkatalog
 ## 10. Weitere übergreifende Nachweise
 
 ### [ ] QA-01 – Fehler-/Abbruch- und Sicherheitsmatrix (**P0**, OFFEN)
+
+**29.11.2026 – Renamer:** neue native Prüfungen für genaue Identität, Surrogatgrenzen, Temp-/Datei-I/O, Verzeichnisidentität, W-Fenster-Lifetime und Textcodecs; bestehende Host-Sperr-/Overwrite-/Undo-Verträge bleiben erhalten. Echter zusätzlicher RED: drei übergroße Regex-Capture-Referenzen werden nach Ganzzahlüberlauf akzeptiert (`renamer-capture-overflow-RED.log`: 376 PASS/3 FAIL). Produktkorrektur in ANSI-/W-Validierung und Expansion; betreffende Assertions in allen vier Konfigurationen PASS, vollständige finale W-/I/O-Suite je 414/5 wegen externer Langpfad-Prozesse; neue Auditkarte AUD-PLUGIN-REN-0012. Kein Abschwächen vorhandener Tests; Mehrvolume, Crash-Recovery, Speicherfehler und vollständige GUI-Abnahme offen. [Aktueller Nachweis](Renamer-Unicode-Status.md).
 
 **27.11.2026 – Renamer Debug-Nachprüfung 115 PASS / 6 FAIL / 0 SKIP (J-20261127-10; AUD-TEST-PLUGIN-0001, AUD-PLUGIN-REN-0001/0003/0005, UP-03, QA-01, MGMT-03; A0/A1/A2/A8).** Windows-HEAD `c644507f75dba128a4a6639a3287fb2493152a7c`, tracked clean. `--test` GREEN (78 PS-Skripte, 99 Testquellen, isolierter Cross-Volume-Fall SKIP), 00:01:37.438, `manage-20261127-181524-980-9381eb.log`; `--build-delta` Debug/Release x64 GREEN, 00:00:40.510, `manage-20261127-181702-877-5444f6.log`; `--test-plugin-renamer --debug` 00:08:19.323, `manage-20261127-181743-833-0c5e47.log` und `.results.json` (JSON nicht separat gelesen): native 21229/21229 PASS, Host 114/120 PASS. Dieselben sechs RED wie Release auf Vorgänger: TreeUnicodeNames, TreeUnicodeRoot, TreeNormalization, TreeLongRoot, TreeLongLeaf (Legacy-Schutzdialog), AdvancedClipboardUnicode (Timeout CMD_LOADLIST nach exaktem Clipboard). Produktetappe: ursprüngliches IDE_MANUAL-Edit-Control erhält W-Fenster mit unveränderter Ressourcen-ID, Geometrie, Styles, Taborder, Font, Ctrl+A/ESC/Caret-Verhalten; CF_UNICODETEXT wird unter Clipboard-Lock vollständig kopiert und per W-Nachricht übernommen. Originaler Dialog, Regelengine und Dateiscript bleiben erhalten; Owner-Data-Vorschau erhält zusätzlich LVN_GETDISPINFOW im selben ListView und zeigt manuelle W-Vorschläge codeunit-treu; Warnsymbol und strikte ACP-Roundtrip-Grenze für das bestehende BuildScript sowie ANSI-Editor-/Filterformate verhindern stillen Verlust. Unicode-Eingabe bleibt im Edit und in der Vorschau erhalten, kann aber bis zur W-Script-Migration noch nicht ausgeführt werden. Temp-Import/-Export prüfen vollständige Transfers, damit die neue Kodierungsgrenze keine uninitialisierten oder unvollständigen Daten übernimmt. Kein Test geändert. Noch kein neuer Windows-Build/Lauf, kein RED als geschlossen gewertet; W-Menüexport bleibt deaktiviert. Nächste Etappe: W-Dateiscript (einschließlich Undo und Kollisionen), W-Quellauswahl/Regeln und externe Textformate. Nächster Lauf `--test`, `--build-delta`, `--test-plugin-renamer --debug`; Release NO-GO.
 

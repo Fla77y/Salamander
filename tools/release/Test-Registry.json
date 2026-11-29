@@ -575,7 +575,7 @@
       "Path": "tools/tests/renamer_unicode_contracts.cpp",
       "Kind": "Helper",
       "Owner": "tools/release/tests/Invoke-RenamerNativeTests.ps1",
-      "Reason": "Linked current UTF-16 Renamer rule and regex implementation, exact Unicode identity, surrogate-safe substrings and isolated long-path rename/collision/inverse I/O."
+      "Reason": "Linked current UTF-16 rules, regex and editor variables; unchanged GUI rule corpus, WinLibLT A/W lifetime, exact identities, text codecs, long-path temporary I/O, directory-cycle guard and rename/collision/inverse I/O."
     },
     {
       "Path": "tools/release/tests/SevenZip-HostCases.ps1",

@@ -64,7 +64,8 @@
 | [AUD-PLUGIN-7Z-0001](#aud-plugin-7z-0001) | Fehlgeschlagene Ermittlung der Eintragszahl meldet ein leeres erfolgreiches Listing | P1 | READY | STANDARD |
 | [AUD-PLUGIN-ZIP-0001](#aud-plugin-zip-0001) | ZIP-Listing verliert den Namen bereits im zentralen Verzeichniseintrag | P1 | BLOCKED | ADVANCED |
 | [AUD-PLUGIN-7Z-0002](#aud-plugin-7z-0002) | Von der Engine gelieferter W-Name wird vor der Panelübergabe verengt | P1 | BLOCKED | ADVANCED |
-| [AUD-PLUGIN-REN-0001](#aud-plugin-ren-0001) | Batch-Renamer benötigt einen exakten W-Schnappschuss der Auswahl | P1 | BLOCKED | ADVANCED |
+| [AUD-PLUGIN-REN-0001](#aud-plugin-ren-0001) | Batch-Renamer benötigt einen exakten W-Schnappschuss der Auswahl | P1 | IMPLEMENTED_UNVERIFIED | ADVANCED |
+| [AUD-PLUGIN-REN-0012](audit-5.2/Renamer-Regeln.md#aud-plugin-ren-0012) | Überlauf einer Regex-Gruppenreferenz kann einen falschen Capture adressieren | P1 | IMPLEMENTED_UNVERIFIED | STANDARD |
 | [AUD-PKG-0001](#aud-pkg-0001) | Release-Positivliste und tatsächlichen VM-Lieferumfang abnehmen | P0 | IMPLEMENTED_UNVERIFIED | ADVANCED |
 | [AUD-CACHE-0001](#aud-cache-0001) | Fehlgeschlagene Benachrichtigung blockiert weitere Bereinigungsaufträge | P2 | READY | STANDARD |
 | [AUD-WORKER-0001](#aud-worker-0001) | Das Ziel ohne Stream-Unterstützung kann trotz benannter Quelldatenströme freigegeben werden | P0 | READY | STANDARD |
@@ -510,6 +511,8 @@ Die Tabelle erfasst den SDK-Einstieg jedes Quellmoduls, die zuerst zu prüfende 
 <a id="aud-plugin-ren-0001"></a>
 
 ## AUD-PLUGIN-REN-0001 – Batch-Renamer benötigt einen exakten W-Schnappschuss der Auswahl
+
+**29.11.2026 – Umsetzung auf `de9b3155447875f59ad6b262733ee802ac6abb47` plus uncommittete Nacharbeiten; Abnahme teilweise blockiert.** Menü-V2/W-Auswahl, Originaldialog, W-Regeln/Regex, Rekursion, Script/Zyklen/Undo und Persistenz verbunden; SDK 103/V1 unverändert. Editor-/Filterkonfiguration, W-Temp-/Prozessgrenzen und Verzeichnisidentität nachgezogen. Finale vier Renamer-Builds PASS; je Konfiguration 21269/0 Altverträge und 414/5 W-/I/O-Checks. Fünf FAIL beim Langpfad-Prozessstart (3/267), unabhängiger Win32-Probeaufruf ebenfalls negativ. Debug-Host 120/4 von 124, finale Gegenläufe Desktop-blockiert. AUD-PLUGIN-REN-0012 durch echtes Capture-Overflow-RED und aktuelle native Gegenprüfungen abgesichert, keine globale Abnahme. Details, tatsächliche Logs, Binärhashes und offene Grenzen im [Arbeitsnachweis](Renamer-Unicode-Status.md). Kein Gap geschlossen; historische Quellenanalyse unten bleibt Ursachenbeleg.
 
 **REQUIREMENT_GAP · BLOCKED · P1 · hohes Datenintegritätsrisiko bei Migration · ADVANCED · A0/A1/A2 · UP-02, UP-03.** Schätzung 5–12 Tage nach Vereinbarung einer kompatiblen W-Auswahl- und Operationsschnittstelle. Vorbedingung ist AUD-TEST-PLUGIN-0001. Quellwahl, Vorschau und Ausführung liegen in verschiedenen Dateien und müssen denselben Identitätsvertrag verwenden.
 

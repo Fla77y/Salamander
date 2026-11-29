@@ -5,7 +5,8 @@
 param(
     [Parameter(Mandatory)][string]$Vcvars64,
     [Parameter(Mandatory)][string]$BuildRoot,
-    [Parameter(Mandatory)][ValidateSet('Debug','Release')][string]$Configuration
+    [Parameter(Mandatory)][ValidateSet('Debug','Release')][string]$Configuration,
+    [ValidateSet('x64','Win32')][string]$Platform = 'x64'
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -13,7 +14,7 @@ $PSNativeCommandUseErrorActionPreference = $false
 if (-not $IsWindows) { throw 'Renamer native contracts require the Windows MSVC toolchain.' }
 if (-not (Test-Path -LiteralPath $Vcvars64 -PathType Leaf)) { throw "MSVC toolchain missing: $Vcvars64" }
 $repository = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
-$work = Join-Path ([IO.Path]::GetFullPath($BuildRoot)) ('tests\renamer-native-' + $Configuration + '-' + [guid]::NewGuid().ToString('N'))
+$work = Join-Path ([IO.Path]::GetFullPath($BuildRoot)) ('tests\renamer-native-' + $Configuration + '-' + $Platform + '-' + [guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($work)
 
 # Compile verbatim product definitions, not frozen copies or a second parser.
@@ -87,6 +88,10 @@ $unicodeDefinitions = @(
 )
 $wideSupport = 'src/plugins/renamer/wide_support.cpp'
 $unicodeSupport = @(
+    Get-ProductDefinition $wideSupport 'BOOL ProcessPath::Resolve(const WCHAR* path, BOOL directory)'
+    Get-ProductDefinition $wideSupport 'BOOL DirectoryTraversal::Enter(const WCHAR* path)'
+    Get-ProductDefinition $wideSupport 'BOOL TemporaryDirectory::Create(const WCHAR* parent)'
+    Get-ProductDefinition $wideSupport 'void TemporaryDirectory::Reset() noexcept'
     Get-ProductDefinition $wideSupport 'BOOL EncodeText(const std::wstring& text, TextEncoding encoding, std::string& bytes)'
     Get-ProductDefinition $wideSupport 'BOOL DecodeText(const char* bytes, size_t length, TextEncoding encoding, std::wstring& text)'
     Get-ProductDefinition $wideSupport 'BOOL ReadManualBytes(HWND edit, BOOL forEditor, std::string& bytes, TextEncoding& encoding)'
@@ -106,6 +111,16 @@ $unicodeSupport = @(
 [IO.File]::WriteAllText((Join-Path $work 'renamer_unicode_product.inc'),
     ($unicodeDefinitions -join ($nl+$nl)) + $nl + 'namespace RenamerWide {' + $nl +
     ($unicodeSupport -join ($nl+$nl)) + $nl + '}' + $nl,[Text.UTF8Encoding]::new($false))
+$manualIo = @(
+    Get-ProductDefinition 'src/plugins/renamer/editor.cpp' 'static BOOL IgnoreMissingEditorEnvironment(const WCHAR* name)'
+    Get-ProductDefinition 'src/plugins/renamer/editor.cpp' 'static std::wstring ShortEditorPath(const WCHAR* path)'
+    Get-ProductDefinition 'src/plugins/renamer/editor.cpp' 'BOOL ExecuteEditor(const WCHAR* tempFile)'
+    Get-ProductDefinition 'src/plugins/renamer/rendlg4.cpp' 'BOOL CRenamerDialog::ExportToTempFile()'
+    Get-ProductDefinition 'src/plugins/renamer/rendlg4.cpp' 'BOOL CRenamerDialog::ImportFromTempFile()'
+    Get-ProductDefinition 'src/plugins/renamer/rendlg4.cpp' 'BOOL CRenamerDialog::ExecuteCommand(const WCHAR* command)'
+)
+[IO.File]::WriteAllText((Join-Path $work 'renamer_manual_io_product.inc'),
+    ($manualIo -join ($nl+$nl)) + $nl, [Text.UTF8Encoding]::new($false))
 $test = Join-Path $repository 'tools\tests\renamer_native_contracts.cpp'
 $shared = Join-Path $repository 'src\plugins\shared'
 $flags = if ($Configuration -eq 'Debug') { '/MDd /Od /Zi /D_DEBUG' } else { '/MD /O2 /DNDEBUG' }
@@ -142,9 +157,9 @@ $ruleRows = @(
         foreach ($index in $plan.Preview) {
             $values = @($RenamerHostCase, $plan.Old[$index], $plan.NewName, $plan.Search, $plan.Replace,
                         $plan.New[$index]) | ForEach-Object { Convert-CppWideLiteral ([string]$_) }
-            $flags = @([int]$plan.Sensitive,[int]$plan.Once,[int]$plan.Whole,[int]$plan.Regex,
+            $ruleFlags = @([int]$plan.Sensitive,[int]$plan.Once,[int]$plan.Whole,[int]$plan.Regex,
                        [int]$plan.Exclude,[int]$plan.NameCase,[int]$plan.ExtCase,$counterIndex,[int]([string]::IsNullOrEmpty($plan.Error)))
-            '{' + ($values -join ',') + ',' + ($flags -join ',') + '},'
+            '{' + ($values -join ',') + ',' + ($ruleFlags -join ',') + '},'
             $counterIndex++
         }
     }
@@ -160,23 +175,35 @@ if ($ruleRows.Count -lt 100) { throw 'Incomplete independent GUI rule corpus.' }
         ' /I"' + $work + '" /I"' + $shared + '" /I"' + (Join-Path $shared 'lukas') + '" /I"' + $plugin +
         '" /Fd"renamer_unicode_contracts.pdb" /Fe"renamer_unicode_contracts.exe" "' + $unicodeTest +
         '" "' + (Join-Path $plugin 'wide_rules.cpp') + '" "' + (Join-Path $plugin 'wide_regex.cpp') +
+        '" "' + (Join-Path $plugin 'wide_editor.cpp') +
         '" "' + (Join-Path $shared 'winliblt.cpp') + '" "' + (Join-Path $shared 'dbg.cpp') +
         '" user32.lib comctl32.lib gdi32.lib /link /OPT:REF')
     'exit /b %errorlevel%'
 ) | Set-Content -LiteralPath $unicodeCmd -Encoding Ascii
 
-Write-Host "Renamer native source contracts: $Configuration x64, $($definitions.Count + $types.Count) exact current definitions."
+function Assert-NativeArchitecture([string]$Path) {
+    $bytes = [IO.File]::ReadAllBytes($Path)
+    if ($bytes.Length -lt 64) { throw 'Native regression has no PE header.' }
+    $offset = [BitConverter]::ToInt32($bytes,60)
+    $machine = if ($Platform -eq 'x64') { 0x8664 } else { 0x14c }
+    if ($offset -lt 64 -or $offset -gt $bytes.Length - 6 -or
+        [BitConverter]::ToUInt32($bytes,$offset) -ne 0x4550 -or
+        [BitConverter]::ToUInt16($bytes,$offset+4) -ne $machine) { throw "Wrong native test architecture: $Platform" }
+}
+Write-Host "Renamer native source contracts: $Configuration $Platform, $($definitions.Count + $types.Count) exact current definitions."
 Write-Host "Diagnostic build directory: $work"
 Push-Location -LiteralPath $work
 try {
     & cmd.exe /d /c compile.cmd $Vcvars64
     if ($LASTEXITCODE -ne 0) { throw "Renamer native compilation failed: $LASTEXITCODE" }
+    Assert-NativeArchitecture (Join-Path $work 'renamer_native_contracts.exe')
     & (Join-Path $work 'renamer_native_contracts.exe')
     if ($LASTEXITCODE -ne 0) { throw "Renamer native contracts failed: $LASTEXITCODE" }
     & cmd.exe /d /c compile-unicode.cmd $Vcvars64
     if ($LASTEXITCODE -ne 0) { throw "Renamer linked UTF-16 compilation failed: $LASTEXITCODE" }
+    Assert-NativeArchitecture (Join-Path $work 'renamer_unicode_contracts.exe')
     & (Join-Path $work 'renamer_unicode_contracts.exe') $work
     if ($LASTEXITCODE -ne 0) { throw "Renamer linked UTF-16 contracts failed: $LASTEXITCODE" }
-    Write-Host "PASS: Renamer native $Configuration x64."
+    Write-Host "PASS: Renamer native $Configuration $Platform."
 }
 finally { Pop-Location }

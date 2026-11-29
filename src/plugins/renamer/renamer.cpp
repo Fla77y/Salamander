@@ -289,6 +289,9 @@ void CPluginInterface::LoadConfiguration(HWND parent, HKEY regKey, CSalamanderRe
     strcpy(Command, "notepad");
     strcpy(Arguments, "\"$(Name)\"");
     strcpy(InitDir, "$(FullPath)");
+    WideEditorCommand = RenamerWide::FromAnsi(Command);
+    WideEditorArguments = RenamerWide::FromAnsi(Arguments);
+    WideEditorDirectory = RenamerWide::FromAnsi(InitDir);
     if (regKey)
     {
         char buffer[4096];
@@ -303,6 +306,7 @@ void CPluginInterface::LoadConfiguration(HWND parent, HKEY regKey, CSalamanderRe
         RenamerWide::LoadHistory(regKey, CONFIG_NEWNAMEHISTORY, NewNameHistory, WideNewNameHistory, registry);
         RenamerWide::LoadHistory(regKey, CONFIG_SEARCHHISTORY, SearchHistory, WideSearchHistory, registry);
         RenamerWide::LoadHistory(regKey, CONFIG_REPLACEHISTORY, ReplaceHistory, WideReplaceHistory, registry);
+        RenamerWide::LoadHistory(regKey, CONFIG_COMMANDHISTORY, CommandHistory, WideCommandHistory, registry);
 
         // load from the registry
         registry->GetValue(regKey, CONFIG_CUSTOMFONT, REG_DWORD, &UseCustomFont, sizeof(int));
@@ -332,6 +336,12 @@ void CPluginInterface::LoadConfiguration(HWND parent, HKEY regKey, CSalamanderRe
         registry->GetValue(regKey, CONFIG_COMMAND, REG_SZ, Command, MAX_PATH);
         registry->GetValue(regKey, CONFIG_ARGUMENTS, REG_SZ, Arguments, MAX_PATH);
         registry->GetValue(regKey, CONFIG_INITDIR, REG_SZ, InitDir, MAX_PATH);
+        WideEditorCommand = RenamerWide::FromAnsi(Command);
+        WideEditorArguments = RenamerWide::FromAnsi(Arguments);
+        WideEditorDirectory = RenamerWide::FromAnsi(InitDir);
+        RenamerWide::LoadString(regKey, CONFIG_COMMAND, WideEditorCommand, registry);
+        RenamerWide::LoadString(regKey, CONFIG_ARGUMENTS, WideEditorArguments, registry);
+        RenamerWide::LoadString(regKey, CONFIG_INITDIR, WideEditorDirectory, registry);
 
         registry->GetValue(regKey, CONFIG_CONFIRMESCCLOSE, REG_DWORD, &ConfirmESCClose, sizeof(BOOL));
     }
@@ -354,6 +364,7 @@ void CPluginInterface::SaveConfiguration(HWND parent, HKEY regKey, CSalamanderRe
         RenamerWide::SaveHistory(regKey, CONFIG_NEWNAMEHISTORY, WideNewNameHistory, registry);
         RenamerWide::SaveHistory(regKey, CONFIG_SEARCHHISTORY, WideSearchHistory, registry);
         RenamerWide::SaveHistory(regKey, CONFIG_REPLACEHISTORY, WideReplaceHistory, registry);
+        RenamerWide::SaveHistory(regKey, CONFIG_COMMANDHISTORY, WideCommandHistory, registry);
     }
     else
     {
@@ -414,9 +425,18 @@ void CPluginInterface::SaveConfiguration(HWND parent, HKEY regKey, CSalamanderRe
                            &LastRemoveSourcePath, sizeof(BOOL));
         registry->CloseKey(subKey);
     }
-    registry->SetValue(regKey, CONFIG_COMMAND, REG_SZ, Command, -1);
-    registry->SetValue(regKey, CONFIG_ARGUMENTS, REG_SZ, Arguments, -1);
-    registry->SetValue(regKey, CONFIG_INITDIR, REG_SZ, InitDir, -1);
+    {
+        std::lock_guard<std::mutex> lock(EditorSettingsMutex);
+        const char* keys[]{CONFIG_COMMAND, CONFIG_ARGUMENTS, CONFIG_INITDIR};
+        const std::wstring* values[]{&WideEditorCommand, &WideEditorArguments, &WideEditorDirectory};
+        char* legacy[]{Command, Arguments, InitDir};
+        for (size_t i = 0; i < _countof(keys); ++i)
+        {
+            RenamerWide::SaveString(regKey, keys[i], *values[i], registry);
+            if (RenamerWide::ToLegacy(*values[i], legacy[i], MAX_PATH)) registry->SetValue(regKey, keys[i], REG_SZ, legacy[i], -1);
+            else registry->DeleteValue(regKey, keys[i]);
+        }
+    }
     registry->SetValue(regKey, CONFIG_CONFIRMESCCLOSE, REG_DWORD, &ConfirmESCClose, sizeof(BOOL));
 }
 
@@ -524,6 +544,7 @@ void CPluginInterface::ClearHistory(HWND parent)
         WideNewNameHistory.clear();
         WideSearchHistory.clear();
         WideReplaceHistory.clear();
+        WideCommandHistory.clear();
     }
 
     int i;

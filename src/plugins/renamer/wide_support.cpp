@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+﻿// SPDX-License-Identifier: GPL-2.0-or-later
 #include "precomp.h"
 #include <cstdarg>
 #include "wide_support.h"
@@ -6,6 +6,157 @@
 namespace RenamerWide
 {
 thread_local const SalamanderSdk::UnicodeMenuServicesV2* HostServices = NULL;
+
+BOOL ProcessPath::Resolve(const WCHAR* path, BOOL directory)
+{
+    if (DirectoryHandle != INVALID_HANDLE_VALUE) { SetLastError(ERROR_ALREADY_EXISTS); return FALSE; }
+    std::wstring requested(path ? path : L"");
+    if (requested.size() < MAX_PATH - 1)
+    {
+        Directory.swap(requested);
+        return TRUE;
+    }
+    const auto api = ApiPath(requested.c_str());
+    if (api.empty()) return FALSE;
+    const HANDLE raw = CreateFileW(api.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE,
+        NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    if (raw == INVALID_HANDLE_VALUE) return FALSE;
+    const auto closeDirectory = [](void* handle)
+    {
+        const DWORD error = GetLastError();
+        CloseHandle(handle);
+        SetLastError(error);
+    };
+    std::unique_ptr<void, decltype(closeDirectory)> original(raw, closeDirectory);
+    BY_HANDLE_FILE_INFORMATION first{}, second{};
+    if (!GetFileInformationByHandle(raw, &first)) return FALSE;
+    WCHAR buffer[32768];
+    const DWORD count = GetShortPathNameW(api.c_str(), buffer, _countof(buffer));
+    if (!count || count >= _countof(buffer)) return FALSE;
+    std::wstring shorter(buffer, count);
+    if (shorter.compare(0, 8, L"\\\\?\\UNC\\") == 0) shorter = L"\\\\" + shorter.substr(8);
+    else if (shorter.compare(0, 4, L"\\\\?\\") == 0) shorter.erase(0, 4);
+    if (shorter.size() >= MAX_PATH - 1)
+    { SetLastError(ERROR_FILENAME_EXCED_RANGE); return FALSE; }
+    const HANDLE check = CreateFileW(ApiPath(shorter.c_str()).c_str(), FILE_READ_ATTRIBUTES,
+        FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    if (check == INVALID_HANDLE_VALUE) return FALSE;
+    std::unique_ptr<void, decltype(closeDirectory)> alias(check, closeDirectory);
+    if (!GetFileInformationByHandle(check, &second)) return FALSE;
+    if (!!(first.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != !!directory ||
+        !!(second.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != !!directory ||
+        (!first.nFileIndexHigh && !first.nFileIndexLow) || first.dwVolumeSerialNumber != second.dwVolumeSerialNumber ||
+        first.nFileIndexHigh != second.nFileIndexHigh || first.nFileIndexLow != second.nFileIndexLow)
+    { SetLastError(ERROR_NOT_SUPPORTED); return FALSE; }
+    Directory.swap(shorter);
+    DirectoryHandle = original.release();
+    return TRUE;
+}
+
+BOOL DirectoryTraversal::Enter(const WCHAR* path)
+{
+    const auto api = ApiPath(path);
+    if (api.empty()) return FALSE;
+    const HANDLE directory = CreateFileW(api.c_str(), 0,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    if (directory == INVALID_HANDLE_VALUE) return FALSE;
+    BY_HANDLE_FILE_INFORMATION info{};
+    const BOOL read = GetFileInformationByHandle(directory, &info);
+    const DWORD error = read ? ERROR_SUCCESS : GetLastError();
+    CloseHandle(directory);
+    if (!read) { SetLastError(error); return FALSE; }
+    if (!(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || (!info.nFileIndexHigh && !info.nFileIndexLow))
+    { SetLastError(ERROR_NOT_SUPPORTED); return FALSE; }
+    for (const auto& ancestor : Ancestors)
+        if (ancestor.Volume == info.dwVolumeSerialNumber && ancestor.High == info.nFileIndexHigh && ancestor.Low == info.nFileIndexLow)
+        { SetLastError(ERROR_CIRCULAR_DEPENDENCY); return FALSE; }
+    Ancestors.push_back({info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow});
+    return TRUE;
+}
+
+BOOL TemporaryDirectory::Create(const WCHAR* parent)
+{
+    if (!Directory.empty()) { SetLastError(ERROR_ALREADY_EXISTS); return FALSE; }
+    WCHAR buffer[32768];
+    if (!parent)
+    {
+        const DWORD length = GetTempPathW(_countof(buffer), buffer);
+        if (!length || length >= _countof(buffer)) return FALSE;
+        parent = buffer;
+    }
+    std::wstring root(parent);
+    if (root.size() > 3 && root.back() == L'\\') root.pop_back();
+    if (root.empty() || root.size() > 32600 || ApiPath(root.c_str()).empty())
+    { SetLastError(ERROR_INVALID_NAME); return FALSE; }
+    static volatile LONG sequence = 0;
+    for (unsigned attempt = 0; attempt < 1024; ++attempt)
+    {
+        WCHAR leaf[80];
+        _snwprintf_s(leaf, _countof(leaf), _TRUNCATE, L"SAL-%lx-%lx-%lx.tmp",
+            GetCurrentProcessId(), GetTickCount(), static_cast<DWORD>(InterlockedIncrement(&sequence)));
+        std::wstring candidate = root + (root.back() == L'\\' ? L"" : L"\\") + leaf;
+        if (CreateDirectoryW(ApiPath(candidate.c_str()).c_str(), NULL))
+        {
+            // Keep the newly created directory itself stable until cleanup:
+            // other handles may read it, but cannot replace it or install a
+            // reparse point while child files are written through this path.
+            const HANDLE handle = CreateFileW(ApiPath(candidate.c_str()).c_str(), FILE_READ_ATTRIBUTES,
+                FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+            if (handle == INVALID_HANDLE_VALUE) return FALSE;
+            BY_HANDLE_FILE_INFORMATION info{};
+            const BOOL identified = GetFileInformationByHandle(handle, &info);
+            const DWORD error = identified ? ERROR_CANT_ACCESS_FILE : GetLastError();
+            if (!identified || !(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
+                (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))
+            {
+                CloseHandle(handle);
+                SetLastError(error);
+                return FALSE;
+            }
+            Directory.swap(candidate);
+            DirectoryHandle = handle;
+            return TRUE;
+        }
+        const DWORD error = GetLastError();
+        if (error != ERROR_ALREADY_EXISTS && error != ERROR_FILE_EXISTS) return FALSE;
+    }
+    SetLastError(ERROR_ALREADY_EXISTS);
+    return FALSE;
+}
+
+void TemporaryDirectory::Reset() noexcept
+{
+    const DWORD error = GetLastError();
+    try
+    {
+        if (!Directory.empty())
+        {
+            const auto api = ApiPath(Directory.c_str());
+            BY_HANDLE_FILE_INFORMATION info{};
+            const BOOL owned = DirectoryHandle != INVALID_HANDLE_VALUE &&
+                GetFileInformationByHandle(DirectoryHandle, &info) && (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) &&
+                !(info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT);
+            if (owned)
+            {
+                // Only the three names created by this component. Unexpected
+                // editor backups or a replaced directory are retained.
+                for (const WCHAR* leaf : {L"list.txt", L"stdout", L"stderr"})
+                    DeleteFileW(ApiPath(File(leaf).c_str()).c_str());
+            }
+            if (DirectoryHandle != INVALID_HANDLE_VALUE) CloseHandle(DirectoryHandle);
+            DirectoryHandle = INVALID_HANDLE_VALUE;
+            if (owned) RemoveDirectoryW(api.c_str());
+            Directory.clear();
+        }
+    }
+    catch (...)
+    {
+        if (DirectoryHandle != INVALID_HANDLE_VALUE) CloseHandle(DirectoryHandle);
+        DirectoryHandle = INVALID_HANDLE_VALUE;
+        Directory.clear();
+    }
+    SetLastError(error);
+}
 
 BOOL EncodeText(const std::wstring& text, TextEncoding encoding, std::string& bytes)
 {
@@ -78,9 +229,17 @@ BOOL ReadManualBytes(HWND edit, BOOL forEditor, std::string& bytes, TextEncoding
     std::wstring text(static_cast<size_t>(length) + 1, 0);
     if (GetWindowTextW(edit, &text[0], length + 1) != length) return FALSE;
     text.resize(length);
+    if (forEditor)
+    {
+        // Give the editor an explicit Unicode format even for an initially
+        // ASCII list. Otherwise adding a CJK name in the default editor could
+        // save UTF-8 without a BOM and be misread as the old ACP on import.
+        encoding = TextEncoding::Utf16LE;
+        return EncodeText(text, encoding, bytes);
+    }
     encoding = TextEncoding::Legacy;
     if (EncodeText(text, encoding, bytes)) return TRUE;
-    encoding = forEditor ? TextEncoding::Utf16LE : TextEncoding::Utf8;
+    encoding = TextEncoding::Utf8;
     return EncodeText(text, encoding, bytes);
 }
 
@@ -89,10 +248,10 @@ BOOL SetManualBytes(HWND edit, const char* bytes, size_t length, TextEncoding en
     std::wstring text;
     if (!IsWindowUnicode(edit) || !DecodeText(bytes, length, encoding, text) ||
         text.size() > static_cast<size_t>(SendMessageW(edit, EM_GETLIMITTEXT, 0, 0))) return FALSE;
+    std::wstring check(text.size() + 1, 0);
     SendMessageW(edit, EM_SETSEL, 0, -1);
     SendMessageW(edit, EM_REPLACESEL, undo, reinterpret_cast<LPARAM>(text.c_str()));
-    std::wstring check(text.size() + 1, 0);
-    return GetWindowTextW(edit, &check[0], static_cast<int>(check.size())) == text.size() &&
+    return GetWindowTextW(edit, &check[0], static_cast<int>(check.size())) == static_cast<int>(text.size()) &&
         wmemcmp(check.data(), text.data(), text.size()) == 0;
 }
 

@@ -64,6 +64,7 @@ protected:
     HFONT ManualModeHFont;
     CSalamanderMaskGroup* SalMaskGroup;
     Salamander::LegacyFindMasks WideMasks;
+    RenamerWide::DirectoryTraversal Traversal;
     const SalamanderSdk::UnicodeMenuServicesV2* UnicodeServices = NULL;
     BOOL SkipAllLongNames;
     BOOL SkipAllBadDirs;
@@ -72,7 +73,8 @@ protected:
     BOOL TransferDontSaveHistory;
     BOOL WaitCursor;
     BOOL CloseOnEnable;
-    char TempFile[MAX_PATH];
+    RenamerWide::TemporaryDirectory TempDirectory;
+    std::wstring TempFile;
     RenamerWide::TextEncoding TempEncoding = RenamerWide::TextEncoding::Legacy;
 
     CPreviewWindow* Preview;
@@ -173,7 +175,7 @@ public:
 
     BOOL ExportToTempFile();
     BOOL ImportFromTempFile();
-    BOOL ExecuteCommand(const char* command);
+    BOOL ExecuteCommand(const WCHAR* command);
 
 protected:
     virtual INT_PTR DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam);

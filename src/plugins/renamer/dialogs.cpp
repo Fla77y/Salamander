@@ -884,9 +884,7 @@ void CSubexpressionDialog::Transfer(CTransferInfo& ti)
 void CCommandDialog::Validate(CTransferInfo& ti)
 {
     CALL_STACK_MESSAGE1("CCommandDialog::Validate()");
-    char buffer[4096];
-    ti.EditLine(IDC_COMMAND, buffer, 4096);
-    if (strlen(buffer) <= 0)
+    if (GetWindowTextLengthW(GetDlgItem(HWindow, IDC_COMMAND)) <= 0)
     {
         SG->SalMessageBox(HWindow, LoadStr(IDS_EXP_EMPTYSTR), LoadStr(IDS_ERROR),
                           MB_OK | MB_ICONEXCLAMATION);
@@ -899,9 +897,22 @@ void CCommandDialog::Transfer(CTransferInfo& ti)
 {
     CALL_STACK_MESSAGE1("CCommandDialog::Transfer()");
     if (ti.Type == ttDataToWindow)
+    {
+        if (!MakeRenamerComboUnicode(HWindow, IDC_COMMAND)) { ti.ErrorOn(IDC_COMMAND); return; }
         SG->MultiMonCenterWindow(HWindow, Parent, FALSE);
+    }
+    HistoryComboBoxWide(ti, IDC_COMMAND, *Command, WideCommandHistory, TRUE);
+}
 
-    HistoryComboBox(ti, IDC_COMMAND, Command, 4096, MAX_HISTORY_ENTRIES, CommandHistory);
+INT_PTR CCommandDialog::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
+    try { return CDialog::DialogProc(uMsg, wParam, lParam); }
+    catch (const std::bad_alloc&)
+    {
+        Error(IDS_LOWMEM);
+        if (uMsg == WM_INITDIALOG) EndDialog(HWindow, IDCANCEL);
+        return TRUE;
+    }
 }
 
 //******************************************************************************
@@ -914,12 +925,25 @@ void CCommandErrorDialog::Transfer(CTransferInfo& ti)
     CALL_STACK_MESSAGE1("CCommandErrorDialog::Transfer()");
     if (ti.Type == ttDataToWindow)
     {
-        SetDlgItemText(HWindow, IDE_COMMAND, Command);
+        if (!CommandDisplay.HWindow) CommandDisplay.AttachToWindow(GetDlgItem(HWindow, IDE_COMMAND));
+        if (!ErrorDisplay.HWindow) ErrorDisplay.AttachToWindow(GetDlgItem(HWindow, IDE_STDERR));
+        SetWindowTextW(CommandDisplay.HWindow, Command);
         char buf[100];
         sprintf(buf, "%u (0x%x)", ExitCode, ExitCode);
         SetDlgItemText(HWindow, IDS_EXITCODE, buf);
-        SetDlgItemText(HWindow, IDE_STDERR, StdError);
+        SetWindowTextW(ErrorDisplay.HWindow, StdError);
         SG->MultiMonCenterWindow(HWindow, Parent, FALSE);
+    }
+}
+
+INT_PTR CCommandErrorDialog::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
+    try { return CDialog::DialogProc(uMsg, wParam, lParam); }
+    catch (const std::bad_alloc&)
+    {
+        Error(IDS_LOWMEM);
+        if (uMsg == WM_INITDIALOG) EndDialog(HWindow, IDCANCEL);
+        return TRUE;
     }
 }
 
@@ -1037,48 +1061,81 @@ CProgressDialog::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
 void CConfigDialog::Validate(CTransferInfo& ti)
 {
     CALL_STACK_MESSAGE1("CConfigDialog::Validate()");
-    int e1, e2;
-    char buffer[MAX_PATH];
-
-    ti.EditLine(IDE_COMMAND, buffer, MAX_PATH);
-    if (!SG->ValidateVarString(HWindow, buffer, e1, e2, ExpCommandVariables))
+    const int ids[]{IDE_COMMAND, IDE_ARGUMENTS, IDE_INITDIR};
+    const CSalamanderVarStrEntry* variables[]{ExpCommandVariables, ExpArgumentsVariables, ExpInitDirVariables};
+    for (size_t i = 0; i < _countof(ids); ++i)
     {
-        ti.ErrorOn(IDE_COMMAND);
-        SendMessage(HWindow, WM_NEXTDLGCTL, (WPARAM)GetDlgItem(HWindow, IDE_COMMAND), TRUE);
-        SendDlgItemMessage(HWindow, IDE_COMMAND, EM_SETSEL, e1, e2);
-        return;
-    }
-
-    ti.EditLine(IDE_ARGUMENTS, buffer, MAX_PATH);
-    if (!SG->ValidateVarString(HWindow, buffer, e1, e2, ExpArgumentsVariables))
-    {
-        ti.ErrorOn(IDE_ARGUMENTS);
-        SendMessage(HWindow, WM_NEXTDLGCTL, (WPARAM)GetDlgItem(HWindow, IDE_ARGUMENTS), TRUE);
-        SendDlgItemMessage(HWindow, IDE_ARGUMENTS, EM_SETSEL, e1, e2);
-        return;
-    }
-
-    ti.EditLine(IDE_INITDIR, buffer, MAX_PATH);
-    if (!SG->ValidateVarString(HWindow, buffer, e1, e2, ExpInitDirVariables))
-    {
-        ti.ErrorOn(IDE_INITDIR);
-        SendMessage(HWindow, WM_NEXTDLGCTL, (WPARAM)GetDlgItem(HWindow, IDE_INITDIR), TRUE);
-        SendDlgItemMessage(HWindow, IDE_INITDIR, EM_SETSEL, e1, e2);
-        return;
+        const HWND edit = GetDlgItem(HWindow, ids[i]);
+        const int length = GetWindowTextLengthW(edit);
+        if (length < 0 || length >= 32768) { ti.ErrorOn(ids[i]); return; }
+        std::wstring text(length + 1, 0);
+        if (GetWindowTextW(edit, &text[0], length + 1) != length) { ti.ErrorOn(ids[i]); return; }
+        // Syntax and variable names are ASCII. Replace only non-ASCII literal
+        // units for the original localized SDK validator; keep W offsets.
+        std::string syntax;
+        for (int at = 0; at < length; ++at) syntax += text[at] < 128 ? static_cast<char>(text[at]) : 'X';
+        int e1, e2;
+        if (!SG->ValidateVarString(HWindow, syntax.c_str(), e1, e2, variables[i]))
+        {
+            ti.ErrorOn(ids[i]);
+            SendMessageW(HWindow, WM_NEXTDLGCTL, reinterpret_cast<WPARAM>(edit), TRUE);
+            SendMessageW(edit, EM_SETSEL, e1, e2);
+            return;
+        }
     }
 }
 
 void CConfigDialog::Transfer(CTransferInfo& ti)
 {
     CALL_STACK_MESSAGE1("CConfigDialog::Transfer()");
-    ti.EditLine(IDE_COMMAND, Command, MAX_PATH);
-    ti.EditLine(IDE_ARGUMENTS, Arguments, MAX_PATH);
-    ti.EditLine(IDE_INITDIR, InitDir, MAX_PATH);
+    std::wstring values[3];
+    if (ti.Type == ttDataToWindow)
+    {
+        std::lock_guard<std::mutex> lock(EditorSettingsMutex);
+        values[0] = WideEditorCommand; values[1] = WideEditorArguments; values[2] = WideEditorDirectory;
+    }
+    const int ids[]{IDE_COMMAND, IDE_ARGUMENTS, IDE_INITDIR};
+    for (size_t i = 0; i < _countof(ids); ++i)
+    {
+        HWND edit = GetDlgItem(HWindow, ids[i]);
+        if (!EditorFields[i].HWindow && !EditorFields[i].AttachToWindow(edit)) { ti.ErrorOn(ids[i]); return; }
+        edit = EditorFields[i].HWindow;
+        if (ti.Type == ttDataToWindow)
+        {
+            SendMessageW(edit, EM_LIMITTEXT, 32767, 0);
+            if (!SetWindowTextW(edit, values[i].c_str())) { ti.ErrorOn(ids[i]); return; }
+        }
+        else
+        {
+            const int length = GetWindowTextLengthW(edit);
+            if (length < 0 || length >= 32768) { ti.ErrorOn(ids[i]); return; }
+            values[i].resize(length + 1);
+            if (GetWindowTextW(edit, &values[i][0], length + 1) != length) { ti.ErrorOn(ids[i]); return; }
+            values[i].resize(length);
+        }
+    }
+    if (ti.Type == ttDataFromWindow)
+    {
+        std::lock_guard<std::mutex> lock(EditorSettingsMutex);
+        WideEditorCommand.swap(values[0]); WideEditorArguments.swap(values[1]); WideEditorDirectory.swap(values[2]);
+    }
     ti.CheckBox(IDC_CONFIRMESCCLOSE, ConfirmESCClose);
 }
 
 INT_PTR
 CConfigDialog::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
+    try { return DialogProcImpl(uMsg, wParam, lParam); }
+    catch (const std::bad_alloc&)
+    {
+        Error(IDS_LOWMEM);
+        if (uMsg == WM_INITDIALOG) EndDialog(HWindow, IDCANCEL);
+        return TRUE;
+    }
+}
+
+INT_PTR
+CConfigDialog::DialogProcImpl(UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
     CALL_STACK_MESSAGE4("CConfigDialog::DialogProc(0x%X, 0x%IX, 0x%IX)", uMsg,
                         wParam, lParam);
@@ -1136,11 +1193,20 @@ CConfigDialog::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
             {
                 if (cmd == 1)
                 {
-                    char path[MAX_PATH];
+                    WCHAR path[32768];
                     path[0] = 0;
-                    GetDlgItemText(HWindow, IDE_COMMAND, path, MAX_PATH);
-                    if (GetOpenFileName(HWindow, NULL, LoadStr(IDS_EXEFILES), path))
-                        SetDlgItemText(HWindow, IDE_COMMAND, path);
+                    GetDlgItemTextW(HWindow, IDE_COMMAND, path, _countof(path));
+                    std::wstring filter = RenamerWide::FromAnsi(LoadStr(IDS_EXEFILES));
+                    for (WCHAR& c : filter) if (c == L'\t') c = 0;
+                    filter.push_back(0);
+                    OPENFILENAMEW ofn{};
+                    ofn.lStructSize = sizeof(ofn);
+                    ofn.hwndOwner = HWindow;
+                    ofn.lpstrFilter = filter.c_str();
+                    ofn.lpstrFile = path;
+                    ofn.nMaxFile = _countof(path);
+                    ofn.Flags = OFN_EXPLORER | OFN_HIDEREADONLY | OFN_NOCHANGEDIR | OFN_FILEMUSTEXIST;
+                    if (GetOpenFileNameW(&ofn)) SetDlgItemTextW(HWindow, IDE_COMMAND, path);
                 }
                 else if (cmd == 30)
                 {

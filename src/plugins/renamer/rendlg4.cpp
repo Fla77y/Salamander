@@ -13,17 +13,16 @@ BOOL CRenamerDialog::ExportToTempFile()
     const DWORD len = static_cast<DWORD>(buffer.size());
 
     // create the name of the tmp file
-    if (!SG->SalGetTempFileName(NULL, "SAL", TempFile, FALSE, NULL) ||
-        !SG->SalPathAppend(TempFile, "list.txt", MAX_PATH))
+    if (!TempDirectory.Create())
         return Error(IDS_CREATETEMP);
+    TempFile = TempDirectory.File(L"list.txt");
 
     // create/open the tmp file
-    HANDLE file = CreateFile(TempFile, GENERIC_WRITE, FILE_SHARE_READ, NULL,
-                             CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    HANDLE file = CreateFileW(RenamerWide::ApiPath(TempFile.c_str()).c_str(), GENERIC_WRITE, FILE_SHARE_READ, NULL,
+                              CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
     if (file == INVALID_HANDLE_VALUE)
     {
-        SG->CutDirectory(TempFile);
-        SG->RemoveTemporaryDir(TempFile);
+        TempDirectory.Reset();
         return Error(IDS_CREATETEMP);
     }
 
@@ -34,8 +33,7 @@ BOOL CRenamerDialog::ExportToTempFile()
 
     if (!b)
     {
-        SG->CutDirectory(TempFile);
-        SG->RemoveTemporaryDir(TempFile);
+        TempDirectory.Reset();
         Error(IDS_WRITETEMP);
     }
 
@@ -46,7 +44,7 @@ BOOL CRenamerDialog::ImportFromTempFile()
 {
     CALL_STACK_MESSAGE1("CRawEditValDialog::ImportFromTempFile()");
     // open the tmp file
-    HANDLE file = CreateFile(TempFile, GENERIC_READ, FILE_SHARE_READ, NULL,
+    HANDLE file = CreateFileW(RenamerWide::ApiPath(TempFile.c_str()).c_str(), GENERIC_READ, FILE_SHARE_READ, NULL,
                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
     if (file == INVALID_HANDLE_VALUE)
         return Error(IDS_OPENTEMP);
@@ -111,49 +109,69 @@ BOOL EscapeQuotes(const char* string, char* escaped)
     return TRUE;
 }
 
-BOOL CRenamerDialog::ExecuteCommand(const char* command)
+BOOL CRenamerDialog::ExecuteCommand(const WCHAR* command)
 {
-    CALL_STACK_MESSAGE2("CRenamerDialog::ExecuteCommand(%s)", command);
+    CALL_STACK_MESSAGE1("CRenamerDialog::ExecuteCommand(W)");
     // create the command line
-    char shell[MAX_PATH];
-    if (!GetEnvironmentVariable("SHELL", shell, MAX_PATH))
+    WCHAR shell[32768];
+    DWORD shellLength = GetEnvironmentVariableW(L"SHELL", shell, _countof(shell));
+    if (!shellLength)
     {
-        if (!GetEnvironmentVariable("COMSPEC", shell, MAX_PATH))
+        shellLength = GetEnvironmentVariableW(L"COMSPEC", shell, _countof(shell));
+        if (!shellLength)
             return FALSE;
     }
+    if (shellLength >= _countof(shell)) return Error(IDS_LONGDATA);
 
-    BOOL sh = strlen(shell) && strstr(SG->SalPathFindFileName(shell), "sh") != NULL;
-
-    char cmdLine[4096];
+    BOOL sh = wcsstr(RenamerWide::FileName(shell), L"sh") != NULL;
+    RenamerWide::ProcessPath processApplication;
+    const BOOL absoluteShell = (shellLength > 2 && shell[1] == L':' && (shell[2] == L'\\' || shell[2] == L'/')) ||
+        wcsncmp(shell, L"\\\\", 2) == 0;
+    if (absoluteShell && !processApplication.Resolve(shell, FALSE)) return ErrorL(GetLastError(), IDS_PROCESS);
+    std::wstring commandLine = L"\"" + (absoluteShell ? processApplication.Path() : std::wstring(shell)) +
+        (sh ? L"\" -c \"" : L"\" /C ");
     if (sh)
     {
-        char escaped[4096];
-
-        if (!EscapeQuotes(command, escaped) ||
-            !SalPrintf(cmdLine, 4096, "%s -c \"%s\"", shell, escaped))
-            return Error(IDS_LONGDATA);
+        for (const WCHAR* at = command; *at; ++at)
+        {
+            if (*at == L'"') commandLine += L'\\';
+            commandLine += *at;
+        }
+        commandLine += L'"';
     }
     else
     {
-        if (!SalPrintf(cmdLine, 4096, "%s /C %s", shell, command))
-            return Error(IDS_LONGDATA);
+        commandLine += command;
     }
-
-    char tempDir[MAX_PATH];
-    char outName[MAX_PATH];
-    char errName[MAX_PATH];
+    if (commandLine.size() >= 32767) return Error(IDS_LONGDATA);
+    RenamerWide::TemporaryDirectory tempDir;
+    std::wstring outName, errName;
+    RenamerWide::ProcessPath processDirectory;
+    if (!processDirectory.Resolve(RootW.c_str(), TRUE)) return ErrorL(GetLastError(), IDS_PROCESS);
     HANDLE inPipeWr = INVALID_HANDLE_VALUE;
     HANDLE inPipeWrDup = INVALID_HANDLE_VALUE;
     HANDLE inPipeRd = INVALID_HANDLE_VALUE;
     HANDLE outFile = INVALID_HANDLE_VALUE;
     HANDLE errFile = INVALID_HANDLE_VALUE;
+    PROCESS_INFORMATION pi{};
+    struct HandleScope
+    {
+        HANDLE* Handles[7];
+        ~HandleScope()
+        {
+            const DWORD error = GetLastError();
+            for (HANDLE* handle : Handles)
+                if (*handle && *handle != INVALID_HANDLE_VALUE) CloseHandle(*handle);
+            SetLastError(error);
+        }
+    } handles{{&inPipeWr, &inPipeWrDup, &inPipeRd, &outFile, &errFile, &pi.hProcess, &pi.hThread}};
     SECURITY_ATTRIBUTES saAttr;
     TBuffer<char> buffer;
     CQuadWord size;
     BOOL ret = TRUE;
     DWORD len = 0;
     std::string input;
-    std::wstring commandLine = RenamerWide::FromAnsi(cmdLine);
+    std::wstring stderrText;
     RenamerWide::TextEncoding encoding;
     if (!RenamerWide::ReadManualBytes(ManualEdit.HWindow, FALSE, input, encoding))
         return Error(IDS_WRITEPIPE);
@@ -165,10 +183,10 @@ BOOL CRenamerDialog::ExecuteCommand(const char* command)
     saAttr.bInheritHandle = TRUE;
 
     // create names for the tmp files
-    if (!SG->SalGetTempFileName(NULL, "SAL", tempDir, FALSE, NULL) ||
-        !SG->SalPathAppend(strcpy(outName, tempDir), "stdout", MAX_PATH) ||
-        !SG->SalPathAppend(strcpy(errName, tempDir), "stderr", MAX_PATH))
+    if (!tempDir.Create())
         return Error(IDS_CREATETEMP);
+    outName = tempDir.File(L"stdout");
+    errName = tempDir.File(L"stderr");
 
     // create the pipe for input
     if (!CreatePipe(&inPipeRd, &inPipeWr, &saAttr, 0))
@@ -182,16 +200,19 @@ BOOL CRenamerDialog::ExecuteCommand(const char* command)
                          GetCurrentProcess(), &inPipeWrDup, 0,
                          FALSE,
                          DUPLICATE_SAME_ACCESS))
-        return FALSE;
+    {
+        ret = Error(IDS_CREATEPIPE);
+        goto LERROR;
+    }
     CloseHandle(inPipeWr);
     inPipeWr = INVALID_HANDLE_VALUE;
 
     // create/open tmp files for output
-    outFile = CreateFile(outName, GENERIC_READ | GENERIC_WRITE,
-                         FILE_SHARE_READ | FILE_SHARE_WRITE, &saAttr, CREATE_ALWAYS,
+    outFile = CreateFileW(RenamerWide::ApiPath(outName.c_str()).c_str(), GENERIC_READ | GENERIC_WRITE,
+                         FILE_SHARE_READ | FILE_SHARE_WRITE, &saAttr, CREATE_NEW,
                          FILE_ATTRIBUTE_TEMPORARY, NULL);
-    errFile = CreateFile(errName, GENERIC_READ | GENERIC_WRITE,
-                         FILE_SHARE_READ | FILE_SHARE_WRITE, &saAttr, CREATE_ALWAYS,
+    errFile = CreateFileW(RenamerWide::ApiPath(errName.c_str()).c_str(), GENERIC_READ | GENERIC_WRITE,
+                         FILE_SHARE_READ | FILE_SHARE_WRITE, &saAttr, CREATE_NEW,
                          FILE_ATTRIBUTE_TEMPORARY, NULL);
     if (outFile == INVALID_HANDLE_VALUE ||
         errFile == INVALID_HANDLE_VALUE)
@@ -201,7 +222,6 @@ BOOL CRenamerDialog::ExecuteCommand(const char* command)
     }
 
     STARTUPINFOW si;
-    PROCESS_INFORMATION pi;
     memset(&si, 0, sizeof(si));
     si.cb = sizeof(si);
     si.dwFlags = STARTF_USESHOWWINDOW | STARTF_USESTDHANDLES;
@@ -210,9 +230,9 @@ BOOL CRenamerDialog::ExecuteCommand(const char* command)
     si.hStdOutput = outFile;
     si.hStdError = errFile;
 
-    if (!CreateProcessW(NULL, &commandLine[0], NULL, NULL, TRUE,
+    if (!CreateProcessW(absoluteShell ? processApplication.Path().c_str() : NULL, &commandLine[0], NULL, NULL, TRUE,
                        CREATE_DEFAULT_ERROR_MODE | NORMAL_PRIORITY_CLASS,
-                       NULL, RootW.empty() ? NULL : RootW.c_str(), &si, &pi))
+                       NULL, processDirectory.Path().empty() ? NULL : processDirectory.Path().c_str(), &si, &pi))
     {
         ret = Error(IDS_PROCESS);
         goto LERROR;
@@ -238,12 +258,18 @@ BOOL CRenamerDialog::ExecuteCommand(const char* command)
 
     CloseHandle(pi.hProcess);
     CloseHandle(pi.hThread);
+    pi.hProcess = pi.hThread = NULL;
 
     // verify that no error occurred
     size.HiDWord = 0;
     size.LoDWord = SetFilePointer(errFile, 0, LPLONG(&size.HiDWord), FILE_END);
-    if (exitCode || size.LoDWord)
+    if (exitCode || size.HiDWord || size.LoDWord)
     {
+        if (size.HiDWord > 0 || size.LoDWord >= INT_MAX / sizeof(WCHAR))
+        {
+            ret = Error(IDS_LONGDATA);
+            goto LERROR;
+        }
         if (!buffer.Reserve(size.LoDWord + 1))
         {
             ret = Error(IDS_LOWMEM);
@@ -258,7 +284,12 @@ BOOL CRenamerDialog::ExecuteCommand(const char* command)
         if (ReadFile(errFile, buffer.Get(), size.LoDWord, &read, NULL) && read == size.LoDWord)
         {
             buffer.Get()[size.LoDWord] = 0;
-            ret = CCommandErrorDialog(HWindow, cmdLine, exitCode, buffer.Get()).Execute() == IDOK;
+            if (!RenamerWide::DecodeText(buffer.Get(), size.LoDWord, encoding, stderrText))
+            {
+                ret = Error(IDS_READTEMP);
+                goto LERROR;
+            }
+            ret = CCommandErrorDialog(HWindow, commandLine.c_str(), exitCode, stderrText.c_str()).Execute() == IDOK;
             if (!ret)
                 goto LERROR;
         }
@@ -310,17 +341,5 @@ BOOL CRenamerDialog::ExecuteCommand(const char* command)
     }
 
 LERROR:
-    if (inPipeWr != INVALID_HANDLE_VALUE)
-        CloseHandle(inPipeWr);
-    if (inPipeRd != INVALID_HANDLE_VALUE)
-        CloseHandle(inPipeRd);
-    if (inPipeWrDup != INVALID_HANDLE_VALUE)
-        CloseHandle(inPipeWrDup);
-    if (outFile != INVALID_HANDLE_VALUE)
-        CloseHandle(outFile);
-    if (errFile != INVALID_HANDLE_VALUE)
-        CloseHandle(errFile);
-    SG->RemoveTemporaryDir(tempDir);
-
     return ret;
 }

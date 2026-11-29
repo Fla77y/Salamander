@@ -26,7 +26,7 @@ char* NewNameHistory[MAX_HISTORY_ENTRIES];
 char* SearchHistory[MAX_HISTORY_ENTRIES];
 char* ReplaceHistory[MAX_HISTORY_ENTRIES];
 char* CommandHistory[MAX_HISTORY_ENTRIES];
-std::vector<std::wstring> WideMaskHistory, WideNewNameHistory, WideSearchHistory, WideReplaceHistory;
+std::vector<std::wstring> WideMaskHistory, WideNewNameHistory, WideSearchHistory, WideReplaceHistory, WideCommandHistory;
 std::mutex WideHistoryMutex;
 
 // ****************************************************************************
@@ -787,7 +787,7 @@ CRenamerDialog::~CRenamerDialog()
     SG->FreeSalamanderMaskGroup(SalMaskGroup);
 }
 
-static BOOL MakeRuleComboUnicode(HWND dialog, int id)
+BOOL MakeRenamerComboUnicode(HWND dialog, int id)
 {
     HWND original = GetDlgItem(dialog, id);
     if (!original) return FALSE;
@@ -841,7 +841,7 @@ BOOL CRenamerDialog::Init()
 
     // attach our class to the combo boxes
     for (int id : {IDC_MASK, IDC_NEWNAME, IDC_SEARCH, IDC_REPLACE})
-        if (!MakeRuleComboUnicode(HWindow, id)) return FALSE;
+        if (!MakeRenamerComboUnicode(HWindow, id)) return FALSE;
     MaskEdit = new CComboboxEdit();
     NewName = new CComboboxEdit(TRUE);
     SearchFor = new CComboboxEdit(TRUE);
@@ -1491,6 +1491,16 @@ BOOL CRenamerDialog::LoadSubdir(WCHAR* path, const WCHAR* subdir)
         return skip;
     }
 
+    const std::wstring directory(path, wcsrchr(path, L'\\') - path);
+    RenamerWide::DirectoryVisit visit(Traversal, directory.c_str());
+    if (!visit.IsGood())
+    {
+        BOOL skip;
+        FileError(HWindow, directory.c_str(), IDS_ERRREADDIR, FALSE, &skip, &SkipAllBadDirs, IDS_ERROR);
+        RenamerWide::CutDirectory(path);
+        RenamerWide::CutDirectory(path);
+        return skip;
+    }
     WIN32_FIND_DATAW fd;
     HANDLE hFind;
 
@@ -1505,6 +1515,12 @@ BOOL CRenamerDialog::LoadSubdir(WCHAR* path, const WCHAR* subdir)
             return skip;
         }
     }
+
+    struct FindScope
+    {
+        HANDLE Handle;
+        ~FindScope() { FindClose(Handle); }
+    } findScope{hFind};
 
     RenamerWide::CutDirectory(path); // trim the *.* wildcard
 
@@ -1601,7 +1617,6 @@ BOOL CRenamerDialog::LoadSubdir(WCHAR* path, const WCHAR* subdir)
         }
     } while (more);
 
-    FindClose(hFind);
     RenamerWide::CutDirectory(path); // trim the subdirectory portion
 
     return ret;
@@ -2048,7 +2063,7 @@ CRenamerDialog::DialogProcImpl(UINT uMsg, WPARAM wParam, LPARAM lParam)
             {
                 if (ExportToTempFile())
                 {
-                    if (ExecuteEditor(TempFile) &&
+                    if (ExecuteEditor(TempFile.c_str()) &&
                         SG->SalMessageBox(HWindow, LoadStr(IDS_EXTEDIT),
                                           LoadStr(IDS_PLUGINNAME), MB_OKCANCEL | MB_ICONINFORMATION) == IDOK)
                     {
@@ -2056,8 +2071,8 @@ CRenamerDialog::DialogProcImpl(UINT uMsg, WPARAM wParam, LPARAM lParam)
                         Preview->Update(TRUE);
                         SendMessage(HWindow, WM_USER_CARETMOVE, 0, 0);
                     }
-                    SG->CutDirectory(TempFile);
-                    SG->RemoveTemporaryDir(TempFile);
+                    TempDirectory.Reset();
+                    TempFile.clear();
                 }
                 return TRUE;
             }
@@ -2068,11 +2083,10 @@ CRenamerDialog::DialogProcImpl(UINT uMsg, WPARAM wParam, LPARAM lParam)
         {
             if (ManualMode)
             {
-                char command[4096];
-                command[0] = 0;
-                if (CCommandDialog(HWindow, command).Execute() == IDOK)
+                std::wstring command;
+                if (CCommandDialog(HWindow, &command).Execute() == IDOK)
                 {
-                    if (ExecuteCommand(command))
+                    if (ExecuteCommand(command.c_str()))
                     {
                         Preview->Update(TRUE);
                         SendMessage(HWindow, WM_USER_CARETMOVE, 0, 0);
