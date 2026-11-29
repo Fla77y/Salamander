@@ -10,7 +10,7 @@ $errors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile($manager, [ref]$tokens, [ref]$errors)
 if (@($errors).Count) { throw 'Management script contains parse errors.' }
 # Arrange: load only the actual pure option-selection functions.
-foreach ($name in @('Expand-AutomatedTestActions', 'Get-AutomatedGuiModes')) {
+foreach ($name in @('Expand-AutomatedTestActions', 'Assert-ConfigurationSelection', 'Get-AutomatedGuiModes')) {
     $definition = @($ast.FindAll({ param($node)
         $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq $name
     }, $true))
@@ -61,3 +61,42 @@ foreach ($required in @('OpenSalamanderIsolatedGuiTest=true', '/getProperty:OutD
     if (-not $builder.Contains($required)) { throw "Shared isolated GUI builder missing contract: $required" }
 }
 Write-Host 'PASS: --test-all includes native regressions, four isolated large-copy GUI cases and native clipboard snapshot tests.'
+
+# Explicit dual Renamer mode is an additive CLI contract. Test the actual
+# selector and validation without starting a build or touching the desktop.
+function Assert-GuiSelection {
+    param([string[]]$Actions, [string]$Expected, [switch]$Reject)
+    $selection = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($action in $Actions) { [void]$selection.Add($action) }
+    if ($Reject) {
+        try { Assert-ConfigurationSelection -RequestedSet $selection }
+        catch {
+            if ($_.Exception.Message -notlike '--debug und --release*') { throw }
+            return
+        }
+        throw 'Unsafe or unsupported dual configuration request was accepted.'
+    }
+    Assert-ConfigurationSelection -RequestedSet $selection
+    $actual = @(Get-AutomatedGuiModes -RequestedSet $selection) -join ','
+    if ($actual -cne $Expected) {
+        throw "GUI mode selection mismatch: $actual instead of $Expected"
+    }
+}
+Assert-GuiSelection -Actions @('--test-gui-renamer') -Expected 'Release'
+Assert-GuiSelection -Actions @('--test-gui-renamer','--debug') -Expected 'Debug'
+Assert-GuiSelection -Actions @('--test-gui-renamer','--release') -Expected 'Release'
+Assert-GuiSelection -Actions @('--test-gui-renamer','--debug','--release') -Expected 'Release,Debug'
+Assert-GuiSelection -Actions @('--release','--test-gui-renamer','--test','--debug') -Expected 'Release,Debug'
+Assert-GuiSelection -Actions @('--test-all') -Expected 'Release,Debug'
+Assert-GuiSelection -Actions @('--test-all','--debug') -Expected 'Debug'
+Assert-GuiSelection -Actions @('--test-all','--release') -Expected 'Release'
+Assert-GuiSelection -Actions @('--test-gui-renamer','--debug','--release','--run') -Reject
+Assert-GuiSelection -Actions @('--test-gui-renamer','--debug','--release','--setup') -Reject
+Assert-GuiSelection -Actions @('--debug','--release') -Reject
+Assert-GuiSelection -Actions @('--test-all','--debug','--release') -Reject
+if (-not $source.Contains('Assert-ConfigurationSelection -RequestedSet $requestedSet') -or
+    -not $source.Contains('$automatedGuiModes = @(Get-AutomatedGuiModes -RequestedSet $requestedSet)') -or
+    -not $source.Contains('foreach ($guiMode in $automatedGuiModes)')) {
+    throw 'Management entry point does not use the tested dual-mode selection.'
+}
+Write-Host 'PASS: explicit dual Renamer GUI matrix, single-mode defaults, and unsafe mixed actions.'

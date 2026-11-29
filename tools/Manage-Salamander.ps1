@@ -46,7 +46,7 @@ Open Salamander – Verwaltung für Visual Studio 2026
   manage.cmd --test-plugin-7z  7-Zip-Host: selektives Entpacken und Abbruch (7-Zip, Windows-Desktop)
   manage.cmd --test-gui-7zip-host  Einzelaktion der 7-Zip-Hostbaseline
   manage.cmd --test-plugin-renamer  Native Renamer-Verträge und 124 Hostfälle je gewählter Variante (Windows-Desktop für Hostfälle)
-  manage.cmd --test-gui-renamer  Einzelaktion der Renamer-Funktionsmatrix
+  manage.cmd --test-gui-renamer  Renamer-Hostmatrix; --debug --release prüft beide in einem Bericht
   manage.cmd --test-plugin-renamer-native  Native Renamer-Regel-/Puffergrenztests ohne GUI (Debug/Release, x64/Win32)
                             JSON-Bericht; Exitcode 1 bei FAIL oder erforderlichem SKIP
                             Geplante Scope-Ausschlüsse sind kein PASS und keine Release-Abnahme.
@@ -106,6 +106,7 @@ Mehrere Aktionen kombinieren:
   manage.cmd --update --build --test-all --setup
   manage.cmd --build --test --run
   manage.cmd --build --test-all  Vollständige Suite auf beiden x64-Binaries
+  manage.cmd --test-gui-renamer --debug --release  Beide Renamer-Hostmatrizen; optional --test
   manage.cmd --test-pictview  WIC-Tests lokal mit x86 und x64 kompilieren und ausführen
   manage.cmd --test-pictview-window  Zusätzlich einen echten WIC-Viewer öffnen/schließen
   manage.cmd --test-pictview-host  Sechs Bildformate mit echtem PictView-F3 prüfen (opt-in)
@@ -151,15 +152,33 @@ function Expand-AutomatedTestActions {
     }
 }
 
+# Dual explicit configuration selection is supported for the Renamer GUI
+# matrix (optionally with the independent standard preflight). Other actions
+# may use a single configuration or their own implicit matrix; reject mixed
+# requests rather than silently skipping tests or choosing a setup/run target.
+function Assert-ConfigurationSelection {
+    param(
+        [Parameter(Mandatory)][System.Collections.Generic.HashSet[string]]$RequestedSet
+    )
+    if (-not ($RequestedSet.Contains('--debug') -and $RequestedSet.Contains('--release'))) { return }
+    $allowed = @('--test-gui-renamer', '--test', '--debug', '--release')
+    if (-not $RequestedSet.Contains('--test-gui-renamer') -or
+        @($RequestedSet | Where-Object { $_ -notin $allowed }).Count -gt 0) {
+        throw '--debug und --release dürfen nur für --test-gui-renamer (optional --test) kombiniert werden.'
+    }
+}
+
 # --test-all exercises both build variants unless the user explicitly
-# selects one. Ordinary GUI switches keep their existing Release default.
+# selects one. An explicitly selected Renamer dual matrix uses the same order.
+# Ordinary GUI switches keep their existing Release default.
 function Get-AutomatedGuiModes {
     param(
         [Parameter(Mandatory)][System.Collections.Generic.HashSet[string]]$RequestedSet
     )
-    if ($RequestedSet.Contains('--test-all') -and
-        -not $RequestedSet.Contains('--debug') -and
-        -not $RequestedSet.Contains('--release')) {
+    if (($RequestedSet.Contains('--debug') -and $RequestedSet.Contains('--release')) -or
+        ($RequestedSet.Contains('--test-all') -and
+         -not $RequestedSet.Contains('--debug') -and
+         -not $RequestedSet.Contains('--release'))) {
         return @('Release', 'Debug')
     }
     if ($RequestedSet.Contains('--debug')) { return 'Debug' }
@@ -650,9 +669,7 @@ try {
         if ($option -notin $validOptions) { throw "Unbekannter Parameter: '$option' (manage.cmd --help)" }
         [void]$requestedSet.Add($option)
     }
-    if ($requestedSet.Contains('--debug') -and $requestedSet.Contains('--release')) {
-        throw '--debug und --release dürfen nicht kombiniert werden.'
-    }
+    Assert-ConfigurationSelection -RequestedSet $requestedSet
     if ($requestedSet.Contains('--debug')) { $configuration = 'Debug' }
 
     if ($requestedActions.Count -eq 0 -or $requestedSet.Contains('--help') -or

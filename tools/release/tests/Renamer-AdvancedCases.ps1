@@ -331,7 +331,9 @@ function Test-RenamerAdvancedHost {
         [RenamerHostNative]::Close($dlg,$owner)
         Wait-Until {
             if ($process.HasExited) { throw 'Host exited closing advanced Renamer.' }
-            [RenamerHostNative]::Find($owner) -eq [IntPtr]::Zero
+            # Do not send WM_GETTEXT to an HWND racing with DestroyWindow.
+            # The exact verified dialog must cease to exist; a hung dialog still fails.
+            -not [RenamerHostNative]::IsWindow($dlg)
         } 'Renamer dialog closed'
         Assert-True (Test-RenamerAdvancedState $Fixture.After $Fixture) 'Exact final state after closing dialog'
         Write-Host "PASS: Renamer $RenamerHostCase exact original GUI behavior and independent data integrity."

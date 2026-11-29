@@ -1221,3 +1221,18 @@ if ($pluginLoadFixture -notmatch '\[switch\]\$PluginLoadSmokeOnly' -or
     throw 'Opt-in plug-in load test must verify UI ownership, all declared real modules and UnRAR engine, successful Test All completion and unchanged source bytes.'
 }
 Write-Host 'PASS: opt-in plug-in initialization smoke is owned, bounded and excluded from automatic GUI mode selection.'
+
+# A close request is asynchronous. Every Renamer host suite must wait for
+# destruction of the same verified HWND, not read captions of dying dialogs.
+foreach ($caseFile in @('Renamer-HostCases.ps1','Renamer-TreeCases.ps1','Renamer-AdvancedCases.ps1')) {
+    $caseSource = [IO.File]::ReadAllText((Join-Path $PSScriptRoot $caseFile))
+    $closeWait = [regex]::Match($caseSource,
+        '(?s)\[RenamerHostNative\]::Close\(\$dlg,\$owner(?:Pid)?\)\s*Wait-Until\s*\{(.*?)\}\s*''[^'']+closed''')
+    if (-not $closeWait.Success -or
+        $closeWait.Groups[1].Value -notmatch '\$process\.HasExited' -or
+        $closeWait.Groups[1].Value -notmatch '-not\s+\[RenamerHostNative\]::IsWindow\(\$dlg\)' -or
+        $closeWait.Groups[1].Value -match '\[RenamerHostNative\]::Find\(') {
+        throw "Renamer close wait must require the verified HWND to disappear and a live host: $caseFile"
+    }
+}
+Write-Host 'PASS: Renamer close waits require actual HWND destruction without racing WM_GETTEXT.'

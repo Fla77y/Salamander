@@ -346,7 +346,9 @@ function Test-RenamerTreeHost {
     [RenamerHostNative]::Close($dlg,$owner)
     Wait-Until {
         if ($process.HasExited) { throw 'Host exited closing Renamer tree dialog.' }
-        [RenamerHostNative]::Find($owner) -eq [IntPtr]::Zero
+        # Do not send WM_GETTEXT to an HWND racing with DestroyWindow.
+        # The exact verified dialog must cease to exist; a hung dialog still fails.
+        -not [RenamerHostNative]::IsWindow($dlg)
     } 'Renamer tree dialog closed'
     Assert-True (Test-RenamerTreeState $final $Fixture) 'Final complete tree and independent guard exact'
     Write-Host "PASS: Renamer $RenamerHostCase verified preview, validation, actual disk operation and complete data integrity."
