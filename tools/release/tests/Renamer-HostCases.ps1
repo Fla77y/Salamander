@@ -24,15 +24,85 @@ public static class RenamerHostNative
     [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr hwnd);
     [DllImport("user32.dll", CharSet=CharSet.Unicode, EntryPoint="GetClassNameW")]
     private static extern int GetClassName(IntPtr hwnd, StringBuilder name, int size);
-    [DllImport("user32.dll", CharSet=CharSet.Unicode, EntryPoint="SendMessageTimeoutW")]
+    [DllImport("user32.dll", CharSet=CharSet.Unicode, EntryPoint="SendMessageTimeoutW", SetLastError=true)]
     private static extern IntPtr ReadText(IntPtr hwnd, uint msg, UIntPtr w, StringBuilder text, uint flags, uint timeout, out UIntPtr result);
-    [DllImport("user32.dll", CharSet=CharSet.Unicode, EntryPoint="SendMessageTimeoutW")]
+    [DllImport("user32.dll", CharSet=CharSet.Unicode, EntryPoint="SendMessageTimeoutW", SetLastError=true)]
     private static extern IntPtr WriteText(IntPtr hwnd, uint msg, UIntPtr w, string text, uint flags, uint timeout, out UIntPtr result);
-    [DllImport("user32.dll", EntryPoint="SendMessageTimeoutW")]
+    [DllImport("user32.dll", EntryPoint="SendMessageTimeoutW", SetLastError=true)]
     private static extern IntPtr SendNumber(IntPtr hwnd, uint msg, UIntPtr w, IntPtr l, uint flags, uint timeout, out UIntPtr result);
     [DllImport("user32.dll", EntryPoint="PostMessageW", SetLastError=true)]
     private static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr w, IntPtr l);
     private const uint Flags = 0x23;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GuiThreadInfo
+    {
+        public uint Size, Flags;
+        public IntPtr Active, Focus, Capture, MenuOwner, MoveSize, Caret;
+        public int Left, Top, Right, Bottom;
+    }
+    [DllImport("user32.dll", SetLastError=true)]
+    private static extern bool GetGUIThreadInfo(uint threadId, ref GuiThreadInfo info);
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    private static string Hex(IntPtr hwnd) { return "0x"+hwnd.ToInt64().ToString("X"); }
+
+    // Failure-only observation. Never send a window message, change focus,
+    // read a caption, or inspect the contents of an unrelated process here.
+    // This is a post-failure snapshot, not an atomic record of the failed call.
+    private static string WindowState(IntPtr hwnd, uint expectedPid)
+    {
+        uint pid;
+        uint thread=GetWindowThreadProcessId(hwnd,out pid);
+        bool exists=IsWindow(hwnd);
+        string state="hwnd="+Hex(hwnd)+"; expectedPid="+expectedPid+"; pid="+pid+
+            "; tid="+thread+"; exists="+exists;
+        if(!exists || thread==0 || (expectedPid!=0 && pid!=expectedPid))
+            return state+"; details=unavailable-or-foreign";
+        var cls=new StringBuilder(128);
+        string name=GetClassName(hwnd,cls,cls.Capacity)>0?cls.ToString():"<unavailable>";
+        state+="; class="+name+"; visible="+IsWindowVisible(hwnd)+"; enabled="+IsWindowEnabled(hwnd)+
+            "; parent="+Hex(GetParent(hwnd))+"; rootOwner="+Hex(GetAncestor(hwnd,3))+
+            "; foreground="+Hex(GetForegroundWindow());
+        var gui=new GuiThreadInfo{Size=(uint)Marshal.SizeOf<GuiThreadInfo>()};
+        if(!GetGUIThreadInfo(thread,ref gui))
+        {
+            int error=Marshal.GetLastPInvokeError();
+            return state+"; guiThreadInfoError="+error;
+        }
+        return state+"; guiFlags=0x"+gui.Flags.ToString("X")+"; active="+Hex(gui.Active)+
+            "; focus="+Hex(gui.Focus)+"; capture="+Hex(gui.Capture)+"; menuOwner="+Hex(gui.MenuOwner)+
+            "; moveSize="+Hex(gui.MoveSize);
+    }
+
+    private static string ErrorKind(int error)
+    {
+        switch(error)
+        {
+            case 1460: return "ERROR_TIMEOUT";
+            case 1400: return "ERROR_INVALID_WINDOW_HANDLE";
+            case 5: return "ERROR_ACCESS_DENIED";
+            case 0: return "NO_EXTENDED_ERROR";
+            default: return "OTHER_WIN32_ERROR";
+        }
+    }
+
+    private static InvalidOperationException MessageFailure(string message,string stage,
+        IntPtr hwnd,uint pid,uint msg,uint timeout,int error)
+    {
+        return new InvalidOperationException(message+" [RenamerDiagnostic: stage="+stage+
+            "; message=0x"+msg.ToString("X")+"; timeoutMs="+timeout+
+            "; flags=0x"+Flags.ToString("X")+"; win32="+error+" ("+ErrorKind(error)+
+            "); postFailure: "+WindowState(hwnd,pid)+"]");
+    }
+
+    private static InvalidOperationException IdentityFailure(string message,string stage,
+        IntPtr hwnd,uint pid,string reason)
+    {
+        return new InvalidOperationException(message+" [RenamerDiagnostic: stage="+stage+
+            "; reason="+reason+"; postFailure: "+WindowState(hwnd,pid)+"]");
+    }
     private static bool Owned(IntPtr hwnd, uint pid)
     {
         uint actual;
@@ -43,12 +113,15 @@ public static class RenamerHostNative
         var b = new StringBuilder(128);
         return GetClassName(hwnd, b, b.Capacity) > 0 && String.Equals(b.ToString(), cls, StringComparison.OrdinalIgnoreCase);
     }
-    private static string Text(IntPtr hwnd)
+    private static string Text(IntPtr hwnd,string stage,uint pid)
     {
         var b = new StringBuilder(4096);
         UIntPtr result;
         if (ReadText(hwnd, 0xD, new UIntPtr(4096), b, Flags, 1500, out result) == IntPtr.Zero)
-            throw new InvalidOperationException("Renamer control text timeout.");
+        {
+            int error=Marshal.GetLastPInvokeError();
+            throw MessageFailure("Renamer control text timeout.",stage,hwnd,pid,0xD,1500,error);
+        }
         return b.ToString();
     }
     private static IntPtr Control(IntPtr dlg, uint pid, int id, string cls)
@@ -56,16 +129,24 @@ public static class RenamerHostNative
         var hwnd = GetDlgItem(dlg, id);
         return Owned(hwnd,pid) && GetParent(hwnd)==dlg && ClassIs(hwnd,cls) ? hwnd : IntPtr.Zero;
     }
-    private static bool Match(IntPtr dlg, uint pid)
+    private static bool Match(IntPtr dlg, uint pid,out string reason)
     {
-        return Owned(dlg,pid) && IsWindowVisible(dlg) && ClassIs(dlg,"#32770") &&
-            RenamerTitle(dlg,pid) && Control(dlg,pid,104,"SysListView32")!=IntPtr.Zero &&
-            Control(dlg,pid,106,"ComboBox")!=IntPtr.Zero && Control(dlg,pid,108,"ComboBox")!=IntPtr.Zero &&
-            Control(dlg,pid,109,"ComboBox")!=IntPtr.Zero && Control(dlg,pid,1,"Button")!=IntPtr.Zero;
+        // Preserve the original short-circuit order and exact identity checks.
+        if(!Owned(dlg,pid)) reason="ownership";
+        else if(!IsWindowVisible(dlg)) reason="not-visible";
+        else if(!ClassIs(dlg,"#32770")) reason="dialog-class";
+        else if(!RenamerTitle(dlg,pid)) reason="caption";
+        else if(Control(dlg,pid,104,"SysListView32")==IntPtr.Zero) reason="control-104";
+        else if(Control(dlg,pid,106,"ComboBox")==IntPtr.Zero) reason="control-106";
+        else if(Control(dlg,pid,108,"ComboBox")==IntPtr.Zero) reason="control-108";
+        else if(Control(dlg,pid,109,"ComboBox")==IntPtr.Zero) reason="control-109";
+        else if(Control(dlg,pid,1,"Button")==IntPtr.Zero) reason="control-1";
+        else { reason="verified"; return true; }
+        return false;
     }
     private static bool RenamerTitle(IntPtr dlg, uint pid)
     {
-        string title=Text(dlg);
+        string title=Text(dlg,"renamer-caption",pid);
         if(title=="Batch Rename") return true;
         if(title!="[#] Batch Rename [#]") return false;
         // Sandboxie decorates top-level captions outside the application.
@@ -84,29 +165,36 @@ public static class RenamerHostNative
         IntPtr found=IntPtr.Zero;
         foreach(var hwnd in windows)
         {
-            if(!Match(hwnd,pid)) continue;
+            if(!Match(hwnd,pid,out _)) continue;
             if(found!=IntPtr.Zero) throw new InvalidOperationException("Ambiguous Batch Rename window.");
             found=hwnd;
         }
         return found;
     }
-    private static void Require(IntPtr dlg,uint pid)
+    private static void Require(IntPtr dlg,uint pid,string stage="require")
     {
-        if(!Match(dlg,pid) || !IsWindowEnabled(dlg)) throw new InvalidOperationException("Renamer window no longer verified and enabled.");
+        string reason;
+        if(!Match(dlg,pid,out reason))
+            throw IdentityFailure("Renamer window no longer verified and enabled.",stage,dlg,pid,reason);
+        if(!IsWindowEnabled(dlg))
+            throw IdentityFailure("Renamer window no longer verified and enabled.",stage,dlg,pid,"not-enabled");
     }
     private static IntPtr RequiredControl(IntPtr dlg,uint pid,int id,string cls)
     {
         Require(dlg,pid);
         var hwnd=Control(dlg,pid,id,cls);
         if(hwnd==IntPtr.Zero || !IsWindowVisible(hwnd) || !IsWindowEnabled(hwnd))
-            throw new InvalidOperationException("Missing or disabled Renamer control "+id);
+            throw IdentityFailure("Missing or disabled Renamer control "+id,"required-control",hwnd,pid,"control="+id+"; expectedClass="+cls+"; dialog="+Hex(dlg));
         return hwnd;
     }
     private static ulong Number(IntPtr hwnd,uint msg,uint w,IntPtr l)
     {
         UIntPtr result;
         if(SendNumber(hwnd,msg,new UIntPtr(w),l,Flags,2500,out result)==IntPtr.Zero)
-            throw new InvalidOperationException("Renamer native command timeout.");
+        {
+            int error=Marshal.GetLastPInvokeError();
+            throw MessageFailure("Renamer native command timeout.","native-number",hwnd,0,msg,2500,error);
+        }
         return result.ToUInt64();
     }
     private static void Notify(IntPtr dlg,uint pid,int id,int code,IntPtr ctrl)
@@ -114,16 +202,21 @@ public static class RenamerHostNative
         Require(dlg,pid);
         Number(dlg,0x111,(uint)id|((uint)code<<16),ctrl);
     }
-    private static void SetText(IntPtr hwnd,string text)
+    private static void SetText(IntPtr hwnd,string text,uint pid)
     {
         UIntPtr result;
-        if(WriteText(hwnd,0xC,UIntPtr.Zero,text,Flags,2500,out result)==IntPtr.Zero || result==UIntPtr.Zero || Text(hwnd)!=text)
-            throw new InvalidOperationException("Renamer control rejected exact text.");
+        if(WriteText(hwnd,0xC,UIntPtr.Zero,text,Flags,2500,out result)==IntPtr.Zero)
+        {
+            int error=Marshal.GetLastPInvokeError();
+            throw MessageFailure("Renamer control rejected exact text.","write-text",hwnd,pid,0xC,2500,error);
+        }
+        if(result==UIntPtr.Zero || Text(hwnd,"write-text-readback",pid)!=text)
+            throw IdentityFailure("Renamer control rejected exact text.","write-text-readback",hwnd,pid,"rejected-or-mismatch");
     }
     public static void Combo(IntPtr dlg,uint pid,int id,string text)
     {
         var hwnd=RequiredControl(dlg,pid,id,"ComboBox");
-        SetText(hwnd,text);
+        SetText(hwnd,text,pid);
         Notify(dlg,pid,id,5,hwnd); // CBN_EDITCHANGE
     }
     public static void Check(IntPtr dlg,uint pid,int id,bool state)
@@ -143,12 +236,12 @@ public static class RenamerHostNative
     public static void Manual(IntPtr dlg,uint pid,string text)
     {
         var hwnd=RequiredControl(dlg,pid,125,"Edit");
-        SetText(hwnd,text);
+        SetText(hwnd,text,pid);
         Notify(dlg,pid,125,0x300,hwnd); // EN_CHANGE
     }
     public static string ReadManual(IntPtr dlg,uint pid)
     {
-        return Text(RequiredControl(dlg,pid,125,"Edit"));
+        return Text(RequiredControl(dlg,pid,125,"Edit"),"manual-edit",pid);
     }
     public static IntPtr Preview(IntPtr dlg,uint pid)
     {
@@ -233,7 +326,10 @@ public static class RenamerHostNative
                     pending=true;
                     UIntPtr result;
                     if(SendNumber(hwnd,0x104B,UIntPtr.Zero,remote,Flags,2500,out result)==IntPtr.Zero)
-                        throw new InvalidOperationException("Renamer LVM_GETITEMW timed out or failed; buffer retained until test process exits.");
+                    {
+                        int error=Marshal.GetLastPInvokeError();
+                        throw MessageFailure("Renamer LVM_GETITEMW timed out or failed; buffer retained until test process exits.","preview-row-"+row+"-column-"+columns[c],hwnd,pid,0x104B,2500,error);
+                    }
                     pending=false;
                     if(result==UIntPtr.Zero)
                         throw new InvalidOperationException("Renamer LVM_GETITEMW rejected row "+row+", column "+columns[c]+".");
@@ -275,8 +371,12 @@ public static class RenamerHostNative
     }
     public static void Close(IntPtr dlg,uint pid)
     {
-        Require(dlg,pid);
-        if(!PostMessage(dlg,0x10,IntPtr.Zero,IntPtr.Zero)) throw new InvalidOperationException("Renamer close failed.");
+        Require(dlg,pid,"close");
+        if(!PostMessage(dlg,0x10,IntPtr.Zero,IntPtr.Zero))
+        {
+            int error=Marshal.GetLastPInvokeError();
+            throw IdentityFailure("Renamer close failed.","post-close",dlg,pid,"win32="+error+" ("+ErrorKind(error)+")");
+        }
     }
     public static bool ModalAction(IntPtr renamer,uint pid,string[] required,int buttonId,string buttonText)
     {
@@ -288,7 +388,9 @@ public static class RenamerHostNative
     }
     private static bool MatchModal(IntPtr renamer,uint pid,string[] required,int buttonId,string buttonText,bool act)
     {
-        if(!Match(renamer,pid)) throw new InvalidOperationException("Renamer dialog identity lost.");
+        string reason;
+        if(!Match(renamer,pid,out reason))
+            throw IdentityFailure("Renamer dialog identity lost.","modal-parent",renamer,pid,reason);
         var candidates=new List<IntPtr>();
         if(!EnumWindows((hwnd,arg)=>{
             if(hwnd!=renamer && Owned(hwnd,pid) && IsWindowVisible(hwnd) && IsWindowEnabled(hwnd) &&
@@ -301,15 +403,15 @@ public static class RenamerHostNative
             var controls=new List<IntPtr>();
             EnumChildWindows(dlg,(hwnd,arg)=>{if(Owned(hwnd,pid) && ClassIs(hwnd,"Static")) controls.Add(hwnd);return true;},IntPtr.Zero);
             var parts=new List<string>();
-            parts.Add(Text(dlg));
-            foreach(var ctrl in controls) parts.Add(Text(ctrl));
+            parts.Add(Text(dlg,"modal-caption",pid));
+            foreach(var ctrl in controls) parts.Add(Text(ctrl,"modal-static",pid));
             string message=String.Join("\n",parts);
             bool matches=true;
             foreach(var part in required) if(message.IndexOf(part,StringComparison.Ordinal)<0) matches=false;
             if(!matches) continue;
             var button=Control(dlg,pid,buttonId,"Button");
             if(button==IntPtr.Zero || !IsWindowEnabled(button) || !IsWindowVisible(button) ||
-               Text(button).Replace("&","")!=buttonText) continue;
+               Text(button,"modal-button",pid).Replace("&","")!=buttonText) continue;
             if(found!=IntPtr.Zero) throw new InvalidOperationException("Ambiguous Renamer confirmation.");
             found=dlg;
         }
@@ -317,8 +419,13 @@ public static class RenamerHostNative
         var target=Control(found,pid,buttonId,"Button");
         if(!Owned(found,pid) || GetAncestor(found,3)!=renamer || !IsWindowEnabled(found) ||
            target==IntPtr.Zero || !IsWindowEnabled(target) || !IsWindowVisible(target) ||
-           Text(target).Replace("&","")!=buttonText || (act && !PostMessage(found,0x111,new IntPtr(buttonId),target)))
-            throw new InvalidOperationException("Verified Renamer modal action failed.");
+           Text(target,"modal-target",pid).Replace("&","")!=buttonText)
+            throw IdentityFailure("Verified Renamer modal action failed.","modal-target",found,pid,"button="+buttonId+"; target="+WindowState(target,pid));
+        if(act && !PostMessage(found,0x111,new IntPtr(buttonId),target))
+        {
+            int error=Marshal.GetLastPInvokeError();
+            throw IdentityFailure("Verified Renamer modal action failed.","post-modal-command",found,pid,"button="+buttonId+"; win32="+error+" ("+ErrorKind(error)+")");
+        }
         return true;
     }
 }

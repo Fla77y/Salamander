@@ -1236,3 +1236,41 @@ foreach ($caseFile in @('Renamer-HostCases.ps1','Renamer-TreeCases.ps1','Renamer
     }
 }
 Write-Host 'PASS: Renamer close waits require actual HWND destruction without racing WM_GETTEXT.'
+
+# Compile the actual Renamer interop, not a duplicate of its implementation.
+# Exercise the failure path without launching Salamander or sending input to
+# a live window: HWND 0 is invalid (it is not HWND_BROADCAST).
+$renamerSource = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Renamer-HostCases.ps1'))
+$renamerInterop = [regex]::Match($renamerSource, '(?s)Add-Type -TypeDefinition @''\r?\n(.*?)\r?\n''@')
+if (-not $renamerInterop.Success) { throw 'Renamer interop source missing.' }
+foreach ($signature in @('ReadText','WriteText','SendNumber')) {
+    if ($renamerInterop.Groups[1].Value -notmatch ('EntryPoint="SendMessageTimeoutW", SetLastError=true\)\]\s+private static extern IntPtr '+$signature+'\(')) {
+        throw "Renamer interop must retain the original Win32 error: $signature"
+    }
+}
+Add-Type -TypeDefinition $renamerInterop.Groups[1].Value -ErrorAction Stop
+$privateStatic = [Reflection.BindingFlags]'NonPublic,Static'
+$kind = [RenamerHostNative].GetMethod('ErrorKind',$privateStatic)
+foreach ($sample in @(@(0,'NO_EXTENDED_ERROR'),@(5,'ERROR_ACCESS_DENIED'),@(1400,'ERROR_INVALID_WINDOW_HANDLE'),@(1460,'ERROR_TIMEOUT'),@(123,'OTHER_WIN32_ERROR'))) {
+    if ($kind.Invoke($null,[object[]]@([int]$sample[0])) -cne $sample[1]) {
+        throw "Renamer diagnostic error classification failed: $($sample[0])"
+    }
+}
+$read = [RenamerHostNative].GetMethod('Text',$privateStatic)
+$diagnostic = $null
+try { $null = $read.Invoke($null,[object[]]@([IntPtr]::Zero,'contract-invalid-hwnd',[uint32]0)) }
+catch { $diagnostic = $_.Exception.GetBaseException().Message }
+foreach ($required in @('Renamer control text timeout.','RenamerDiagnostic: stage=contract-invalid-hwnd','message=0xD','timeoutMs=1500','flags=0x23','win32=','hwnd=0x0','expectedPid=0','pid=0','tid=0','exists=False')) {
+    if (-not $diagnostic -or -not $diagnostic.Contains($required)) {
+        throw "Renamer invalid HWND must fail with the original diagnostic: $required"
+    }
+}
+$diagnostic = $null
+try { [RenamerHostNative]::Close([IntPtr]::Zero,[uint32]0) }
+catch { $diagnostic = $_.Exception.GetBaseException().Message }
+foreach ($required in @('Renamer window no longer verified and enabled.','stage=close','reason=ownership','hwnd=0x0','exists=False')) {
+    if (-not $diagnostic -or -not $diagnostic.Contains($required)) {
+        throw "Renamer invalid close target must fail without posting: $required"
+    }
+}
+Write-Host 'PASS: Renamer interop compiles; invalid HWND fails with Win32 and identity diagnostics.'
