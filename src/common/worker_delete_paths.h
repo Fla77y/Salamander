@@ -286,10 +286,21 @@ public:
                 return false;
             }
 
-#if defined(FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE)
+#if defined(FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE) && defined(FILE_DISPOSITION_FLAG_DELETE)
+            // The public FILE_INFO_BY_HANDLE_CLASS ABI assigns 21 to
+            // FileDispositionInfoEx. The SDK hides its enumerator before
+            // NTDDI_WIN10_RS1 (this project targets Windows 7), even when
+            // the flags/structure are declared. Keep the existing minimum
+            // Windows target and let the API reject unsupported classes.
+            constexpr auto dispositionInfoExClass =
+                static_cast<FILE_INFO_BY_HANDLE_CLASS>(21);
+#if defined(NTDDI_WIN10_RS1) && (NTDDI_VERSION >= NTDDI_WIN10_RS1)
+            static_assert(dispositionInfoExClass == FileDispositionInfoEx,
+                          "Unexpected Win32 disposition information class ABI");
+#endif
             FILE_DISPOSITION_INFO_EX modern{
                 FILE_DISPOSITION_FLAG_DELETE | FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE};
-            if (SetFileInformationByHandle(handle.Value, FileDispositionInfoEx,
+            if (SetFileInformationByHandle(handle.Value, dispositionInfoExClass,
                                            &modern, sizeof(modern)))
             {
                 error = ERROR_SUCCESS;
