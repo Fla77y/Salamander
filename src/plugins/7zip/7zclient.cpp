@@ -59,6 +59,7 @@ char *C7zClient::CItemData::GetMethodStr() {
 C7zClient::CItemData::CItemData()
 {
     Method = NULL;
+    LegacyPathExact = FALSE;
 }
 
 C7zClient::CItemData::~CItemData()
@@ -158,7 +159,7 @@ BOOL C7zClient::ListArchive(const char* fileName, CSalamanderDirectoryAbstract* 
         archiveName = fileName;
     for (i = 0; i < numItems; i++)
     {
-        if (!AddFileDir(inArchive, i, dir, pluginData, &reportTooLongPathErr, archiveName) && requireComplete)
+        if (!AddFileDir(inArchive, i, dir, pluginData, &reportTooLongPathErr, archiveName, requireComplete) && requireComplete)
         {
             // Never authorize deletion of the source archive on the basis of
             // an incomplete enumeration. Release all accepted plugin data first.
@@ -214,30 +215,49 @@ BOOL C7zClient::FillItemData(IInArchive* archive, UINT32 index, C7zClient::CItem
 
 BOOL C7zClient::AddFileDir(IInArchive* archive, UINT32 idx,
                            CSalamanderDirectoryAbstract* dir, CPluginDataInterface*& pluginData,
-                           BOOL* reportTooLongPathErr, const char* archiveName)
+                           BOOL* reportTooLongPathErr, const char* archiveName, BOOL requireComplete)
 {
-    NWindows::NCOM::CPropVariant propVariant;
-    // path
-    archive->GetProperty(idx, kpidPath, &propVariant);
-    CSysString path = GetAnsiString(propVariant.bstrVal);
-
     BOOL ret = FALSE;
     LPTSTR p = NULL;
+    CFileData fd = {};
     C7zClient::CItemData* itemData = NULL;
 
-    if (path.IsEmpty())
-    {
-        // kpidPath is empty -> take the archive name w/o the last extension
-        assert(!idx);
-        path = archiveName;
-        int dot = path.ReverseFind('.');
-        if (dot >= 0)
-        {
-            path.Delete(dot, path.Len() - dot);
-        }
-    }
     try
     {
+        NWindows::NCOM::CPropVariant propVariant;
+        // Read and own the original UTF-16 identity before any ACP conversion.
+        // Never reinterpret another VARIANT type as a BSTR.
+        if (archive->GetProperty(idx, kpidPath, &propVariant) != S_OK ||
+            (propVariant.vt != VT_BSTR && propVariant.vt != VT_EMPTY))
+            return Error(IDS_ERROR);
+
+        UString originalPath;
+        if (propVariant.vt == VT_BSTR && propVariant.bstrVal != NULL)
+        {
+            // Neither the old SDK nor Win32 paths can address an embedded NUL.
+            if (wcslen(propVariant.bstrVal) != SysStringLen(propVariant.bstrVal))
+                return Error(IDS_ERROR);
+            originalPath.SetFromBstr(propVariant.bstrVal);
+        }
+
+        CSysString path = GetAnsiString(originalPath);
+        if (originalPath.IsEmpty())
+        {
+            // Preserve the established unnamed-stream fallback.
+            assert(!idx);
+            path = archiveName;
+            int dot = path.ReverseFind('.');
+            if (dot >= 0)
+                path.Delete(dot, path.Len() - dot);
+            originalPath = GetUnicodeString(path);
+        }
+        const UString roundTrip = GetUnicodeString(path);
+        const BOOL legacyPathExact = wcscmp(originalPath.Ptr(), roundTrip.Ptr()) == 0;
+        // The current SDK and extraction callbacks are still ANSI. A lossy
+        // conversion is not a complete listing for delete-after-unpack.
+        if (requireComplete && !legacyPathExact)
+            return SysError(IDS_ERROR, ERROR_NO_UNICODE_TRANSLATION);
+
         p = new TCHAR[path.Len() + 2]; // lengthof('\\' + '\0') == 2
         // The typecast to LPCTSTR tells the compiler to call operator const T*() on the returned AString object
         _stprintf(p, "\\%s", (LPCTSTR)path);
@@ -251,7 +271,6 @@ BOOL C7zClient::AddFileDir(IInArchive* archive, UINT32 idx,
         }
         LPTSTR filePath = p;
 
-        CFileData fd;
         fd.Name = SalamanderGeneral->DupStr(fileName);
         if (fd.Name == NULL)
         {
@@ -269,17 +288,16 @@ BOOL C7zClient::AddFileDir(IInArchive* archive, UINT32 idx,
         itemData = new C7zClient::CItemData;
         if (!itemData)
         {
-            SalamanderGeneral->Free(fd.Name);
             Error(IDS_INSUFFICIENT_MEMORY);
             throw FALSE;
         }
 
         if (!FillItemData(archive, idx, itemData))
         {
-            SalamanderGeneral->Free(fd.Name);
-            delete itemData;
             throw FALSE;
         }
+        itemData->OriginalPath = originalPath;
+        itemData->LegacyPathExact = legacyPathExact;
         fd.PluginData = (DWORD_PTR)itemData;
 
         // Modification Time
@@ -323,8 +341,6 @@ BOOL C7zClient::AddFileDir(IInArchive* archive, UINT32 idx,
 
             if (dir && !dir->AddDir(filePath, fd, pluginData))
             {
-                SalamanderGeneral->Free(fd.Name);
-                delete itemData; // already stored in fd.PluginData
                 // dir->Clear(pluginData);  // Petr: no reason to throw the rest away
                 if (_tcslen(filePath) > MAX_PATH - 5) // Petr: too-long-path test copied from Salamander
                 {
@@ -350,8 +366,6 @@ BOOL C7zClient::AddFileDir(IInArchive* archive, UINT32 idx,
             // file
             if (dir && !dir->AddFile(filePath, fd, pluginData))
             {
-                SalamanderGeneral->Free(fd.Name);
-                delete itemData; // already stored in fd.PluginData
                 // dir->Clear(pluginData);  // Petr: no reason to throw the rest away
                 if (_tcslen(filePath) > MAX_PATH - 5) // Petr: too-long-path test copied from Salamander
                 {
@@ -372,7 +386,24 @@ BOOL C7zClient::AddFileDir(IInArchive* archive, UINT32 idx,
     {
         ret = e;
     }
+    catch (const std::bad_alloc&)
+    {
+        ret = Error(IDS_INSUFFICIENT_MEMORY);
+    }
+    catch (int)
+    {
+        // The bundled 7-Zip string conversion code throws integer errors.
+        ret = SysError(IDS_ERROR, ERROR_NO_UNICODE_TRANSLATION);
+    }
 
+    // Ownership transfers only on a successful AddFile/AddDir. The same
+    // cleanup covers metadata/string allocation failures and rejected rows.
+    if (!ret || dir == NULL)
+    {
+        if (fd.Name != NULL)
+            SalamanderGeneral->Free(fd.Name);
+        delete itemData;
+    }
     delete[] p;
 
     return ret;

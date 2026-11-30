@@ -76,6 +76,8 @@ public:
         BOOL Encrypted;
         UINT64 PackedSize;
         char* Method;
+        UString OriginalPath; // owned exact UTF-16 archive member path, never an ACP alias
+        BOOL LegacyPathExact; // TRUE only if the legacy representation round-trips exactly
 
         CItemData();
         ~CItemData();
@@ -111,7 +113,7 @@ protected:
     BOOL FillItemData(IInArchive* archive, UINT32 index, C7zClient::CItemData* itemData);
     BOOL AddFileDir(IInArchive* archive, UINT32 idx,
                     CSalamanderDirectoryAbstract* dir, CPluginDataInterface*& pluginData,
-                    BOOL* reportTooLongPathErr, const char* archiveName);
+                    BOOL* reportTooLongPathErr, const char* archiveName, BOOL requireComplete);
 
     int GetArchiveItemList(IInArchive* archive, TIndirectArray<CArchiveItem>** archiveItems, UINT32* numItems);
 
