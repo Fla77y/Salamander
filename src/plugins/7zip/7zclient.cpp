@@ -12,6 +12,7 @@
 #include "open.h"
 #include "7zthreads.h"
 #include "FStreams.h"
+#include "../../common/win32_long_path.h"
 
 #include "7zip.rh"
 #include "7zip.rh2"
@@ -172,6 +173,135 @@ BOOL C7zClient::ListArchive(const char* fileName, CSalamanderDirectoryAbstract* 
     return TRUE;
 }
 
+namespace
+{
+// Keep the W archive input stream independent of the bundled library's
+// narrow FString build. The handler retains the COM stream as before.
+// This adapter opens ordinary absolute drive/UNC file paths read-only.
+class CWideArchiveInStream : public IInStream,
+                             public IStreamGetSize,
+                             public CMyUnknownImp
+{
+    HANDLE Handle = INVALID_HANDLE_VALUE;
+
+    static HRESULT FileError()
+    {
+        const DWORD error = GetLastError();
+        return error ? HRESULT_FROM_WIN32(error) : E_FAIL;
+    }
+
+public:
+    MY_UNKNOWN_IMP3(IInStream, ISequentialInStream, IStreamGetSize)
+
+    ~CWideArchiveInStream()
+    {
+        if (Handle != INVALID_HANDLE_VALUE)
+        {
+            const DWORD error = GetLastError();
+            HANDLES(CloseHandle(Handle));
+            SetLastError(error);
+        }
+    }
+
+    bool Open(const WCHAR* path)
+    {
+        std::wstring extended;
+        DWORD error = ERROR_SUCCESS;
+        if (!Salamander::TryMakeExtendedLengthPath(path, extended, error))
+        {
+            SetLastError(error);
+            return false;
+        }
+        Handle = CreateFileW(extended.c_str(), GENERIC_READ, FILE_SHARE_READ,
+                             NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (Handle == INVALID_HANDLE_VALUE)
+            return false;
+        HANDLES_ADD(__htFile, __hoCreateFile, Handle);
+        return true;
+    }
+
+    STDMETHOD(Read)(void* data, UInt32 size, UInt32* processedSize)
+    {
+        if (processedSize)
+            *processedSize = 0;
+        if (size == 0)
+            return S_OK;
+        if (!data)
+            return E_POINTER;
+
+        // A partial read is explicitly allowed by ISequentialInStream.
+        // Bound each Win32 request, including requests from the handler
+        // above the historical large-ReadFile limits.
+        const DWORD chunk = size > (4u * 1024u * 1024u) ? (4u * 1024u * 1024u) : size;
+        DWORD read = 0;
+        if (!ReadFile(Handle, data, chunk, &read, NULL))
+            return FileError();
+        if (processedSize)
+            *processedSize = read;
+        return S_OK;
+    }
+
+    STDMETHOD(Seek)(Int64 offset, UInt32 seekOrigin, UInt64* newPosition)
+    {
+        if (seekOrigin != FILE_BEGIN && seekOrigin != FILE_CURRENT && seekOrigin != FILE_END)
+            return STG_E_INVALIDFUNCTION;
+        LARGE_INTEGER distance, position;
+        distance.QuadPart = offset;
+        if (!SetFilePointerEx(Handle, distance, &position, seekOrigin))
+            return FileError();
+        if (newPosition)
+            *newPosition = static_cast<UInt64>(position.QuadPart);
+        return S_OK;
+    }
+
+    STDMETHOD(GetSize)(UInt64* size)
+    {
+        if (!size)
+            return E_POINTER;
+        LARGE_INTEGER length;
+        if (!GetFileSizeEx(Handle, &length))
+            return FileError();
+        *size = static_cast<UInt64>(length.QuadPart);
+        return S_OK;
+    }
+};
+} // namespace
+
+BOOL C7zClient::OpenArchiveW(const WCHAR* fileName, IInArchive** archive, UString& password)
+{
+    if (!archive || !fileName || !*fileName)
+    {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    *archive = NULL;
+
+    CMyComPtr<IInArchive> a;
+    if (!CreateObject(&IID_IInArchive, (void**)&a))
+        return FALSE;
+
+    CWideArchiveInStream* fileSpec = new CWideArchiveInStream;
+    CMyComPtr<IInStream> file = fileSpec;
+    if (!fileSpec->Open(fileName))
+        return FALSE;
+
+    CArchiveOpenCallbackImp* callbackSpec = new CArchiveOpenCallbackImp(password);
+    CMyComPtr<IArchiveOpenCallback> callback(callbackSpec);
+    const HRESULT result = a->Open(file, 0, callback);
+    if (result != S_OK)
+    {
+        // The W caller owns error presentation. Do not copy the potentially
+        // long/Unicode path into a legacy ANSI printf diagnostic.
+        SetLastError(result == E_ABORT ? ERROR_CANCELLED :
+                     (HRESULT_FACILITY(result) == FACILITY_WIN32 ?
+                      HRESULT_CODE(result) : ERROR_INVALID_DATA));
+        return FALSE;
+    }
+
+    *archive = a.Detach();
+    return TRUE;
+}
+
 // Enumerate the original handler records, not the legacy CSalamanderDirectory
 // tree. The sink owns the provisional snapshot and commits it only on TRUE.
 BOOL C7zClient::ListMembersW(const WCHAR* archivePath, SalamanderSdk::UnicodeArchiveMemberSinkV1 sink, void* context)
@@ -184,26 +314,9 @@ BOOL C7zClient::ListMembersW(const WCHAR* archivePath, SalamanderSdk::UnicodeArc
 
     try
     {
-        // Only the archive's physical file open still uses the old 7-Zip
-        // narrow FString implementation. Refuse rather than substitute.
-        // This restriction is NOT applied to internal archive member paths.
-        const UString diskPath(archivePath);
-        const AString legacyDiskPath = GetAnsiString(diskPath);
-        const UString diskRoundTrip = GetUnicodeString(legacyDiskPath);
-        if (wcscmp(diskPath.Ptr(), diskRoundTrip.Ptr()) != 0)
-        {
-            SetLastError(ERROR_NO_UNICODE_TRANSLATION);
-            return FALSE;
-        }
-        if (legacyDiskPath.Len() >= MAX_PATH)
-        {
-            SetLastError(ERROR_FILENAME_EXCED_RANGE);
-            return FALSE;
-        }
-
         UString password;
         CMyComPtr<IInArchive> archive;
-        if (!OpenArchive(legacyDiskPath.Ptr(), &archive, password))
+        if (!OpenArchiveW(archivePath, &archive, password))
             return FALSE;
 
         UINT32 count = 0;

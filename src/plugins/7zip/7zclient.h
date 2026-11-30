@@ -112,6 +112,7 @@ public:
 
 protected:
     BOOL OpenArchive(const char* fileName, IInArchive** archive, UString& password, BOOL quiet = FALSE);
+    BOOL OpenArchiveW(const WCHAR* fileName, IInArchive** archive, UString& password);
 
     BOOL FillItemData(IInArchive* archive, UINT32 index, C7zClient::CItemData* itemData);
     BOOL AddFileDir(IInArchive* archive, UINT32 idx,
