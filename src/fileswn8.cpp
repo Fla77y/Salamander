@@ -1071,6 +1071,13 @@ BOOL CFilesWindow::TryUnicodeSingleDirectoryDelete()
         return TRUE;
     }
     const bool recycle = recycleMode == 1;
+    BY_HANDLE_FILE_INFORMATION expectedRoot{};
+    if (!recycle && !Salamander::ReadDirectoryDeleteIdentity(extended, expectedRoot, error))
+    {
+        MessageBoxW(HWindow, GetErrorTextW(error), L"Unicode directory deletion",
+                    MB_OK | MB_ICONWARNING);
+        return TRUE;
+    }
 
     const std::wstring prompt = (recycle
         ? L"Move this directory and all its contents to the Recycle Bin?\n\n"
@@ -1100,29 +1107,70 @@ BOOL CFilesWindow::TryUnicodeSingleDirectoryDelete()
         return TRUE;
     }
 
+    if (!recycle)
+    {
+        try
+        {
+            std::unique_ptr<COperations, decltype(&FreeScript)> script(
+                new COperations(1000, 500, NULL, NULL, NULL), FreeScript);
+            script->UnicodeCopyNotificationPath = panelPath;
+            BeginSuspendMode();
+            BeginStopRefresh();
+            HWND focused = GetFocus();
+            CreateSafeWaitWindow(LoadStr(IDS_ANALYSINGDIRTREEESC), NULL, 1000, TRUE,
+                                 MainWindow->HWindow);
+            EnableWindow(MainWindow->HWindow, FALSE);
+            HCURSOR oldCursor = SetCursor(LoadCursor(NULL, IDC_WAIT));
+            GetAsyncKeyState(VK_ESCAPE);
+            const BOOL prepared = PrepareUnicodeDirectoryDelete(
+                script.get(), extended, expectedRoot,
+                []() -> bool { return UserWantsToCancelSafeWaitWindow() != FALSE; }, error);
+            EnableWindow(MainWindow->HWindow, TRUE);
+            DestroySafeWaitWindow();
+            if (GetForegroundWindow() == MainWindow->HWindow && focused != NULL)
+                SetFocus(focused);
+            SetCursor(oldCursor);
+            const BOOL started = prepared &&
+                StartProgressDialog(script.get(), LoadStr(IDS_DELETE), NULL, NULL);
+            if (started)
+                script.release(); // ownership transfers to the original worker
+            EndStopRefresh();
+            EndSuspendMode();
+            if (started)
+            {
+                SetSel(FALSE, -1, TRUE);
+                PostMessage(HWindow, WM_USER_SELCHANGED, 0, 0);
+            }
+            else if (!prepared && error != ERROR_CANCELLED)
+                MessageBoxW(HWindow, GetErrorTextW(error),
+                            L"Unicode directory deletion", MB_OK | MB_ICONWARNING);
+            else if (prepared)
+                MessageBoxW(HWindow, L"Unable to start the Unicode deletion worker. No files were changed.",
+                            L"Unicode directory deletion", MB_OK | MB_ICONWARNING);
+        }
+        catch (const std::bad_alloc&)
+        {
+            MessageBoxW(HWindow, L"Not enough memory for the Unicode deletion script.",
+                        L"Unicode directory deletion", MB_OK | MB_ICONWARNING);
+        }
+        return TRUE;
+    }
+
     BeginSuspendMode();
     BeginStopRefresh();
     HRESULT shellError = S_OK;
-    const bool succeeded = recycle
-        ? Salamander::TryRecycleUnicodeDirectory(
-              source, MainWindow->HWindow, shellError)
-        : Salamander::TryDeleteUnicodeDirectoryTree(source, error);
+    const bool succeeded = Salamander::TryRecycleUnicodeDirectory(
+        source, MainWindow->HWindow, shellError);
     EndStopRefresh();
     EndSuspendMode();
 
     if (!succeeded)
     {
         wchar_t message[280];
-        if (recycle)
-            swprintf_s(message, _countof(message),
-                       L"Directory recycling failed (HRESULT 0x%08lX). "
-                       L"No permanent-delete fallback was attempted.",
-                       static_cast<unsigned long>(shellError));
-        else
-            swprintf_s(message, _countof(message),
-                       L"Permanent directory deletion failed (Win32 %lu). "
-                       L"Some entries may remain; inspect the directory.",
-                       error);
+        swprintf_s(message, _countof(message),
+                   L"Directory recycling failed (HRESULT 0x%08lX). "
+                   L"No permanent-delete fallback was attempted.",
+                   static_cast<unsigned long>(shellError));
         MessageBoxW(HWindow, message, L"Unicode directory deletion",
                     MB_OK | MB_ICONWARNING);
         return TRUE;

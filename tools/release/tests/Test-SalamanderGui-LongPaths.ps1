@@ -661,6 +661,39 @@ public static class SalamanderGuiNative
                 Marshal.GetLastWin32Error());
     }
 
+    // The W-only permanent delete must expose the actual legacy progress
+    // dialog, not merely report that the directory vanished.
+    public static IntPtr FindVerifiedDeleteProgress(uint processId, string expectedPath)
+    {
+        IntPtr progress = FindOwnedDialogControl(processId, 152, expectedPath);
+        IntPtr error = FindOwnedDialogControl(processId, 171, expectedPath);
+        if (progress == IntPtr.Zero || error == IntPtr.Zero ||
+            !IsOwnedModalOf(error, progress) ||
+            GetDlgItem(progress, 155) == IntPtr.Zero ||
+            GetDlgItem(progress, 156) == IntPtr.Zero ||
+            GetDlgItem(progress, 158) == IntPtr.Zero ||
+            GetDlgItem(progress, 2) == IntPtr.Zero)
+            return IntPtr.Zero;
+        return progress;
+    }
+
+    public static void PostVerifiedDeleteErrorButton(uint processId, IntPtr progress,
+                                                     string expectedPath, int id)
+    {
+        if (id != 4 && id != 2 && id != 173 && id != 174)
+            throw new ArgumentOutOfRangeException("id");
+        if (progress == IntPtr.Zero || FindVerifiedDeleteProgress(processId, expectedPath) != progress)
+            throw new InvalidOperationException("Delete progress identity changed");
+        IntPtr dialog = FindOwnedDialogControl(processId, 171, expectedPath);
+        if (dialog == IntPtr.Zero || !IsOwnedModalOf(dialog, progress))
+            throw new InvalidOperationException("Delete error identity changed");
+        IntPtr button = VerifiedChild(dialog, processId, id);
+        if (ClassName(button) != "Button" || !IsWindowVisible(button) || !IsWindowEnabled(button))
+            throw new InvalidOperationException("Delete error button unavailable");
+        if (!PostMessageW(dialog, 0x0111, new UIntPtr((uint)id), button))
+            throw new InvalidOperationException("Could not post verified delete error button");
+    }
+
     // Foreground-independent integration path for the directory-delete
     // regression. It uses the same CM_DELETEFILES handler as F8, but not the
     // physical F8 accelerator, which needs a separate isolated desktop test.
@@ -2650,7 +2683,7 @@ function Focus-TestProcess {
 # until it pumps messages; do not mutate the clipboard or send keys beforehand.
 function Wait-ForGuiResponsive {
     param(
-        [ValidateSet('Startup', 'BeforeClipboard', 'PreCommand775', 'AfterDirectoryDelete')]
+        [ValidateSet('Startup', 'BeforeClipboard', 'PreCommand775', 'AfterDirectoryDelete', 'DuringDirectoryDelete')]
         [string]$Context = 'Startup',
         [ValidateRange(1,60)][int]$StartupTimeoutSeconds = 15
     )
@@ -3396,6 +3429,59 @@ function Confirm-DirectoryDeleteDialog {
 # have vanished while Salamander is still closing its modal confirmation or
 # its own progress/status window. Wait for actual main-window enablement,
 # not an arbitrary delay or a stale GetLastActivePopup reference.
+function Test-LockedDirectoryDelete {
+    param([string]$DirectoryName, [string]$FilePath,
+          [ValidateSet('Retry','Cancel','Skip','SkipAll')][string]$Action)
+
+    Assert-True ((Read-PanelPath) -ceq $source) 'Disposable panel verified for locked Unicode delete'
+    Focus-DirectoryRow -Name $DirectoryName -VerifiedBackground
+    Assert-True ((Read-FocusedFilename -AllowVerifiedBackground) -ceq $DirectoryName) 'Exact locked Unicode directory selected'
+    # Share read/write but not delete: preflight can read identity; real
+    # deletion fails deterministically until this test releases its handle.
+    $lock = [IO.File]::Open($FilePath, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+    try {
+        [SalamanderGuiNative]::PostVerifiedDirectoryDeleteCommand($mainWindowHandle, [uint32]$process.Id)
+        Confirm-DirectoryDeleteDialog -ExpectedName $DirectoryName
+        $observed = @{ Progress = [IntPtr]::Zero }
+        Wait-Until {
+            $observed.Progress = [SalamanderGuiNative]::FindVerifiedDeleteProgress([uint32]$process.Id, $FilePath)
+            return $observed.Progress -ne [IntPtr]::Zero
+        } "original Unicode delete progress and owned file error ($Action)"
+        Write-Host "PASS: original progress dialog and exact UTF-16 error path ($Action)"
+        Assert-True (Test-Content $FilePath) 'Locked Unicode file remains byte-identical'
+        Wait-ForGuiResponsive -Context 'DuringDirectoryDelete' -StartupTimeoutSeconds 15
+        $button = switch ($Action) { Retry { 4 } Cancel { 2 } Skip { 173 } SkipAll { 174 } }
+        if ($Action -eq 'Retry') {
+            $lock.Dispose()
+            $lock = $null
+        }
+        [SalamanderGuiNative]::PostVerifiedDeleteErrorButton([uint32]$process.Id, $observed.Progress, $FilePath, $button)
+        if ($Action -eq 'Skip') {
+            # Root removal must not silently delete a file explicitly skipped.
+            $directory = [IO.Path]::GetDirectoryName($FilePath)
+            Wait-Until {
+                [SalamanderGuiNative]::FindVerifiedDeleteProgress([uint32]$process.Id, $directory) -eq $observed.Progress
+            } 'owned directory-not-empty error after Skip'
+            [SalamanderGuiNative]::PostVerifiedDeleteErrorButton([uint32]$process.Id, $observed.Progress, $directory, 173)
+        }
+        Wait-Until {
+            -not (@([SalamanderGuiNative]::GetProcessWindows([uint32]$process.Id) |
+                Where-Object { $_.Handle -eq $observed.Progress }).Count)
+        } "original delete progress closed ($Action)"
+        if ($Action -eq 'Retry') {
+            Assert-True (-not [IO.Directory]::Exists([IO.Path]::GetDirectoryName($FilePath))) 'Retry deleted the exact Unicode directory'
+        }
+        else {
+            Assert-True (Test-Content $FilePath) "$Action preserved the locked Unicode file"
+        }
+    }
+    finally {
+        if ($null -ne $lock) { $lock.Dispose() }
+    }
+    Assert-True (Test-Content $unicodeShortFile) 'Unrelated fixture survives locked Unicode delete'
+    Wait-ForGuiResponsive -Context 'AfterDirectoryDelete' -StartupTimeoutSeconds 15
+}
+
 function Wait-ForCompletedDirectoryDelete {
     param([Parameter(Mandatory)][string]$DeletedDirectory)
 
@@ -4089,6 +4175,15 @@ try {
         $asciiLeaf = Join-Path $asciiChild 'Datei_大阪_😀.dat'
         [IO.File]::WriteAllBytes($asciiLeaf, $payload)
         Assert-True ($asciiLeaf.Length -gt 260) 'ASCII temporary root contains a real Unicode long-path descendant'
+        $lockedDeleteCases = @{}
+        foreach ($action in @('Retry','Cancel','Skip','SkipAll')) {
+            $name = "OpenSal-Delete-$action-東京"
+            $dir = Join-Path $source $name
+            [void][IO.Directory]::CreateDirectory($dir)
+            $file = Join-Path $dir 'locked-大阪-😀.dat'
+            [IO.File]::WriteAllBytes($file, $payload)
+            $lockedDeleteCases[$action] = @{ Name = $name; File = $file }
+        }
     }
     if ($BaselineOnly) {
         # The baseline must also demonstrate that the automated keystroke
@@ -4676,6 +4771,12 @@ try {
         Wait-Until { -not [IO.Directory]::Exists($asciiTemporaryDirectory) } 'F8 deletes ASCII temp root with Unicode long descendants'
         Wait-ForCompletedDirectoryDelete -DeletedDirectory $asciiTemporaryDirectory
         Assert-True (Test-Content $unicodeShortFile) 'Other files remain intact after ASCII temporary root deletion'
+        foreach ($action in @('Retry','Cancel','Skip','SkipAll')) {
+            Go-ToPath $root -NoForeground
+            Go-ToPath $source -NoForeground
+            $case = $lockedDeleteCases[$action]
+            Test-LockedDirectoryDelete -DirectoryName $case.Name -FilePath $case.File -Action $action
+        }
         $passed = $true
         Write-Host 'PASS: Salamander F8 recursively deleted the real long-path temporary directory (CM_DELETEFILES handler; physical F8 key not tested here).'
         return

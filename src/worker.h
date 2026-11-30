@@ -5,6 +5,7 @@
 #pragma once
 
 #include "common/worker_copy_paths.h"
+#include "common/worker_delete_paths.h"
 
 #define CREATE_DIR_SIZE CQuadWord(4096, 0) // operation cost estimates (uncached measurements based on worker thread runtimes)
 #define MOVE_DIR_SIZE CQuadWord(5050, 0)
@@ -216,6 +217,7 @@ enum COperationCode
 #define OPFL_IGNORE_INVALID_NAME 0x00000080  // skip the name validity test (for directories: unchanged name = do not flag as invalid)
 #define OPFL_UTF16_COPY_PATHS 0x00000100     // SourceName/TargetName are non-path tokens owned by UnicodeCopyPaths
 #define OPFL_UTF16_MOVE_AFTER_COPY 0x00000200 // Delete the pinned UTF-16 source only after an unskipped, completed worker copy
+#define OPFL_UTF16_DELETE_PATH 0x00000400    // SourceName is owned by UnicodeDeletePaths; permanent delete only
 
 struct COperation
 {
@@ -232,6 +234,11 @@ class COperations : public TDirectArray<COperation>
 {
 public:
     Salamander::WorkerCopyPathStore UnicodeCopyPaths;
+    Salamander::WorkerDeletePaths UnicodeDeletePaths;
+    bool GetDisplayPath(const char* token, std::wstring& path) const
+    {
+        return UnicodeDeletePaths.GetDisplayPath(token, path) || UnicodeCopyPaths.GetDisplayPath(token, path);
+    }
     std::string UnicodeCopyNotificationPath; // full panel path, never truncated to WorkPath1
 #ifdef OPENSAL_ENABLE_ISOLATED_TEST_CONFIG
     HANDLE CopyTestReached = NULL;
@@ -420,6 +427,9 @@ HANDLE StartWorker(COperations* script, HWND hDlg, CChangeAttrsData* attrsData,
                    BOOL* cancelWorker, int* operationProgress, int* summaryProgress);
 
 void FreeScript(COperations* script);
+BOOL PrepareUnicodeDirectoryDelete(COperations* script, const std::wstring& extended,
+                                   const BY_HANDLE_FILE_INFORMATION& identity,
+                                   bool (*cancel)(), DWORD& error);
 
 // Prepare one regular UTF-16 copy before starting the existing progress/worker
 // threads. Failure leaves ownership with the caller, which must FreeScript().

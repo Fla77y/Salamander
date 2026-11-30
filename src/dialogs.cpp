@@ -26,7 +26,7 @@ BOOL SetQueuedWorkerPath(CStaticText* control, COperations* script, const char* 
     try
     {
         std::wstring path;
-        if (script->UnicodeCopyPaths.GetDisplayPath(token, path))
+        if (script->GetDisplayPath(token, path))
             return Salamander::SetUtf16StaticText(control->HWindow, path.c_str());
         control->SetTextToDblQuotesIfNeeded(token);
         return TRUE;
@@ -88,7 +88,7 @@ private:
                 return TRUE;
             context.Buffer[static_cast<std::size_t>(length)] = 0;
             std::wstring path;
-            if (context.Script->UnicodeCopyPaths.GetDisplayPath(context.Buffer.data(), path) &&
+            if (context.Script->GetDisplayPath(context.Buffer.data(), path) &&
                 !Salamander::SetUtf16StaticText(control, path.c_str()))
                 context.Success = FALSE;
         }
@@ -861,8 +861,8 @@ CProgressDialog::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
                 TargetCacheW.clear();
                 if (Script != NULL)
                 {
-                    Script->UnicodeCopyPaths.GetDisplayPath(data->Source, SourceCacheW);
-                    Script->UnicodeCopyPaths.GetDisplayPath(data->Target, TargetCacheW);
+                    Script->GetDisplayPath(data->Source, SourceCacheW);
+                    Script->GetDisplayPath(data->Target, TargetCacheW);
                 }
             }
             catch (const std::bad_alloc&)

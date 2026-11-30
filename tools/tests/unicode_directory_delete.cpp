@@ -3,6 +3,7 @@
 
 // Native directory deletion regression: isolated test-owned Unicode subtree.
 #include "../../src/common/win32_unicode_directory_delete.h"
+#include "../../src/common/worker_delete_paths.h"
 #include <windows.h>
 #include <cstdio>
 #include <string>
@@ -14,6 +15,90 @@ bool Own(const std::wstring& input, Salamander::Utf16DiskPath& result)
     Salamander::Utf16PathError error;
     return Salamander::Utf16DiskPath::TryCreateAbsolute(
         std::u16string(input.begin(), input.end()), result, error);
+}
+
+bool TestWorkerDelete(const std::wstring& root)
+{
+    const std::wstring directory = root + L"\\worker-東京";
+    if (!CreateDirectoryW(directory.c_str(), nullptr))
+        return false;
+    std::wstring deep = directory;
+    DWORD error = ERROR_SUCCESS;
+    for (int i = 0; i < 4; ++i)
+    {
+        deep += L"\\long-" + std::to_wstring(i) + L"-" + std::wstring(65, L'z');
+        std::wstring extended;
+        if (!Salamander::TryMakeExtendedLengthPath(deep.c_str(), extended, error) ||
+            !CreateDirectoryW(extended.c_str(), nullptr))
+            return false;
+    }
+    const std::wstring leaf = deep + L"\\worker-大阪-😀.dat";
+    std::wstring extendedRoot, extendedLeaf;
+    if (!Salamander::TryMakeExtendedLengthPath(directory.c_str(), extendedRoot, error) ||
+        !Salamander::TryMakeExtendedLengthPath(leaf.c_str(), extendedLeaf, error))
+        return false;
+    HANDLE file = CreateFileW(extendedLeaf.c_str(), GENERIC_WRITE, 0, nullptr,
+                              CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+        return false;
+    CloseHandle(file);
+    BY_HANDLE_FILE_INFORMATION identity{};
+    if (!Salamander::ReadDirectoryDeleteIdentity(extendedRoot, identity, error))
+        return false;
+    Salamander::WorkerDeletePaths plan;
+    std::vector<std::size_t> order;
+    if (plan.Build(extendedRoot, identity, order, []() { return true; }, error) ||
+        error != ERROR_CANCELLED || GetFileAttributesW(extendedLeaf.c_str()) == INVALID_FILE_ATTRIBUTES)
+        return false;
+    if (!plan.Build(extendedRoot, identity, order, nullptr, error) ||
+        order.size() != 6 || order.back() != 0)
+        return false;
+    const std::string token = Salamander::WorkerDeletePaths::Token(order.front());
+    std::wstring display;
+    if (!plan.GetDisplayPath(token.c_str(), display) || display != leaf ||
+        plan.Delete("unknown-token", error) || error != ERROR_INVALID_NAME)
+        return false;
+
+    // Replacing a planned leaf must not delete the replacement.
+    const std::wstring moved = extendedLeaf + L".original";
+    if (!MoveFileExW(extendedLeaf.c_str(), moved.c_str(), 0))
+        return false;
+    file = CreateFileW(extendedLeaf.c_str(), GENERIC_WRITE, 0, nullptr,
+                       CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+        return false;
+    CloseHandle(file);
+    if (plan.Delete(token.c_str(), error) || error != ERROR_FILE_INVALID ||
+        GetFileAttributesW(extendedLeaf.c_str()) == INVALID_FILE_ATTRIBUTES ||
+        GetFileAttributesW(moved.c_str()) == INVALID_FILE_ATTRIBUTES)
+        return false;
+    if (!DeleteFileW(extendedLeaf.c_str()) ||
+        !MoveFileExW(moved.c_str(), extendedLeaf.c_str(), 0))
+        return false;
+
+    // A real sharing violation must be retryable without losing identity.
+    file = CreateFileW(extendedLeaf.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                       nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+        return false;
+    const bool refused = !plan.Delete(token.c_str(), error) && error == ERROR_SHARING_VIOLATION;
+    CloseHandle(file);
+    if (!refused || GetFileAttributesW(extendedLeaf.c_str()) == INVALID_FILE_ATTRIBUTES ||
+        !SetFileAttributesW(extendedLeaf.c_str(), FILE_ATTRIBUTE_READONLY))
+        return false;
+    for (const auto index : order)
+    {
+        const std::string operation = Salamander::WorkerDeletePaths::Token(index);
+        if (!plan.Delete(operation.c_str(), error))
+        {
+            std::printf("FAIL: worker delete entry Win32=%lu\n", error);
+            return false;
+        }
+        if (index != 0 && GetFileAttributesW(extendedRoot.c_str()) == INVALID_FILE_ATTRIBUTES)
+            return false;
+    }
+    return GetFileAttributesW(extendedRoot.c_str()) == INVALID_FILE_ATTRIBUTES &&
+           GetFileAttributesW(root.c_str()) != INVALID_FILE_ATTRIBUTES;
 }
 }
 
@@ -126,6 +211,9 @@ int main()
     if (!Salamander::TryNeedsNativeUnicodeDirectoryDelete(
             simpleDirectory, needsNative, error) || needsNative)
         return std::puts("FAIL: ordinary directory should retain legacy UI"), 1;
+    if (!TestWorkerDelete(root))
+        return std::puts("FAIL: UTF-16 worker delete plan, identity, retry or read-only regression"), 1;
+    std::puts("PASS: UTF-16 worker delete plan is postorder, cancellable before mutation, identity-pinned and retryable");
     if (!RemoveDirectoryW(simple.c_str()) || !RemoveDirectoryW(root.c_str()))
         return std::puts("FAIL: owned fixture parent was not empty"), 1;
     return std::puts("PASS: UTF-16 deletion handles Unicode and ASCII temp roots with long descendants"), 0;

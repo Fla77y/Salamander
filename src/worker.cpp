@@ -8073,6 +8073,82 @@ BOOL DoChangeAttrs(HWND hProgressDlg, char* name, const CQuadWord& size, DWORD a
     }
 }
 
+// Use the original worker's progress and error dialogs for the W-only
+// permanent-delete script. No diagnostic token is a filesystem path.
+BOOL DoUnicodeDeleteEntry(HWND hProgressDlg, COperation* op, COperations* script,
+                          CQuadWord& totalDone, CProgressDlgData& dlgData)
+{
+    std::size_t index;
+    if (!script->UnicodeDeletePaths.Resolve(op->SourceName, index))
+    {
+        TRACE_E("UTF-16 delete lost its owned path identity; refusing ANSI fallback.");
+        return FALSE;
+    }
+    const BOOL directory = op->Opcode != ocDeleteFile;
+    BOOL skip = FALSE;
+    if (!directory && (op->Attr & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)) &&
+        !dlgData.DeleteHiddenAll && dlgData.CnfrmSHFileDel)
+    {
+        WaitForSingleObject(dlgData.WorkerNotSuspended, INFINITE);
+        if (*dlgData.CancelWorker)
+            return FALSE;
+        if (dlgData.SkipAllSystemOrHidden)
+            skip = TRUE;
+        else
+        {
+            int ret = IDCANCEL;
+            char* data[4] = {(char*)&ret, LoadStr(IDS_CONFIRMSHFILEDELETE),
+                             op->SourceName, LoadStr(IDS_DELETESHFILE)};
+            SendMessage(hProgressDlg, WM_USER_DIALOG, 2, (LPARAM)data);
+            switch (ret)
+            {
+            case IDB_ALL: dlgData.DeleteHiddenAll = TRUE; break;
+            case IDYES: break;
+            case IDB_SKIPALL: dlgData.SkipAllSystemOrHidden = TRUE; // fall through
+            case IDB_SKIP: skip = TRUE; break;
+            default: return FALSE;
+            }
+        }
+    }
+    int retries = 0;
+    while (!skip)
+    {
+        WaitForSingleObject(dlgData.WorkerNotSuspended, INFINITE);
+        if (*dlgData.CancelWorker)
+            return FALSE;
+        DWORD error = ERROR_SUCCESS;
+        if (script->UnicodeDeletePaths.Delete(op->SourceName, error))
+            break;
+        WaitForSingleObject(dlgData.WorkerNotSuspended, INFINITE);
+        if (*dlgData.CancelWorker)
+            return FALSE;
+        if (dlgData.SkipAllDeleteErr)
+            break;
+        if (directory && retries < 4 &&
+            (error == ERROR_DIR_NOT_EMPTY || error == ERROR_SHARING_VIOLATION))
+        {
+            Sleep(static_cast<DWORD>(++retries * 100));
+            continue;
+        }
+        int ret = IDCANCEL;
+        char* data[4] = {(char*)&ret,
+            LoadStr(directory ? IDS_ERRORDELETINGDIR : IDS_ERRORDELETINGFILE),
+            op->SourceName, GetErrorText(error)};
+        SendMessage(hProgressDlg, WM_USER_DIALOG, 0, (LPARAM)data);
+        switch (ret)
+        {
+        case IDRETRY: retries = 0; continue;
+        case IDB_SKIPALL: dlgData.SkipAllDeleteErr = TRUE; // fall through
+        case IDB_SKIP: skip = TRUE; break;
+        default: return FALSE;
+        }
+    }
+    totalDone += op->Size;
+    script->SetProgressSize(totalDone);
+    SetProgress(hProgressDlg, 0, CaclProg(totalDone, script->TotalSize), dlgData);
+    return TRUE;
+}
+
 unsigned ThreadWorkerBody(void* parameter)
 {
     CALL_STACK_MESSAGE1("ThreadWorkerBody()");
@@ -8405,7 +8481,11 @@ unsigned ThreadWorkerBody(void* parameter)
 
                 SetProgress(hProgressDlg, 0, CaclProg(totalDone, script->TotalSize), dlgData);
 
-                if (op->Opcode == ocDeleteFile)
+                if ((op->OpFlags & OPFL_UTF16_DELETE_PATH) != 0)
+                {
+                    Error = !DoUnicodeDeleteEntry(hProgressDlg, op, script, totalDone, dlgData);
+                }
+                else if (op->Opcode == ocDeleteFile)
                 {
                     Error = !DoDeleteFile(hProgressDlg, op->SourceName, op->Size,
                                           script, totalDone, op->Attr, dlgData);
@@ -8545,6 +8625,66 @@ DWORD WINAPI ThreadWorker(void* param)
 {
     CCallStack stack;
     return ThreadWorkerEH(param);
+}
+
+BOOL PrepareUnicodeDirectoryDelete(COperations* script, const std::wstring& extended,
+                                   const BY_HANDLE_FILE_INFORMATION& identity,
+                                   bool (*cancel)(), DWORD& error)
+{
+    if (script == NULL || script->Count != 0)
+    {
+        error = ERROR_INVALID_PARAMETER;
+        return FALSE;
+    }
+    try
+    {
+        std::vector<std::size_t> order;
+        if (!script->UnicodeDeletePaths.Build(extended, identity, order, cancel, error))
+            return FALSE;
+        script->CanUseRecycleBin = FALSE; // explicit permanent-delete consent
+        for (const std::size_t index : order)
+        {
+            if (cancel != nullptr && cancel())
+            {
+                error = ERROR_CANCELLED;
+                return FALSE;
+            }
+            const auto& entry = script->UnicodeDeletePaths.At(index);
+            COperation op = {};
+            op.Attr = entry.Identity.dwFileAttributes;
+            const bool directory = (op.Attr & FILE_ATTRIBUTE_DIRECTORY) != 0;
+            const bool link = (op.Attr & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+            op.Opcode = directory ? (link ? ocDeleteDirLink : ocDeleteDir) : ocDeleteFile;
+            op.Size = directory ? (link ? DELETE_DIRLINK_SIZE : DELETE_DIR_SIZE) : DELETE_FILE_SIZE;
+            op.OpFlags = OPFL_UTF16_DELETE_PATH;
+            op.SourceName = DupStr(Salamander::WorkerDeletePaths::Token(index).c_str());
+            if (op.SourceName == NULL)
+            {
+                error = ERROR_NOT_ENOUGH_MEMORY;
+                return FALSE;
+            }
+            script->Add(op);
+            if (!script->IsGood())
+            {
+                script->ResetState();
+                free(op.SourceName);
+                error = ERROR_NOT_ENOUGH_MEMORY;
+                return FALSE;
+            }
+            script->TotalSize += op.Size;
+            if (directory)
+                ++script->DirsCount;
+            else
+                ++script->FilesCount;
+        }
+        error = ERROR_SUCCESS;
+        return TRUE;
+    }
+    catch (const std::bad_alloc&)
+    {
+        error = ERROR_NOT_ENOUGH_MEMORY;
+        return FALSE;
+    }
 }
 
 BOOL PrepareUnicodeFileCopy(COperations* script, const Salamander::Utf16DiskPath& source,
