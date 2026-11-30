@@ -17,6 +17,7 @@
 #include "dialogs.h"
 #include "common/win32_plugin_module_path.h"
 #include "plugins/shared/spl_unicode.h"
+#include "common/unicode_archive_snapshot.h"
 
 CPlugins Plugins;
 
@@ -3909,6 +3910,46 @@ BOOL CPluginData::ViewFile(const char* name, int left, int top, int width, int h
 // The new W entry points are deliberately separate from the SDK-103
 // dispatch. A nonzero status describes dispatch/negotiation failure, not
 // a negative CanViewFileW result. Do not retry a failed W operation via ANSI.
+// Optional W archive listing. Keep the module initialized and refresh
+// suppression active throughout negotiation and collection; never retain a
+// callback pointer beyond this call or fall back on a failed enumeration.
+DWORD CPluginData::TryListArchiveMembersW(const WCHAR* archivePath, Salamander::UnicodeArchiveSnapshot& snapshot)
+{
+    snapshot.Clear();
+    if (!archivePath || !*archivePath)
+        return ERROR_INVALID_PARAMETER;
+    if (!InitDLL(MainWindow->HWindow))
+        return ERROR_DLL_INIT_FAILED;
+    if (!PluginIfaceForArchiver.NotEmpty())
+        return ERROR_NOT_SUPPORTED;
+
+    const auto query = reinterpret_cast<SalamanderSdk::QueryUnicodeArchiveListing>(
+        GetProcAddress(DLL, SalamanderSdk::UnicodeArchiveListingExportName));
+    if (!query)
+        return ERROR_PROC_NOT_FOUND;
+
+    DWORD result = ERROR_REVISION_MISMATCH;
+    EnterPlugin();
+    try
+    {
+        SalamanderSdk::UnicodeArchiveListingV1 extension{};
+        if (SalamanderSdk::NegotiateUnicodeArchiveListingV1(query, extension))
+            result = snapshot.Load(archivePath, extension);
+    }
+    catch (const std::bad_alloc&)
+    {
+        result = ERROR_NOT_ENOUGH_MEMORY;
+    }
+    catch (...)
+    {
+        result = ERROR_INVALID_DATA;
+    }
+    LeavePlugin();
+    if (result != ERROR_SUCCESS)
+        snapshot.Clear();
+    return result;
+}
+
 DWORD CPluginData::TryCanViewFileW(const WCHAR* name, BOOL& canView, DWORD* callbackDiagnostic)
 {
     canView = FALSE;

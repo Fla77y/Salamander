@@ -18,6 +18,8 @@
 // call-stack messages are handled in CPluginData where all interface methods are invoked,
 // with the exception of CloseFS and ReleasePluginDataInterface
 
+namespace Salamander { class UnicodeArchiveSnapshot; }
+
 // functions called before and after invoking any plugin method
 void EnterPlugin();
 void LeavePlugin();
@@ -2632,6 +2634,9 @@ public:
                   UINT showCmd, BOOL alwaysOnTop, BOOL returnLock,
                   HANDLE* lock, BOOL* lockOwner,
                   int enumFilesSourceUID, int enumFilesCurrentIndex);
+
+    // Optional read-only archive listing; snapshot is empty on any failure.
+    DWORD TryListArchiveMembersW(const WCHAR* archivePath, Salamander::UnicodeArchiveSnapshot& snapshot);
 
     // Optional Unicode viewer extension; legacy SDK interface stays unchanged.
     DWORD TryCanViewFileW(const WCHAR* name, BOOL& canView, DWORD* callbackDiagnostic = NULL);
