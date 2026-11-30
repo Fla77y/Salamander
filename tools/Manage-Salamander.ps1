@@ -43,8 +43,8 @@ Open Salamander – Verwaltung für Visual Studio 2026
   manage.cmd --test-gui-zip-host  ZIP-Archivpanel und Deflate-Extraktion ohne/mit ZipCrypto (7-Zip, Windows-Desktop)
   manage.cmd --test-gui-zip-mutation  ZIP erstellen, hinzufügen, ersetzen, löschen (7-Zip, Windows-Desktop)
   manage.cmd --test-plugin-zip  Alle vorhandenen ZIP-SFX-/Host-/Mutationstests
-  manage.cmd --test-plugin-7z  7-Zip-Host: selektives Entpacken und Abbruch (7-Zip, Windows-Desktop)
-  manage.cmd --test-gui-7zip-host  Einzelaktion der 7-Zip-Hostbaseline
+  manage.cmd --test-plugin-7z  7-Zip-Host: Entpacken, Abbruch, Unicode und lange Archivpfade (7-Zip, Windows-Desktop)
+  manage.cmd --test-gui-7zip-host  Einzelaktion der 7-Zip-Hostmatrix
   manage.cmd --test-plugin-renamer  Native Renamer-Verträge und 124 Hostfälle je gewählter Variante (Windows-Desktop für Hostfälle)
   manage.cmd --test-gui-renamer  Renamer-Hostmatrix; --debug --release prüft beide in einem Bericht
   manage.cmd --test-plugin-renamer-native  Native Renamer-Regel-/Puffergrenztests ohne GUI (Debug/Release, x64/Win32)
@@ -1029,7 +1029,7 @@ try {
             if ($requestedSet.Contains('--test-gui-7zip-host')) {
                 $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
                 $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
-                foreach ($archiveCase in @('Extract','Cancel')) {
+                foreach ($archiveCase in @('Extract','Cancel','LongPath','UnicodePath','UnicodeLongPath')) {
                     Invoke-TestCase -Name "7-Zip plugin host $guiMode $archiveCase" -RequiresGuiSafety -Action {
                         $sevenZip = Find-Executable '7z.exe' @(
                             (Join-Path ([Environment]::GetFolderPath('ProgramFiles')) '7-Zip\7z.exe'),

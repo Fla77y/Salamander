@@ -581,7 +581,7 @@
       "Path": "tools/release/tests/SevenZip-HostCases.ps1",
       "Kind": "Helper",
       "Owner": "tools/release/tests/Test-SalamanderGui-LongPaths.ps1",
-      "Reason": "Independent 7-Zip host extraction and pre-copy cancellation scenarios executed by GUI driver."
+      "Reason": "Independent 7-Zip host extraction, pre-copy cancellation and internal ASCII long-path, Unicode and Unicode long-path scenarios executed by GUI driver."
     },
     {
       "Path": "tools/release/tests/Zip-HostGuiCase.ps1",
@@ -757,7 +757,7 @@
       "PerVariant": false
     },
     {
-      "Name": "Grouped 7-Zip baseline (alias)",
+      "Name": "Grouped 7-Zip host matrix (alias)",
       "Option": "--test-plugin-7z",
       "Reason": "Explicit alias for automatically selected 7-Zip host cases; no additional independent scenario.",
       "PerVariant": false

@@ -44,7 +44,7 @@ param(
     [ValidateSet('None','ZipCrypto')][string]$ZipHostEncryption,
     [string]$ZipHostSevenZip,
     [ValidateSet('Create','Add','Replace','Delete')][string]$ZipHostMutation,
-    [ValidateSet('Extract','Cancel')][string]$SevenZipHostCase,
+    [ValidateSet('Extract','Cancel','LongPath','UnicodePath','UnicodeLongPath')][string]$SevenZipHostCase,
     [ValidateSet('UnicodeRegex','UnicodeRegexUndo','UnicodeLiteralUndo','UnicodeCancel','Prefix','Suffix','Extension','LiteralDollar','LowerName','UpperExtension','CaseSensitive','CaseInsensitive','ReplaceOnce','ReplaceAll','WholeWords','ExcludeExtension','RegexCapture','RegexLower','RegexUpper','RegexUpperCapital','RegexUpperMixed','RegexBrace','Counter','CounterDescending','CounterFraction','CounterMalformed','CounterMultipleDots','CounterDotOnly','InvalidVariable','InvalidRegex','InvalidReference','InvalidModifier','DuplicateCancel','CollisionCancel','Cancel','Undo','SingleSelection','MaskFilter','Manual','VariableLower','VariableUpper','VariableMixed','VariableCaseInsensitive','SubstringLeft','SubstringRight','SubstringMiddle','SubstringClamp','SubstringCase','MultipleDots','NoExtension','DotfileExtension','DeleteSubstring','ReplaceExtensionToo','RegexWholeMatch','RegexCaseInsensitive','RegexAll','RegexAnchored','RegexEscapedDollar','RegexEmptyReplacement','CounterDefault','CounterHexLower','CounterHexUpper','CounterLeftAlign','CounterZeroStep','CounterNegativeFraction','CounterTrailingPoint','CounterInvalidStart','CounterInvalidBase','CounterInvalidFill','TrailingDollar','UnclosedVariable','EmptyVariable','WrongRegexBracket','ManualSwap','ManualSwapUndo','ManualChainUndo','TreeDirectory','TreeDirectoryUndo','TreeEmptyDirectory','TreeRecursiveMask','TreeRecursiveUndo','TreeRelativeMove','TreeRelativeUndo','TreeFullPathMove','TreeFullPathUndo','TreeUnicodeNames','TreeUnicodeRoot','TreeNormalization','TreeLongRoot','TreeLongLeaf','TreeAds','TreeAdsUndo','TreeMetadataVariables','AdvancedValidateOnly','AdvancedNoOp','AdvancedManualFew','AdvancedManualMany','AdvancedManualTrailingBlank','AdvancedManualInteriorBlank','AdvancedReservedName','AdvancedInvalidCharacter','AdvancedClipboardExportOriginal','AdvancedClipboardExportEdited','AdvancedClipboardImport','AdvancedClipboardRoundTrip','AdvancedClipboardUndo','AdvancedClipboardMalformed','AdvancedClipboardUnicode','AdvancedSortSize','AdvancedSortTime','AdvancedSortSizeTie','AdvancedReadOnly','AdvancedLockCancel','AdvancedLockSkipAll','AdvancedLockOneSkip','AdvancedLockRetry','AdvancedUndoLockCancel','AdvancedUndoLockRetry','AdvancedUndoDecline','AdvancedOverwriteCancel','AdvancedOverwriteSuccess','AdvancedOverwriteLockedSource','AdvancedOverwriteLockedTarget','AdvancedOverwriteReadOnlyTarget')][string]$RenamerHostCase,
     [switch]$TemporaryDirectoryDeletionOnly,
     [switch]$UnicodeFindOnly,
@@ -4212,7 +4212,8 @@ try {
         }
         elseif ($SevenZipHostCase) {
             . (Join-Path $PSScriptRoot 'SevenZip-HostCases.ps1')
-            $zipHostFixture = Initialize-SevenZipHostFixture
+            if ($SevenZipHostCase -in @('Extract','Cancel')) { $zipHostFixture = Initialize-SevenZipHostFixture }
+            else { $zipHostFixture = Initialize-SevenZipPathFixture }
         }
         else { $zipHostFixture = Initialize-ZipHostFixture }
     }
@@ -4847,7 +4848,8 @@ try {
     }
     if ($ZipHostEncryption) {
         if ($ZipHostMutation) { Test-ZipHostMutation -Fixture $zipHostFixture }
-        elseif ($SevenZipHostCase) { Test-SevenZipHost -Fixture $zipHostFixture }
+        elseif ($SevenZipHostCase -in @('Extract','Cancel')) { Test-SevenZipHost -Fixture $zipHostFixture }
+        elseif ($SevenZipHostCase) { Test-SevenZipPathHost -Fixture $zipHostFixture }
         else { Test-ZipHostExtraction -Fixture $zipHostFixture }
         $passed = $true
         return
