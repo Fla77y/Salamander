@@ -153,4 +153,60 @@ inline bool NegotiateUnicodeMenuV2(QueryUnicodeMenuV2 query, UnicodeMenuV2& outp
     output = candidate;
     return true;
 }
+// Optional read-only archive listing extension. It is not a capability
+// declaration for extraction, mutation or the legacy directory vtable.
+constexpr DWORD UnicodeArchiveListingVersion1 = 1;
+constexpr char UnicodeArchiveListingExportName[] = "SalamanderPluginQueryUnicodeArchiveListing";
+
+#pragma pack(push, 4)
+struct UnicodeArchiveMemberV1
+{
+    DWORD Size;
+    DWORD Index; // index in this enumeration only; not a persistent identity
+    const WCHAR* Path; // exact member path, no ACP conversion or truncation
+    ULONGLONG UnpackedSize;
+    ULONGLONG PackedSize;
+    FILETIME LastWrite;
+    DWORD Attributes; // original archive attributes, including format-specific bits
+    BOOL IsDirectory;
+    BOOL IsEncrypted;
+    BOOL IsAnti;
+    BOOL PackedSizeDefined;
+    BOOL LastWriteDefined;
+    BOOL AttributesDefined;
+};
+using UnicodeArchiveMemberSinkV1 = BOOL (WINAPI*)(void*, const UnicodeArchiveMemberV1*);
+struct UnicodeArchiveListingV1
+{
+    DWORD Size;
+    DWORD Version;
+    // Called on the main thread after plugin initialization. ArchivePath
+    // is an exact absolute disk path. Implementations may refuse unsupported
+    // disk paths rather than convert them lossily. Path and member are borrowed
+    // only during the callback; the receiver must copy anything it retains.
+    // FALSE from the sink aborts the enumeration. On ANY FALSE result the
+    // receiver must discard its entire provisional listing. TRUE means every
+    // archive index was delivered. No ownership or exceptions cross the ABI.
+    BOOL (WINAPI* ListMembersW)(const WCHAR* archivePath,
+                                 UnicodeArchiveMemberSinkV1 sink, void* context);
+};
+#pragma pack(pop)
+
+using QueryUnicodeArchiveListing = BOOL (WINAPI*)(DWORD, DWORD, UnicodeArchiveListingV1*);
+inline bool NegotiateUnicodeArchiveListingV1(QueryUnicodeArchiveListing query,
+                                             UnicodeArchiveListingV1& output)
+{
+    output = {};
+    if (!query)
+        return false;
+    UnicodeArchiveListingV1 candidate{};
+    if (!query(UnicodeArchiveListingVersion1, static_cast<DWORD>(sizeof(candidate)), &candidate) ||
+        candidate.Size != sizeof(candidate) ||
+        candidate.Version != UnicodeArchiveListingVersion1 ||
+        !candidate.ListMembersW)
+        return false;
+    output = candidate;
+    return true;
+}
+
 } // namespace SalamanderSdk

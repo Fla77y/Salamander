@@ -172,6 +172,130 @@ BOOL C7zClient::ListArchive(const char* fileName, CSalamanderDirectoryAbstract* 
     return TRUE;
 }
 
+// Enumerate the original handler records, not the legacy CSalamanderDirectory
+// tree. The sink owns the provisional snapshot and commits it only on TRUE.
+BOOL C7zClient::ListMembersW(const WCHAR* archivePath, SalamanderSdk::UnicodeArchiveMemberSinkV1 sink, void* context)
+{
+    if (!archivePath || !*archivePath || !sink)
+    {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+
+    try
+    {
+        // Only the archive's physical file open still uses the old 7-Zip
+        // narrow FString implementation. Refuse rather than substitute.
+        // This restriction is NOT applied to internal archive member paths.
+        const UString diskPath(archivePath);
+        const AString legacyDiskPath = GetAnsiString(diskPath);
+        const UString diskRoundTrip = GetUnicodeString(legacyDiskPath);
+        if (wcscmp(diskPath.Ptr(), diskRoundTrip.Ptr()) != 0)
+        {
+            SetLastError(ERROR_NO_UNICODE_TRANSLATION);
+            return FALSE;
+        }
+        if (legacyDiskPath.Len() >= MAX_PATH)
+        {
+            SetLastError(ERROR_FILENAME_EXCED_RANGE);
+            return FALSE;
+        }
+
+        UString password;
+        CMyComPtr<IInArchive> archive;
+        if (!OpenArchive(legacyDiskPath.Ptr(), &archive, password))
+            return FALSE;
+
+        UINT32 count = 0;
+        if (archive->GetNumberOfItems(&count) != S_OK)
+            return Error(IDS_ERROR);
+
+        const WCHAR* archiveName = wcsrchr(archivePath, L'\\');
+        archiveName = archiveName ? archiveName + 1 : archivePath;
+        for (UINT32 i = 0; i < count; ++i)
+        {
+            NWindows::NCOM::CPropVariant prop;
+            UString path;
+            if (archive->GetProperty(i, kpidPath, &prop) != S_OK ||
+                (prop.vt != VT_BSTR && prop.vt != VT_EMPTY))
+                return Error(IDS_ERROR);
+            if (prop.vt == VT_BSTR && prop.bstrVal != NULL)
+            {
+                if (wcslen(prop.bstrVal) != SysStringLen(prop.bstrVal))
+                    return Error(IDS_ERROR);
+                path.SetFromBstr(prop.bstrVal);
+            }
+            if (path.IsEmpty())
+            {
+                // Preserve the established unnamed-stream name fallback.
+                // Multiple unnamed records cannot be addressed safely.
+                if (i != 0)
+                    return Error(IDS_ERROR);
+                path = archiveName;
+                const int dot = path.ReverseFind(L'.');
+                if (dot >= 0)
+                    path.Delete(dot, path.Len() - dot);
+                if (path.IsEmpty())
+                    return Error(IDS_ERROR);
+            }
+
+            SalamanderSdk::UnicodeArchiveMemberV1 item{};
+            item.Size = static_cast<DWORD>(sizeof(item));
+            item.Index = i;
+            item.Path = path.Ptr();
+
+            if (archive->GetProperty(i, kpidIsDir, &prop) != S_OK || prop.vt != VT_BOOL)
+                return Error(IDS_ERROR);
+            item.IsDirectory = VARIANT_BOOLToBool(prop.boolVal);
+            if (archive->GetProperty(i, kpidSize, &prop) != S_OK ||
+                !::ConvertPropVariantToUInt64(prop, item.UnpackedSize))
+                return Error(IDS_ERROR);
+            if (archive->GetProperty(i, kpidPackSize, &prop) != S_OK)
+                return Error(IDS_ERROR);
+            item.PackedSizeDefined = ::ConvertPropVariantToUInt64(prop, item.PackedSize);
+            if (archive->GetProperty(i, kpidMTime, &prop) != S_OK ||
+                (prop.vt != VT_FILETIME && prop.vt != VT_EMPTY))
+                return Error(IDS_ERROR);
+            if (prop.vt == VT_FILETIME)
+            {
+                item.LastWriteDefined = TRUE;
+                item.LastWrite = prop.filetime;
+            }
+            if (archive->GetProperty(i, kpidAttrib, &prop) != S_OK ||
+                (prop.vt != VT_UI4 && prop.vt != VT_EMPTY))
+                return Error(IDS_ERROR);
+            if (prop.vt == VT_UI4)
+            {
+                item.AttributesDefined = TRUE;
+                item.Attributes = prop.ulVal;
+            }
+            if (archive->GetProperty(i, kpidEncrypted, &prop) != S_OK || prop.vt != VT_BOOL)
+                return Error(IDS_ERROR);
+            item.IsEncrypted = VARIANT_BOOLToBool(prop.boolVal);
+            if (archive->GetProperty(i, kpidIsAnti, &prop) != S_OK || prop.vt != VT_BOOL)
+                return Error(IDS_ERROR);
+            item.IsAnti = VARIANT_BOOLToBool(prop.boolVal);
+
+            if (!sink(context, &item))
+            {
+                SetLastError(ERROR_CANCELLED);
+                return FALSE;
+            }
+        }
+        return TRUE;
+    }
+    catch (const std::bad_alloc&)
+    {
+        return Error(IDS_INSUFFICIENT_MEMORY);
+    }
+    catch (...)
+    {
+        // The bundled 7-Zip code also throws integer errors. No exception
+        // is allowed to cross the optional SDK boundary.
+        return Error(IDS_ERROR);
+    }
+}
+
 BOOL C7zClient::FillItemData(IInArchive* archive, UINT32 index, C7zClient::CItemData* itemData)
 {
     NWindows::NCOM::CPropVariant propVariant;

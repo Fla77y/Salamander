@@ -121,6 +121,44 @@ int WINAPI SalamanderPluginGetReqVer()
     return LAST_VERSION_OF_SALAMANDER;
 }
 
+static BOOL WINAPI ListSevenZipMembersW(const WCHAR* archivePath,
+                                        SalamanderSdk::UnicodeArchiveMemberSinkV1 sink,
+                                        void* context)
+{
+    if (SalamanderGeneral == NULL)
+    {
+        SetLastError(ERROR_INVALID_STATE);
+        return FALSE;
+    }
+    try
+    {
+        C7zClient client;
+        return client.ListMembersW(archivePath, sink, context);
+    }
+    catch (const std::bad_alloc&)
+    {
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+        return FALSE;
+    }
+    catch (...)
+    {
+        SetLastError(ERROR_INVALID_DATA);
+        return FALSE;
+    }
+}
+
+extern "C" BOOL WINAPI SalamanderPluginQueryUnicodeArchiveListing(
+    DWORD version, DWORD capacity, SalamanderSdk::UnicodeArchiveListingV1* output)
+{
+    if (!output || version != SalamanderSdk::UnicodeArchiveListingVersion1 ||
+        capacity < sizeof(SalamanderSdk::UnicodeArchiveListingV1))
+        return FALSE;
+    *output = {static_cast<DWORD>(sizeof(SalamanderSdk::UnicodeArchiveListingV1)),
+               SalamanderSdk::UnicodeArchiveListingVersion1,
+               ListSevenZipMembersW};
+    return TRUE;
+}
+
 void WINAPI HTMLHelpCallback(HWND hWindow, UINT helpID)
 {
     SalamanderGeneral->OpenHtmlHelp(hWindow, HHCDisplayContext, helpID, FALSE);

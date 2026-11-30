@@ -22,6 +22,7 @@
 #include "update.h"
 
 #include "structs.h"
+#include "spl_unicode.h"
 
 #ifndef FILE_ATTRIBUTE_UNIX_EXTENSION
 // Transfered from p7zip (portable 7zip)
@@ -95,6 +96,8 @@ public:
     // that may delete the source archive must require a complete enumeration.
     BOOL ListArchive(const char* fileName, CSalamanderDirectoryAbstract* dir, CPluginDataInterface*& pluginData, UString& password,
                      BOOL requireComplete = FALSE);
+
+    BOOL ListMembersW(const WCHAR* archivePath, SalamanderSdk::UnicodeArchiveMemberSinkV1 sink, void* context);
 
     int Decompress(CSalamanderForOperationsAbstract* salamander, const char* archiveName, const char* outDir,
                    TIndirectArray<CArchiveItemInfo>* itemList, UString& password, BOOL silentDelete = FALSE);
