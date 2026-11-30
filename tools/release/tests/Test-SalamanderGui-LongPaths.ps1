@@ -72,7 +72,7 @@ if (-not (Test-Path -LiteralPath $SalamanderExe -PathType Leaf)) {
     throw "Salamander executable missing: $SalamanderExe"
 }
 if (($LegacyFindScenario -or $LongNavigationHistoryOnly -or $LongClipboardMoveOnly -or
-     $LongRecycleOnly -or $LongRecycleDirectoryOnly) -and -not $IsolatedConfiguration) {
+     $LongRecycleOnly -or $LongRecycleDirectoryOnly -or $TemporaryDirectoryDeletionOnly) -and -not $IsolatedConfiguration) {
     throw 'This GUI test requires -IsolatedConfiguration.'
 }
 if (($LegacyFindScenario -eq 'EncryptedFixture') -ne [bool]$LegacyFindEncryptedFixture) {
@@ -2418,6 +2418,10 @@ function Initialize-IsolatedGuiConfiguration {
         if ($LongRecycleOnly -or $LongRecycleDirectoryOnly) {
             $languageKey.SetValue('Use Recycle Bin', 1, [Microsoft.Win32.RegistryValueKind]::DWord)
         }
+        elseif ($TemporaryDirectoryDeletionOnly) {
+            # The worker regression must never silently use the Shell recycle path.
+            $languageKey.SetValue('Use Recycle Bin', 0, [Microsoft.Win32.RegistryValueKind]::DWord)
+        }
     }
     finally { $languageKey.Dispose() }
 }
@@ -3420,6 +3424,12 @@ function Confirm-DirectoryDeleteDialog {
         throw ("Delete confirmation does not name the exact selected fixture " +
                "'{0}'; dialog='{1}'. No confirmation was posted." -f
                $ExpectedName, $dialogText)
+    }
+    if ($TemporaryDirectoryDeletionOnly) {
+        if (-not $dialogText.Contains('Permanently delete this directory and all its contents?', [StringComparison]::Ordinal)) {
+            throw "Expected permanent directory deletion, not recycling. Dialog='$dialogText'. No confirmation was posted."
+        }
+        Write-Host 'PASS: verified permanent directory deletion confirmation (not Recycle Bin)'
     }
     [SalamanderGuiNative]::PostVerifiedDirectoryDeleteConfirmation(
         $script:directoryDeleteDialog, [uint32]$process.Id)

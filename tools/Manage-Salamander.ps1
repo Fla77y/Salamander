@@ -986,11 +986,10 @@ try {
             }
             if ($requestedSet.Contains('--test-gui-temp-delete')) {
                 Write-Host '=== GUI F8 DELETE HANDLER (FOREGROUND-INDEPENDENT CM_DELETEFILES) ==='
-                $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
-                $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
+                $longPathRunner = Join-Path $repository 'tools\release\tests\Invoke-IsolatedLongPaths.ps1'
                 Invoke-TestCase -Name "GUI $guiMode --test-gui-temp-delete" -RequiresGuiSafety -Action {
-                    Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $guiTest,
-                                              '-SalamanderExe', $testedExe, '-TemporaryDirectoryDeletionOnly')
+                    Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $longPathRunner,
+                                              '-Configuration', $guiMode, '-Scenario', 'PermanentDirectoryDelete')
                 }
             }
             if ($requestedSet.Contains('--test-gui-baseline')) {
