@@ -198,13 +198,21 @@ $goto = (Get-FunctionSource 'Go-ToPath').Extent.Text
 if ($goto -notmatch '(?s)Focus-TestProcess.*?Wait-ForGuiResponsive\s+-Context\s+''BeforeClipboard''.*?Set-VerifiedNavigationClipboard.*?Invoke-SalamanderCommand\s+-CommandId\s+775' -or
     $command -notmatch "Wait-ForGuiResponsive\s+-Context\s+'PreCommand775'" -or
     $command -match '2500,\s*\[ref\]\$preflightResult' -or
-    $readinessText -notmatch '\[ValidateSet\(''Startup'', ''BeforeClipboard'', ''PreCommand775'', ''AfterDirectoryDelete''\)\]' -or
+    $readinessText -notmatch '\[ValidateSet\(''Startup'', ''BeforeClipboard'', ''PreCommand775'', ''AfterDirectoryDelete'', ''DuringDirectoryDelete''\)\]' -or
     $readinessText -notmatch 'GUI startup remained unresponsive' -or
     $readinessText -notmatch 'wait chain' -or
     $readinessText -notmatch 'Context') {
     throw 'GUI pre-navigation readiness must be bounded and measured before and after clipboard publication.'
 }
 Write-Host 'PASS: GUI clipboard navigation waits for verified responsiveness before and after clipboard publication.'
+
+# The delete regression additionally observes the same bounded probe while
+# the original worker is blocked in its owned file-error dialog.
+$lockedDelete = (Get-FunctionSource 'Test-LockedDirectoryDelete').Extent.Text
+if ($lockedDelete -notmatch '(?s)FindVerifiedDeleteProgress.*?Wait-ForGuiResponsive\s+-Context\s+''DuringDirectoryDelete''.*?PostVerifiedDeleteErrorButton') {
+    throw 'Locked-directory deletion must verify GUI responsiveness while the original worker error dialog is open.'
+}
+Write-Host 'PASS: locked Unicode deletion uses the bounded responsiveness probe before acknowledging its worker error.'
 
 Write-Host 'PASS: GUI startup readiness is bounded and failure screenshot survives fixture cleanup.'
 
