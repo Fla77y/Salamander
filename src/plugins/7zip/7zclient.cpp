@@ -382,18 +382,18 @@ BOOL C7zClient::AddFileDir(IInArchive* archive, UINT32 idx,
         }
         ret = TRUE;
     }
-    catch (BOOL e)
-    {
-        ret = e;
-    }
     catch (const std::bad_alloc&)
     {
         ret = Error(IDS_INSUFFICIENT_MEMORY);
     }
-    catch (int)
+    catch (int e)
     {
-        // The bundled 7-Zip string conversion code throws integer errors.
-        ret = SysError(IDS_ERROR, ERROR_NO_UNICODE_TRANSLATION);
+        // Win32 BOOL is int: both our FALSE sentinel and the bundled
+        // string-library integer errors arrive here. Never treat a nonzero
+        // exception code as success or transfer ownership on that path.
+        ret = FALSE;
+        if (e != FALSE)
+            SysError(IDS_ERROR, ERROR_NO_UNICODE_TRANSLATION);
     }
 
     // Ownership transfers only on a successful AddFile/AddDir. The same
