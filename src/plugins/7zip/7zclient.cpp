@@ -137,7 +137,8 @@ BOOL C7zClient::OpenArchive(const char* fileName, IInArchive** archive, UString&
     return TRUE;
 }
 
-BOOL C7zClient::ListArchive(const char* fileName, CSalamanderDirectoryAbstract* dir, CPluginDataInterface*& pluginData, UString& password)
+BOOL C7zClient::ListArchive(const char* fileName, CSalamanderDirectoryAbstract* dir, CPluginDataInterface*& pluginData, UString& password,
+                            BOOL requireComplete)
 {
     CMyComPtr<IInArchive> inArchive;
 
@@ -145,7 +146,8 @@ BOOL C7zClient::ListArchive(const char* fileName, CSalamanderDirectoryAbstract* 
         return FALSE;
 
     UINT32 numItems = 0;
-    inArchive->GetNumberOfItems(&numItems);
+    if (inArchive->GetNumberOfItems(&numItems) != S_OK)
+        return Error(IDS_ERROR);
     UINT32 i;
     BOOL reportTooLongPathErr = TRUE;
     // Get the path-less archive file name
@@ -155,7 +157,16 @@ BOOL C7zClient::ListArchive(const char* fileName, CSalamanderDirectoryAbstract* 
     else
         archiveName = fileName;
     for (i = 0; i < numItems; i++)
-        AddFileDir(inArchive, i, dir, pluginData, &reportTooLongPathErr, archiveName);
+    {
+        if (!AddFileDir(inArchive, i, dir, pluginData, &reportTooLongPathErr, archiveName) && requireComplete)
+        {
+            // Never authorize deletion of the source archive on the basis of
+            // an incomplete enumeration. Release all accepted plugin data first.
+            if (dir != NULL)
+                dir->Clear(pluginData);
+            return FALSE;
+        }
+    }
 
     return TRUE;
 }
@@ -355,6 +366,7 @@ BOOL C7zClient::AddFileDir(IInArchive* archive, UINT32 idx,
                 throw FALSE;
             }
         }
+        ret = TRUE;
     }
     catch (BOOL e)
     {
@@ -363,7 +375,7 @@ BOOL C7zClient::AddFileDir(IInArchive* archive, UINT32 idx,
 
     delete[] p;
 
-    return TRUE;
+    return ret;
 }
 
 static int

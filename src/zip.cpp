@@ -5806,11 +5806,28 @@ BOOL CSalamanderDirectory::FindDir(const char* path, const char*& s, int& i, con
 
         if (pluginData != NULL) // let the plugin add its specific data
         {
-            char arcPath[MAX_PATH]; // name of the added directory inside the archive
-            memcpy(arcPath, archivePath, s - archivePath);
-            arcPath[s - archivePath] = 0;
+            // The prefix length is derived from the archive item, not the
+            // capacity of the legacy short-path buffer.
+            const size_t arcPathLen = static_cast<size_t>(s - archivePath);
+            char shortArcPath[MAX_PATH];
+            char* arcPath = shortArcPath;
+            if (arcPathLen >= sizeof(shortArcPath))
+            {
+                arcPath = static_cast<char*>(malloc(arcPathLen + 1));
+                if (arcPath == NULL)
+                {
+                    TRACE_E(LOW_MEMORY);
+                    free(data.Name);
+                    return FALSE;
+                }
+            }
+            memcpy(arcPath, archivePath, arcPathLen);
+            arcPath[arcPathLen] = 0;
             CPluginDataInterfaceEncapsulation plugin(pluginData, STR_NONE, STR_NONE, NULL, 0);
-            if (!plugin.GetFileDataForNewDir(arcPath, data)) // failed to add plugin data
+            const BOOL added = plugin.GetFileDataForNewDir(arcPath, data);
+            if (arcPath != shortArcPath)
+                free(arcPath);
+            if (!added) // failed to add plugin data
             {
                 free(data.Name);
                 return FALSE;
@@ -5941,6 +5958,7 @@ BOOL CSalamanderDirectory::AddFile(const char* path, CFileData& file, CPluginDat
 
     // if the path is cached from the previous add, we can insert the file directly there
     if (path != NULL && AddCache != NULL && pathLen > 0 &&
+        static_cast<size_t>(pathLen) < sizeof(AddCache->Path) &&
         pathLen == AddCache->PathLen && memcmp(path, AddCache->Path, pathLen) == 0)
     {
         // the cache already held our path, so we can insert the file immediately
@@ -5956,7 +5974,8 @@ BOOL CSalamanderDirectory::AddFile(const char* path, CFileData& file, CPluginDat
     CSalamanderDirectory* ret = AddFileInt(path, file, pluginData, path);
 
     // if adding succeeded and the cache is in use, store the path
-    if (ret != NULL && AddCache != NULL && pathLen > 0)
+    if (ret != NULL && AddCache != NULL && pathLen > 0 &&
+        static_cast<size_t>(pathLen) < sizeof(AddCache->Path))
     {
         AddCache->PathLen = pathLen;
         memcpy(AddCache->Path, path, pathLen);

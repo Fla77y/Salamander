@@ -89,7 +89,10 @@ public:
     C7zClient();
     ~C7zClient();
 
-    BOOL ListArchive(const char* fileName, CSalamanderDirectoryAbstract* dir, CPluginDataInterface*& pluginData, UString& password);
+    // Legacy panel listing may warn and show the representable subset. A caller
+    // that may delete the source archive must require a complete enumeration.
+    BOOL ListArchive(const char* fileName, CSalamanderDirectoryAbstract* dir, CPluginDataInterface*& pluginData, UString& password,
+                     BOOL requireComplete = FALSE);
 
     int Decompress(CSalamanderForOperationsAbstract* salamander, const char* archiveName, const char* outDir,
                    TIndirectArray<CArchiveItemInfo>* itemList, UString& password, BOOL silentDelete = FALSE);

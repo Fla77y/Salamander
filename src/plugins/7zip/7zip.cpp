@@ -895,7 +895,9 @@ BOOL CPluginInterfaceForArchiver::UnpackWholeArchive(CSalamanderForOperationsAbs
         if (pluginData)
         {
             // open the archive
-            if (client->ListArchive(fileName, dir, pluginData, pluginData->Password))
+            // The host deletes archiveVolumes on TRUE. An incomplete listing
+            // must not authorize that destructive operation.
+            if (client->ListArchive(fileName, dir, pluginData, pluginData->Password, delArchiveWhenDone))
             {
                 CQuadWord totalSize(0, 0);
                 int itemCount = 0;
