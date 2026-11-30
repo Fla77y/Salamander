@@ -258,13 +258,27 @@ if ($guiDriver -notmatch 'SendMessageTimeout' -or
     throw 'GUI test must synchronize clipboard commands with the main window.'
 }
 
-# The F8 deletion test must be a real GUI operation on a nested long Unicode
-# fixture, not merely a .NET cleanup check after test completion.
-if ($guiDriver -notmatch '\[switch\]\$TemporaryDirectoryDeletionOnly' -or
-    $guiDispatch -notmatch "'-TemporaryDirectoryDeletionOnly'" -or
-    $guiDriver -notmatch 'if \(\$TemporaryDirectoryDeletionOnly\)' -or
-    $guiDriver -notmatch 'Wait-Until \{ -not \[IO\.Directory\]::Exists\(\$temporaryDirectory\) \}' -or
-    $guiDriver -notmatch "Send-Keys '\{F8\}'") {
+# The F8 deletion regression now runs through an isolated configuration and
+# dispatches the real CM_DELETEFILES handler to the verified process HWND.
+# Follow the exact manager -> isolated runner -> GUI driver chain; retain
+# the on-disk disappearance assertion rather than requiring a global key.
+$deleteDispatch = [regex]::Match($guiDispatch,
+    '(?s)if \(\$requestedSet\.Contains\(''--test-gui-temp-delete''\)\) \{(.*?)\r?\n\s{12}\}').Groups[1].Value
+$isolatedLongPaths = Get-Content -LiteralPath (
+    Join-Path $toolsDir 'tests\Invoke-IsolatedLongPaths.ps1') -Raw
+$deleteDriver = [regex]::Match($guiDriver,
+    '(?s)if \(\$TemporaryDirectoryDeletionOnly\) \{\s*# Act: exercise Salamander''s actual F8 deletion command handler(.*?)\r?\n\s{8}return').Groups[1].Value
+if ($resourceCommands -notmatch '(?m)^\s*#define\s+CM_DELETEFILES\s+729(?:\s|$)' -or
+    $deleteDispatch -notmatch 'Invoke-IsolatedLongPaths\.ps1' -or
+    $deleteDispatch -notmatch "'-Configuration', \x24guiMode, '-Scenario', 'PermanentDirectoryDelete'" -or
+    $isolatedLongPaths -notmatch "PermanentDirectoryDelete \{ '-TemporaryDirectoryDeletionOnly' \}" -or
+    $isolatedLongPaths -notmatch 'Build-IsolatedGuiTest\.ps1.*-Configuration \$Configuration' -or
+    $isolatedLongPaths -notmatch 'Test-SalamanderGui-LongPaths\.ps1.*-SalamanderExe \$binary -IsolatedConfiguration \$mode' -or
+    $guiDriver -notmatch '\[switch\]\$TemporaryDirectoryDeletionOnly' -or
+    $deleteDriver -notmatch 'PostVerifiedDirectoryDeleteCommand\(\s*\$mainWindowHandle, \[uint32\]\$process\.Id\)' -or
+    $deleteDriver -notmatch 'Confirm-DirectoryDeleteDialog -ExpectedName \$temporaryDirectoryName' -or
+    $deleteDriver -notmatch 'Wait-Until \{ -not \[IO\.Directory\]::Exists\(\$temporaryDirectory\) \}' -or
+    $guiDriver -notmatch 'PostMessageW\(mainWindow, 0x0111, new UIntPtr\(729\), IntPtr.Zero\)') {
     throw 'GUI temporary long-path directory deletion regression is not correctly registered or asserted.'
 }
 
