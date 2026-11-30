@@ -114,6 +114,9 @@ protected:
     BOOL OpenArchive(const char* fileName, IInArchive** archive, UString& password, BOOL quiet = FALSE);
     BOOL OpenArchiveW(const WCHAR* fileName, IInArchive** archive, UString& password);
 
+    // A numeric member index from a previous listing is not a persistent identity.
+    BOOL ValidateLegacySelection(IInArchive* archive, const char* archiveName,
+                                 TIndirectArray<CArchiveItemInfo>* items);
     BOOL FillItemData(IInArchive* archive, UINT32 index, C7zClient::CItemData* itemData);
     BOOL AddFileDir(IInArchive* archive, UINT32 idx,
                     CSalamanderDirectoryAbstract* dir, CPluginDataInterface*& pluginData,

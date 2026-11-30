@@ -32,6 +32,19 @@ struct UnicodeArchiveDirectory
     std::vector<std::size_t> ExplicitMembers;
 };
 
+// A row is owned by a particular directory in a particular snapshot.
+// The numeric index is a directory index for Parent/Directory and a member
+// index for File. ExitArchive deliberately has no archive member identity.
+enum class UnicodeArchiveRowKind { ExitArchive, Parent, Directory, File };
+
+struct UnicodeArchivePanelRow
+{
+    UnicodeArchiveRowKind Kind;
+    std::size_t OwnerDirectory;
+    std::size_t Index;
+    std::wstring Name;
+};
+
 // Read-only representation of a single successful enumeration. Member indices
 // are valid only in this snapshot; never use them against a reopened archive
 // without revalidating its identity. This is not a filesystem extraction plan.
@@ -48,6 +61,114 @@ public:
     const std::wstring& ArchivePath() const { return archivePath_; }
     const std::vector<UnicodeArchiveMember>& Members() const { return members_; }
     const std::vector<UnicodeArchiveDirectory>& Directories() const { return directories_; }
+
+    // Resolve a canonical relative archive path, using exact ordinal names.
+    // The empty string denotes the root. No ACP conversion, case folding,
+    // implicit normalization or best-effort shorter-path fallback.
+    DWORD FindDirectory(const std::wstring& path, std::size_t& directory) const
+    {
+        directory = 0;
+        if (directories_.empty())
+            return ERROR_INVALID_STATE;
+        try
+        {
+            std::size_t current = 0;
+            std::size_t start = 0;
+            while (start < path.size())
+            {
+                const auto end = path.find(L'\\', start);
+                const auto component = path.substr(start, end == std::wstring::npos ? end : end - start);
+                const auto found = directories_[current].Children.find(component);
+                if (found == directories_[current].Children.end())
+                    return ERROR_PATH_NOT_FOUND;
+                current = found->second;
+                if (end == std::wstring::npos)
+                    break;
+                start = end + 1;
+                if (start == path.size())
+                    return ERROR_INVALID_NAME;
+            }
+            directory = current;
+            return ERROR_SUCCESS;
+        }
+        catch (const std::bad_alloc&)
+        {
+            return ERROR_NOT_ENOUGH_MEMORY;
+        }
+        catch (...)
+        {
+            return ERROR_INVALID_DATA;
+        }
+    }
+
+    // Reconstruct the exact relative path from an existing directory index.
+    // Outputs are committed only after all allocations have succeeded.
+    DWORD GetDirectoryPath(std::size_t directory, std::wstring& path) const
+    {
+        path.clear();
+        if (directory >= directories_.size())
+            return ERROR_INVALID_PARAMETER;
+        try
+        {
+            std::vector<std::size_t> ancestors;
+            for (std::size_t current = directory; current != 0; current = directories_[current].Parent)
+                ancestors.push_back(current);
+            std::wstring candidate;
+            for (auto it = ancestors.rbegin(); it != ancestors.rend(); ++it)
+            {
+                if (!candidate.empty())
+                    candidate += L'\\';
+                candidate += directories_[*it].Name;
+            }
+            path.swap(candidate);
+            return ERROR_SUCCESS;
+        }
+        catch (const std::bad_alloc&)
+        {
+            return ERROR_NOT_ENOUGH_MEMORY;
+        }
+        catch (...)
+        {
+            return ERROR_INVALID_DATA;
+        }
+    }
+
+    // Prepare independent rows for the host panel. No CFileData/ANSI alias
+    // is manufactured. Duplicate file records retain their separate member
+    // indices. Implicit directories are not assigned fabricated member IDs.
+    // The caller must invalidate all rows when replacing the snapshot.
+    DWORD BuildPanelRows(std::size_t directory, std::vector<UnicodeArchivePanelRow>& rows) const
+    {
+        rows.clear();
+        if (directory >= directories_.size())
+            return ERROR_INVALID_PARAMETER;
+        try
+        {
+            const auto& node = directories_[directory];
+            std::vector<UnicodeArchivePanelRow> candidate;
+            candidate.push_back({directory == 0 ? UnicodeArchiveRowKind::ExitArchive : UnicodeArchiveRowKind::Parent,
+                                 directory, node.Parent, L".."});
+            for (const auto& child : node.Children)
+                candidate.push_back({UnicodeArchiveRowKind::Directory, directory, child.second, child.first});
+            for (const auto index : node.Files)
+            {
+                const auto& path = members_[index].Path;
+                const auto slash = path.find_last_of(L'\\');
+                candidate.push_back({UnicodeArchiveRowKind::File, directory, index,
+                                     path.substr(slash == std::wstring::npos ? 0 : slash + 1)});
+            }
+            rows.swap(candidate);
+            return ERROR_SUCCESS;
+        }
+        catch (const std::bad_alloc&)
+        {
+            return ERROR_NOT_ENOUGH_MEMORY;
+        }
+        catch (...)
+        {
+            return ERROR_INVALID_DATA;
+        }
+    }
 
     DWORD Load(const WCHAR* archivePath, const SalamanderSdk::UnicodeArchiveListingV1& listing)
     {

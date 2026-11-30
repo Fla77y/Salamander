@@ -646,10 +646,87 @@ BOOL C7zClient::AddFileDir(IInArchive* archive, UINT32 idx,
     return ret;
 }
 
+// Validate every selected record against the reopened archive before the
+// legacy worker is allowed to create output files or rewrite the archive.
+// This detects shifted/reused indices and lossy legacy names; it is not a
+// cryptographic proof that a same-name, same-size member has not changed.
+BOOL C7zClient::ValidateLegacySelection(IInArchive* archive, const char* archiveName,
+                                        TIndirectArray<CArchiveItemInfo>* items)
+{
+    try
+    {
+        UINT32 count = 0;
+        if (!archive || !archiveName || !items || archive->GetNumberOfItems(&count) != S_OK)
+            return Error(IDS_ERROR);
+
+        const char* basename = strrchr(archiveName, '\\');
+        basename = basename ? basename + 1 : archiveName;
+        std::map<UINT32, bool> seen;
+        for (int i = 0; i < items->Count; ++i)
+        {
+            const CArchiveItemInfo* selected = (*items)[i];
+            if (!selected || !selected->FileData || !selected->FileData->PluginData)
+                return SysError(IDS_ERROR, ERROR_INVALID_DATA);
+            const CFileData* fd = selected->FileData;
+            const auto* id = reinterpret_cast<const CItemData*>(fd->PluginData);
+            if (!id->LegacyPathExact)
+                return SysError(IDS_ERROR, ERROR_NO_UNICODE_TRANSLATION);
+            if (id->Idx >= count || !seen.emplace(id->Idx, true).second)
+                return SysError(IDS_ERROR, ERROR_INVALID_DATA);
+
+            NWindows::NCOM::CPropVariant prop;
+            UString path;
+            if (archive->GetProperty(id->Idx, kpidPath, &prop) != S_OK ||
+                (prop.vt != VT_BSTR && prop.vt != VT_EMPTY))
+                return SysError(IDS_ERROR, ERROR_INVALID_DATA);
+            if (prop.vt == VT_BSTR && prop.bstrVal != NULL)
+            {
+                if (wcslen(prop.bstrVal) != SysStringLen(prop.bstrVal))
+                    return SysError(IDS_ERROR, ERROR_INVALID_DATA);
+                path.SetFromBstr(prop.bstrVal);
+            }
+            if (path.IsEmpty())
+            {
+                if (id->Idx != 0)
+                    return SysError(IDS_ERROR, ERROR_INVALID_DATA);
+                CSysString name = basename;
+                const int dot = name.ReverseFind('.');
+                if (dot >= 0)
+                    name.Delete(dot, name.Len() - dot);
+                path = GetUnicodeString(name);
+            }
+            if (wcscmp(path.Ptr(), id->OriginalPath.Ptr()) != 0)
+                return SysError(IDS_ERROR, ERROR_INVALID_DATA);
+
+            if (archive->GetProperty(id->Idx, kpidIsDir, &prop) != S_OK ||
+                prop.vt != VT_BOOL || VARIANT_BOOLToBool(prop.boolVal) != selected->IsDir)
+                return SysError(IDS_ERROR, ERROR_INVALID_DATA);
+            if (!selected->IsDir)
+            {
+                UINT64 size = 0;
+                if (archive->GetProperty(id->Idx, kpidSize, &prop) != S_OK ||
+                    !::ConvertPropVariantToUInt64(prop, size) || size != fd->Size.Value)
+                    return SysError(IDS_ERROR, ERROR_INVALID_DATA);
+            }
+        }
+        return TRUE;
+    }
+    catch (const std::bad_alloc&)
+    {
+        return Error(IDS_INSUFFICIENT_MEMORY);
+    }
+    catch (...)
+    {
+        return SysError(IDS_ERROR, ERROR_INVALID_DATA);
+    }
+}
+
 static int
 compare(const void* arg1, const void* arg2)
 {
-    return *(UINT32*)arg1 - *(UINT32*)arg2;
+    const UINT32 a = *static_cast<const UINT32*>(arg1);
+    const UINT32 b = *static_cast<const UINT32*>(arg2);
+    return a < b ? -1 : (a > b ? 1 : 0);
 }
 
 int C7zClient::Decompress(CSalamanderForOperationsAbstract* salamander, const char* archiveName, const char* outDir,
@@ -657,7 +734,8 @@ int C7zClient::Decompress(CSalamanderForOperationsAbstract* salamander, const ch
 {
     CMyComPtr<IInArchive> inArchive;
 
-    if (!OpenArchive(archiveName, &inArchive, password))
+    if (!OpenArchive(archiveName, &inArchive, password) ||
+        !ValidateLegacySelection(inArchive, archiveName, itemList))
         return OPER_CANCEL;
 
     UINT32* fileIndex = NULL;
@@ -902,13 +980,22 @@ int C7zClient::DeleteMakeUpdateList(TIndirectArray<CArchiveItem>* archiveItems, 
         }
     }
 
-    _ASSERTE(deleteList->Count == 0);
+    if (deleteList->Count != 0)
+    {
+        SysError(IDS_ERROR, ERROR_INVALID_DATA);
+        return OPER_CANCEL;
+    }
     return OPER_OK;
 } /* C7zClient::DeleteMakeUpdateList */
 
 int C7zClient::Delete(CSalamanderForOperationsAbstract* salamander, const char* archiveName,
                       TIndirectArray<CArchiveItemInfo>* deleteList, bool passwordIsDefined, UString& password)
 {
+    CMyComPtr<IInArchive> inArchive;
+    if (!OpenArchive(archiveName, &inArchive, password) ||
+        !ValidateLegacySelection(inArchive, archiveName, deleteList))
+        return OPER_CANCEL;
+
     char tmpName[MAX_PATH];
     DWORD err;
 
@@ -924,11 +1011,6 @@ int C7zClient::Delete(CSalamanderForOperationsAbstract* salamander, const char* 
         return OPER_CANCEL;
     }
     //  TRACE_I("TempName: " << tmpName);
-
-    CMyComPtr<IInArchive> inArchive;
-
-    if (!OpenArchive(archiveName, &inArchive, password))
-        return OPER_CANCEL;
 
     int ret = OPER_CANCEL;
     TIndirectArray<CArchiveItem>* archiveItems = NULL;

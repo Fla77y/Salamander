@@ -2232,6 +2232,24 @@ BOOL CFilesWindow::ChangePathToArchive(const char* archive, const char* archiveP
                          archive, archivePath, suggestedTopIndex, suggestedFocusName,
                          forceUpdate, refreshListBox, isRefresh, canFocusFileName, isHistory);
 
+    // The legacy archive route still has MAX_PATH consumers (history,
+    // navigation, extraction and plugin callbacks). Never truncate an input
+    // into the identity of a different archive or member before switching
+    // the panel. The separate W snapshot route will not use these buffers.
+    if (!archive || !archivePath || strlen(archive) >= MAX_PATH ||
+        strlen(archivePath) >= MAX_PATH ||
+        (suggestedFocusName && strlen(suggestedFocusName) >= MAX_PATH))
+    {
+        if (noChange != NULL)
+            *noChange = TRUE;
+        if (failReason != NULL)
+            *failReason = CHPPFR_INVALIDPATH;
+        if (!isRefresh)
+            SalMessageBox(HWindow, LoadStr(IDS_TOOLONGNAME), LoadStr(IDS_ERRORCHANGINGDIR),
+                          MB_OK | MB_ICONEXCLAMATION);
+        return FALSE;
+    }
+
     // we make backup copies
     char backup1[MAX_PATH];
     lstrcpyn(backup1, archive, MAX_PATH);
