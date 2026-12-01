@@ -9,6 +9,7 @@
 // name SalamanderPluginQueryUnicodeViewer (use a .def file on x86 as well).
 // Older hosts ignore the export; older plugins need not export it.
 struct CSalamanderPluginViewerData;
+class CSalamanderForOperationsAbstract;
 
 namespace SalamanderSdk
 {
@@ -204,6 +205,59 @@ inline bool NegotiateUnicodeArchiveListingV1(QueryUnicodeArchiveListing query,
         candidate.Size != sizeof(candidate) ||
         candidate.Version != UnicodeArchiveListingVersion1 ||
         !candidate.ListMembersW)
+        return false;
+    output = candidate;
+    return true;
+}
+
+// Optional extraction transport, independent of the listing extension and
+// SDK-103 vtables. The host owns the destination plan, file handles,
+// overwrite decisions, directory creation, metadata and failure cleanup.
+// The plugin only emits the selected file bytes. All arguments are borrowed
+// until the synchronous call returns; callbacks can run on decoder threads.
+// Callbacks must not throw, retain pointers, or call main-thread-only APIs
+// directly. S_OK means all bytes accepted; any other result aborts.
+// CompleteMember is called only after the decoder reports success and the
+// exact expected byte count has been accepted (also for empty files).
+// FALSE from ExtractFilesW means the host must not claim batch success.
+constexpr DWORD UnicodeArchiveExtractionVersion1 = 1;
+constexpr char UnicodeArchiveExtractionExportName[] = "SalamanderPluginQueryUnicodeArchiveExtraction";
+
+#pragma pack(push, 4)
+struct UnicodeArchiveOutputV1
+{
+    DWORD Size;
+    void* Context;
+    HRESULT (WINAPI* WriteMember)(void* context, DWORD index, const void* data, DWORD size);
+    HRESULT (WINAPI* CompleteMember)(void* context, DWORD index);
+};
+struct UnicodeArchiveExtractionV1
+{
+    DWORD Size;
+    DWORD Version;
+    // The existing host progress dialog must already be open. Expected
+    // records contain original W paths and metadata, not destination names.
+    // Only file records are accepted. The caller handles directory entries.
+    // Duplicate indices, stale records, anti-items and links are rejected
+    // before any output callback is invoked. No ANSI fallback.
+    BOOL (WINAPI* ExtractFilesW)(CSalamanderForOperationsAbstract* operations,
+                                 const WCHAR* archivePath,
+                                 const UnicodeArchiveMemberV1* expected, DWORD count,
+                                 const UnicodeArchiveOutputV1* output);
+};
+#pragma pack(pop)
+using QueryUnicodeArchiveExtraction = BOOL (WINAPI*)(DWORD, DWORD, UnicodeArchiveExtractionV1*);
+inline bool NegotiateUnicodeArchiveExtractionV1(QueryUnicodeArchiveExtraction query,
+                                                UnicodeArchiveExtractionV1& output)
+{
+    output = {};
+    if (!query)
+        return false;
+    UnicodeArchiveExtractionV1 candidate{};
+    if (!query(UnicodeArchiveExtractionVersion1, static_cast<DWORD>(sizeof(candidate)), &candidate) ||
+        candidate.Size != sizeof(candidate) ||
+        candidate.Version != UnicodeArchiveExtractionVersion1 ||
+        !candidate.ExtractFilesW)
         return false;
     output = candidate;
     return true;

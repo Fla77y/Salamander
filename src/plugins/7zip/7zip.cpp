@@ -159,6 +159,45 @@ extern "C" BOOL WINAPI SalamanderPluginQueryUnicodeArchiveListing(
     return TRUE;
 }
 
+static BOOL WINAPI ExtractSevenZipFilesW(CSalamanderForOperationsAbstract* operations,
+                                          const WCHAR* archivePath,
+                                          const SalamanderSdk::UnicodeArchiveMemberV1* expected, DWORD count,
+                                          const SalamanderSdk::UnicodeArchiveOutputV1* output)
+{
+    if (!SalamanderGeneral)
+    {
+        SetLastError(ERROR_INVALID_STATE);
+        return FALSE;
+    }
+    try
+    {
+        C7zClient client;
+        return client.ExtractFilesW(operations, archivePath, expected, count, output);
+    }
+    catch (const std::bad_alloc&)
+    {
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+        return FALSE;
+    }
+    catch (...)
+    {
+        SetLastError(ERROR_INVALID_DATA);
+        return FALSE;
+    }
+}
+
+extern "C" BOOL WINAPI SalamanderPluginQueryUnicodeArchiveExtraction(
+    DWORD version, DWORD capacity, SalamanderSdk::UnicodeArchiveExtractionV1* output)
+{
+    if (!output || version != SalamanderSdk::UnicodeArchiveExtractionVersion1 ||
+        capacity < sizeof(SalamanderSdk::UnicodeArchiveExtractionV1))
+        return FALSE;
+    *output = {static_cast<DWORD>(sizeof(SalamanderSdk::UnicodeArchiveExtractionV1)),
+               SalamanderSdk::UnicodeArchiveExtractionVersion1,
+               ExtractSevenZipFilesW};
+    return TRUE;
+}
+
 void WINAPI HTMLHelpCallback(HWND hWindow, UINT helpID)
 {
     SalamanderGeneral->OpenHtmlHelp(hWindow, HHCDisplayContext, helpID, FALSE);

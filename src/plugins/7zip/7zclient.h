@@ -98,6 +98,9 @@ public:
                      BOOL requireComplete = FALSE);
 
     BOOL ListMembersW(const WCHAR* archivePath, SalamanderSdk::UnicodeArchiveMemberSinkV1 sink, void* context);
+    BOOL ExtractFilesW(CSalamanderForOperationsAbstract* operations, const WCHAR* archivePath,
+                       const SalamanderSdk::UnicodeArchiveMemberV1* expected, DWORD count,
+                       const SalamanderSdk::UnicodeArchiveOutputV1* output);
 
     int Decompress(CSalamanderForOperationsAbstract* salamander, const char* archiveName, const char* outDir,
                    TIndirectArray<CArchiveItemInfo>* itemList, UString& password, BOOL silentDelete = FALSE);

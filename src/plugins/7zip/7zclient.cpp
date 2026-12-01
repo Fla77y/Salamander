@@ -302,6 +302,278 @@ BOOL C7zClient::OpenArchiveW(const WCHAR* fileName, IInArchive** archive, UStrin
     return TRUE;
 }
 
+namespace
+{
+// Both listing and extraction validation use the identical property reader.
+BOOL ReadWideArchiveMember(IInArchive* archive, const WCHAR* archiveName, UINT32 i,
+                           UString& path, SalamanderSdk::UnicodeArchiveMemberV1& item)
+{
+    NWindows::NCOM::CPropVariant prop;
+    path = L"";
+    if (archive->GetProperty(i, kpidPath, &prop) != S_OK ||
+        (prop.vt != VT_BSTR && prop.vt != VT_EMPTY))
+        return FALSE;
+    if (prop.vt == VT_BSTR && prop.bstrVal != NULL)
+    {
+        if (wcslen(prop.bstrVal) != SysStringLen(prop.bstrVal))
+            return FALSE;
+        path.SetFromBstr(prop.bstrVal);
+    }
+    if (path.IsEmpty())
+    {
+        // Preserve the established unnamed-stream name fallback.
+        // Multiple unnamed records cannot be addressed safely.
+        if (i != 0)
+            return FALSE;
+        path = archiveName;
+        const int dot = path.ReverseFind(L'.');
+        if (dot >= 0)
+            path.Delete(dot, path.Len() - dot);
+        if (path.IsEmpty())
+            return FALSE;
+    }
+
+    item = {};
+    item.Size = static_cast<DWORD>(sizeof(item));
+    item.Index = i;
+    item.Path = path.Ptr();
+
+    if (archive->GetProperty(i, kpidIsDir, &prop) != S_OK || prop.vt != VT_BOOL)
+        return FALSE;
+    item.IsDirectory = VARIANT_BOOLToBool(prop.boolVal);
+    if (archive->GetProperty(i, kpidSize, &prop) != S_OK ||
+        !::ConvertPropVariantToUInt64(prop, item.UnpackedSize))
+        return FALSE;
+    if (archive->GetProperty(i, kpidPackSize, &prop) != S_OK)
+        return FALSE;
+    item.PackedSizeDefined = ::ConvertPropVariantToUInt64(prop, item.PackedSize);
+    if (archive->GetProperty(i, kpidMTime, &prop) != S_OK ||
+        (prop.vt != VT_FILETIME && prop.vt != VT_EMPTY))
+        return FALSE;
+    if (prop.vt == VT_FILETIME)
+    {
+        item.LastWriteDefined = TRUE;
+        item.LastWrite = prop.filetime;
+    }
+    if (archive->GetProperty(i, kpidAttrib, &prop) != S_OK ||
+        (prop.vt != VT_UI4 && prop.vt != VT_EMPTY))
+        return FALSE;
+    if (prop.vt == VT_UI4)
+    {
+        item.AttributesDefined = TRUE;
+        item.Attributes = prop.ulVal;
+    }
+    if (archive->GetProperty(i, kpidEncrypted, &prop) != S_OK || prop.vt != VT_BOOL)
+        return FALSE;
+    item.IsEncrypted = VARIANT_BOOLToBool(prop.boolVal);
+    if (archive->GetProperty(i, kpidIsAnti, &prop) != S_OK || prop.vt != VT_BOOL)
+        return FALSE;
+    item.IsAnti = VARIANT_BOOLToBool(prop.boolVal);
+
+    return TRUE;
+}
+
+bool SameWideMember(const SalamanderSdk::UnicodeArchiveMemberV1& a,
+                    const SalamanderSdk::UnicodeArchiveMemberV1& b)
+{
+    return a.Index == b.Index && wcscmp(a.Path, b.Path) == 0 &&
+           a.UnpackedSize == b.UnpackedSize &&
+           a.IsDirectory == b.IsDirectory && a.IsEncrypted == b.IsEncrypted && a.IsAnti == b.IsAnti &&
+           a.PackedSizeDefined == b.PackedSizeDefined &&
+           (!a.PackedSizeDefined || a.PackedSize == b.PackedSize) &&
+           a.LastWriteDefined == b.LastWriteDefined &&
+           (!a.LastWriteDefined || CompareFileTime(&a.LastWrite, &b.LastWrite) == 0) &&
+           a.AttributesDefined == b.AttributesDefined &&
+           (!a.AttributesDefined || a.Attributes == b.Attributes);
+}
+
+class CWideMemberOutputStream : public ISequentialOutStream, public CMyUnknownImp
+{
+    const SalamanderSdk::UnicodeArchiveOutputV1& Output;
+    DWORD Index;
+    UINT64 ExpectedSize;
+    UINT64 Written = 0;
+    bool Failed = false;
+
+public:
+    MY_UNKNOWN_IMP1(ISequentialOutStream)
+
+    CWideMemberOutputStream(const SalamanderSdk::UnicodeArchiveOutputV1& output, DWORD index, UINT64 size)
+        : Output(output), Index(index), ExpectedSize(size) {}
+
+    bool Complete() const { return !Failed && Written == ExpectedSize; }
+
+    STDMETHOD(Write)(const void* data, UInt32 size, UInt32* processedSize)
+    {
+        if (processedSize)
+            *processedSize = 0;
+        if (Failed || size > ExpectedSize - Written || (size && !data))
+        {
+            Failed = true;
+            return E_FAIL;
+        }
+        try
+        {
+            if (size && Output.WriteMember(Output.Context, Index, data, size) != S_OK)
+            {
+                Failed = true;
+                return E_ABORT;
+            }
+        }
+        catch (...)
+        {
+            Failed = true;
+            return E_ABORT;
+        }
+        Written += size;
+        if (processedSize)
+            *processedSize = size;
+        return S_OK;
+    }
+};
+
+class CWideArchiveExtractCallback : public IArchiveExtractCallback,
+                                    public ICryptoGetTextPassword,
+                                    public CMyUnknownImp
+{
+    typedef std::map<UINT32, UINT64> Selection;
+    Selection Remaining;
+    const SalamanderSdk::UnicodeArchiveOutputV1& Output;
+    HWND ProgressWindow;
+    UString& Password;
+    CMyComPtr<ISequentialOutStream> Stream;
+    CWideMemberOutputStream* StreamSpec = nullptr;
+    UINT32 CurrentIndex = 0;
+    bool Failed = false;
+
+    HRESULT Fail()
+    {
+        Failed = true;
+        return E_ABORT;
+    }
+
+public:
+    MY_UNKNOWN_IMP1(ICryptoGetTextPassword)
+
+    CWideArchiveExtractCallback(const Selection& selection,
+                                const SalamanderSdk::UnicodeArchiveOutputV1& output,
+                                HWND progressWindow, UString& password)
+        : Remaining(selection), Output(output), ProgressWindow(progressWindow), Password(password) {}
+
+    bool Complete() const { return !Failed && Remaining.empty() && StreamSpec == nullptr; }
+
+    STDMETHOD(SetTotal)(UINT64 size)
+    {
+        CQuadWord total;
+        total.Value = size;
+        return static_cast<HRESULT>(SendMessage(ProgressWindow, WM_7ZIP, WM_7ZIP_SETTOTAL, (LPARAM)&total));
+    }
+
+    STDMETHOD(SetCompleted)(const UINT64* completed)
+    {
+        if (Failed)
+            return E_ABORT;
+        if (completed)
+        {
+            CQuadWord value;
+            value.Value = *completed;
+            if (SendMessage(ProgressWindow, WM_7ZIP, WM_7ZIP_PROGRESS, (LPARAM)&value) != S_OK)
+                return Fail();
+        }
+        return S_OK;
+    }
+
+    STDMETHOD(GetStream)(UINT32 index, ISequentialOutStream** outStream, INT32 askMode)
+    {
+        if (!outStream)
+            return Fail();
+        *outStream = nullptr;
+        if (Failed || StreamSpec)
+            return Fail();
+        const auto found = Remaining.find(index);
+        // Solid archives may ask about unrelated records. Never emit them.
+        if (askMode != NArchive::NExtract::NAskMode::kExtract)
+            return S_OK;
+        if (found == Remaining.end())
+            return Fail();
+        try
+        {
+            auto* stream = new CWideMemberOutputStream(Output, index, found->second);
+            CMyComPtr<ISequentialOutStream> holder(stream);
+            Stream = holder;
+            StreamSpec = stream;
+            CurrentIndex = index;
+            *outStream = holder.Detach();
+            return S_OK;
+        }
+        catch (...)
+        {
+            return Fail();
+        }
+    }
+
+    STDMETHOD(PrepareOperation)(INT32 askMode)
+    {
+        if (Failed)
+            return E_ABORT;
+        if (askMode == NArchive::NExtract::NAskMode::kExtract && !StreamSpec)
+            return Fail();
+        return S_OK;
+    }
+
+    STDMETHOD(SetOperationResult)(INT32 result)
+    {
+        if (Failed)
+            return E_ABORT;
+        // A CRC or decoding failure, even in a solid dependency, is not
+        // a successful selected extraction.
+        if (result != NArchive::NExtract::NOperationResult::kOK)
+            return Fail();
+        if (!StreamSpec)
+            return S_OK;
+        if (!StreamSpec->Complete())
+            return Fail();
+        StreamSpec = nullptr;
+        Stream.Release();
+        try
+        {
+            if (Output.CompleteMember(Output.Context, CurrentIndex) != S_OK)
+                return Fail();
+        }
+        catch (...)
+        {
+            return Fail();
+        }
+        Remaining.erase(CurrentIndex);
+        return S_OK;
+    }
+
+    STDMETHOD(CryptoGetTextPassword)(BSTR* password)
+    {
+        if (!password)
+            return Fail();
+        *password = nullptr;
+        try
+        {
+            if (Password.IsEmpty())
+            {
+                char pwd[PASSWORD_LEN] = {};
+                if (SendMessage(ProgressWindow, WM_7ZIP, WM_7ZIP_PASSWORD, (LPARAM)pwd) != IDOK)
+                    return Fail();
+                Password = GetUnicodeString(pwd);
+                SecureZeroMemory(pwd, sizeof(pwd));
+            }
+            StringToBstr(Password, password);
+            return *password ? S_OK : E_OUTOFMEMORY;
+        }
+        catch (...)
+        {
+            return Fail();
+        }
+    }
+};
+} // namespace
+
 // Enumerate the original handler records, not the legacy CSalamanderDirectory
 // tree. The sink owns the provisional snapshot and commits it only on TRUE.
 BOOL C7zClient::ListMembersW(const WCHAR* archivePath, SalamanderSdk::UnicodeArchiveMemberSinkV1 sink, void* context)
@@ -327,67 +599,10 @@ BOOL C7zClient::ListMembersW(const WCHAR* archivePath, SalamanderSdk::UnicodeArc
         archiveName = archiveName ? archiveName + 1 : archivePath;
         for (UINT32 i = 0; i < count; ++i)
         {
-            NWindows::NCOM::CPropVariant prop;
             UString path;
-            if (archive->GetProperty(i, kpidPath, &prop) != S_OK ||
-                (prop.vt != VT_BSTR && prop.vt != VT_EMPTY))
-                return Error(IDS_ERROR);
-            if (prop.vt == VT_BSTR && prop.bstrVal != NULL)
-            {
-                if (wcslen(prop.bstrVal) != SysStringLen(prop.bstrVal))
-                    return Error(IDS_ERROR);
-                path.SetFromBstr(prop.bstrVal);
-            }
-            if (path.IsEmpty())
-            {
-                // Preserve the established unnamed-stream name fallback.
-                // Multiple unnamed records cannot be addressed safely.
-                if (i != 0)
-                    return Error(IDS_ERROR);
-                path = archiveName;
-                const int dot = path.ReverseFind(L'.');
-                if (dot >= 0)
-                    path.Delete(dot, path.Len() - dot);
-                if (path.IsEmpty())
-                    return Error(IDS_ERROR);
-            }
-
             SalamanderSdk::UnicodeArchiveMemberV1 item{};
-            item.Size = static_cast<DWORD>(sizeof(item));
-            item.Index = i;
-            item.Path = path.Ptr();
-
-            if (archive->GetProperty(i, kpidIsDir, &prop) != S_OK || prop.vt != VT_BOOL)
+            if (!ReadWideArchiveMember(archive, archiveName, i, path, item))
                 return Error(IDS_ERROR);
-            item.IsDirectory = VARIANT_BOOLToBool(prop.boolVal);
-            if (archive->GetProperty(i, kpidSize, &prop) != S_OK ||
-                !::ConvertPropVariantToUInt64(prop, item.UnpackedSize))
-                return Error(IDS_ERROR);
-            if (archive->GetProperty(i, kpidPackSize, &prop) != S_OK)
-                return Error(IDS_ERROR);
-            item.PackedSizeDefined = ::ConvertPropVariantToUInt64(prop, item.PackedSize);
-            if (archive->GetProperty(i, kpidMTime, &prop) != S_OK ||
-                (prop.vt != VT_FILETIME && prop.vt != VT_EMPTY))
-                return Error(IDS_ERROR);
-            if (prop.vt == VT_FILETIME)
-            {
-                item.LastWriteDefined = TRUE;
-                item.LastWrite = prop.filetime;
-            }
-            if (archive->GetProperty(i, kpidAttrib, &prop) != S_OK ||
-                (prop.vt != VT_UI4 && prop.vt != VT_EMPTY))
-                return Error(IDS_ERROR);
-            if (prop.vt == VT_UI4)
-            {
-                item.AttributesDefined = TRUE;
-                item.Attributes = prop.ulVal;
-            }
-            if (archive->GetProperty(i, kpidEncrypted, &prop) != S_OK || prop.vt != VT_BOOL)
-                return Error(IDS_ERROR);
-            item.IsEncrypted = VARIANT_BOOLToBool(prop.boolVal);
-            if (archive->GetProperty(i, kpidIsAnti, &prop) != S_OK || prop.vt != VT_BOOL)
-                return Error(IDS_ERROR);
-            item.IsAnti = VARIANT_BOOLToBool(prop.boolVal);
 
             if (!sink(context, &item))
             {
@@ -406,6 +621,89 @@ BOOL C7zClient::ListMembersW(const WCHAR* archivePath, SalamanderSdk::UnicodeArc
         // The bundled 7-Zip code also throws integer errors. No exception
         // is allowed to cross the optional SDK boundary.
         return Error(IDS_ERROR);
+    }
+}
+
+BOOL C7zClient::ExtractFilesW(CSalamanderForOperationsAbstract* operations, const WCHAR* archivePath,
+                               const SalamanderSdk::UnicodeArchiveMemberV1* expected, DWORD count,
+                               const SalamanderSdk::UnicodeArchiveOutputV1* output)
+{
+    SetLastError(ERROR_INVALID_PARAMETER);
+    if (!operations || !operations->ProgressGetHWND() || !archivePath || !*archivePath ||
+        !expected || !count || count > INT_MAX || !output || output->Size != sizeof(*output) ||
+        !output->WriteMember || !output->CompleteMember)
+        return FALSE;
+
+    try
+    {
+        UString password;
+        CMyComPtr<IInArchive> archive;
+        if (!OpenArchiveW(archivePath, &archive, password))
+            return FALSE;
+
+        UINT32 memberCount = 0;
+        if (archive->GetNumberOfItems(&memberCount) != S_OK)
+        {
+            SetLastError(ERROR_INVALID_DATA);
+            return FALSE;
+        }
+        const WCHAR* archiveName = wcsrchr(archivePath, L'\\');
+        archiveName = archiveName ? archiveName + 1 : archivePath;
+        std::map<UINT32, UINT64> selection;
+        for (DWORD i = 0; i < count; ++i)
+        {
+            const auto& wanted = expected[i];
+            UString path;
+            SalamanderSdk::UnicodeArchiveMemberV1 actual{};
+            if (wanted.Size != sizeof(wanted) || !wanted.Path || !*wanted.Path ||
+                wanted.Index >= memberCount || wanted.IsDirectory || wanted.IsAnti ||
+                !ReadWideArchiveMember(archive, archiveName, wanted.Index, path, actual) ||
+                !SameWideMember(wanted, actual) ||
+                (actual.AttributesDefined &&
+                 ((actual.Attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 ||
+                  ((actual.Attributes & FILE_ATTRIBUTE_UNIX_EXTENSION) &&
+                   S_ISLNK(actual.Attributes >> 16)))) ||
+                !selection.emplace(wanted.Index, wanted.UnpackedSize).second)
+            {
+                SetLastError(ERROR_INVALID_DATA);
+                return FALSE;
+            }
+        }
+
+        // Sorted indices for the bundled handler, validated on this SAME
+        // open archive instance. No output before the full preflight.
+        std::vector<UINT32> indices;
+        indices.reserve(selection.size());
+        for (const auto& member : selection)
+            indices.push_back(member.first);
+
+        auto* callbackSpec = new CWideArchiveExtractCallback(
+            selection, *output, operations->ProgressGetHWND(), password);
+        CMyComPtr<IArchiveExtractCallback> callback(callbackSpec);
+        CDecompressParamObject task{};
+        task.Archive = archive;
+        task.FileIndex = indices.data();
+        task.Count = static_cast<int>(indices.size());
+        task.Test = false;
+        task.Callback = callback;
+        const HRESULT result = DoDecompress(operations, &task);
+        if (result != S_OK || !callbackSpec->Complete())
+        {
+            SetLastError(result == E_ABORT ? ERROR_CANCELLED : ERROR_INVALID_DATA);
+            return FALSE;
+        }
+        SetLastError(ERROR_SUCCESS);
+        return TRUE;
+    }
+    catch (const std::bad_alloc&)
+    {
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+        return FALSE;
+    }
+    catch (...)
+    {
+        SetLastError(ERROR_INVALID_DATA);
+        return FALSE;
     }
 }
 
