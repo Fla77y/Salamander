@@ -34,6 +34,9 @@ extern "C"
 #include "crypt\sha1.h"
 #include "pwdmngr.h"
 #include "common/utf16_disk_path.h"
+#include "common/unicode_archive_snapshot.h"
+#include "common/win32_unicode_panel_name.h"
+#include <set>
 
 CPackerConfig PackerConfig;
 CUnpackerConfig UnpackerConfig;
@@ -5599,6 +5602,322 @@ void CSalamanderForViewFileOnFS::FreeFileNameInCache(const char* uniqueFileName,
 // ****************************************************************************
 // CSalamanderDirectory
 //
+
+// The W archive tree is not a second archive parser. It projects the exact
+// snapshot and the matching native row metadata obtained in one enumeration.
+// Neither a compatibility string nor an array index is a member identity.
+struct CUnicodeArchivePanelTree::CState
+{
+    struct CDirectory
+    {
+        CFilesArray Files;
+        CFilesArray Dirs;
+        CDirectory() : Files(1, 16), Dirs(1, 16) {}
+    };
+
+    Salamander::UnicodeArchiveSnapshot Snapshot;
+    std::vector<std::unique_ptr<CDirectory>> Directories;
+    std::map<const char*, Salamander::UnicodeArchivePanelRow> RowIdentities;
+};
+
+namespace
+{
+// Keep the original display spelling whenever the ACP round-trips exactly.
+// Otherwise give the bounded CFileData storage an opaque presentation token.
+// It must NEVER be shown as the W name or passed into a file operation.
+// Preserve an exactly representable extension for icon/type presentation.
+std::string MakeArchiveRowProjection(const std::wstring& name, std::size_t ordinal)
+{
+    std::string exact;
+    if (Salamander::TryMakeExactAnsiPanelPath(name, exact) &&
+        exact.size() <= MAX_PATH - 5)
+        return exact;
+
+    std::string projection = "[W:" + std::to_string(ordinal) + "]";
+    const auto dot = name.find_last_of(L'.');
+    if (dot != std::wstring::npos && dot + 1 < name.size())
+    {
+        std::string extension;
+        if (Salamander::TryMakeExactAnsiPanelPath(name.substr(dot), extension) &&
+            projection.size() + extension.size() <= MAX_PATH - 5)
+            projection += extension;
+    }
+    return projection;
+}
+} // namespace
+
+CUnicodeArchivePanelTree::CUnicodeArchivePanelTree() = default;
+CUnicodeArchivePanelTree::~CUnicodeArchivePanelTree() = default;
+
+DWORD CUnicodeArchivePanelTree::Build(Salamander::UnicodeArchiveSnapshot& snapshot,
+                                      const std::vector<CFileData>& metadata,
+                                      BOOL sortDirsByExt)
+{
+    if (State || snapshot.ArchivePath().empty() || snapshot.Directories().empty() ||
+        metadata.size() != snapshot.Members().size())
+        return ERROR_INVALID_PARAMETER;
+
+    try
+    {
+        std::unique_ptr<CState> candidate(new CState);
+        if (!candidate)
+            return ERROR_NOT_ENOUGH_MEMORY;
+        const auto& nodes = snapshot.Directories();
+        const auto& members = snapshot.Members();
+        candidate->Directories.reserve(nodes.size());
+
+        // Validate the borrowed native records before constructing any
+        // panel row. An index is meaningful only in this enumeration.
+        for (std::size_t i = 0; i < metadata.size(); ++i)
+        {
+            const auto& row = metadata[i];
+            const auto& member = members[i].Metadata;
+            if (member.Index != i || row.Name || row.Ext || row.DosName ||
+                row.NameLen || !row.PluginData ||
+                row.Size.Value != (member.IsDirectory ? 0 : member.UnpackedSize) ||
+                (!!(row.Attr & FILE_ATTRIBUTE_DIRECTORY) != !!member.IsDirectory))
+                return ERROR_INVALID_DATA;
+        }
+
+        // Match the legacy implicit-directory date convention: take the
+        // first encountered descendant's date. Parents are created before
+        // children in the snapshot, so a reverse pass is linear.
+        const std::size_t none = members.size();
+        std::vector<std::size_t> firstMember(nodes.size(), none);
+        for (std::size_t n = nodes.size(); n-- > 0;)
+        {
+            const auto& node = nodes[n];
+            for (const auto i : node.Files)
+            {
+                if (i >= members.size())
+                    return ERROR_INVALID_DATA;
+                if (i < firstMember[n])
+                    firstMember[n] = i;
+            }
+            for (const auto i : node.ExplicitMembers)
+            {
+                if (i >= members.size())
+                    return ERROR_INVALID_DATA;
+                if (i < firstMember[n])
+                    firstMember[n] = i;
+            }
+            for (const auto& child : node.Children)
+            {
+                if (child.second <= n || child.second >= nodes.size())
+                    return ERROR_INVALID_DATA;
+                if (firstMember[child.second] < firstMember[n])
+                    firstMember[n] = firstMember[child.second];
+            }
+        }
+
+        std::size_t ordinal = 0;
+        for (std::size_t n = 0; n < nodes.size(); ++n)
+        {
+            std::unique_ptr<CState::CDirectory> directory(new CState::CDirectory);
+            if (!directory || !directory->Files.IsGood() || !directory->Dirs.IsGood())
+                return ERROR_NOT_ENOUGH_MEMORY;
+            std::vector<Salamander::UnicodeArchivePanelRow> rows;
+            const DWORD error = snapshot.BuildPanelRows(n, rows);
+            if (error != ERROR_SUCCESS)
+                return error;
+            if (rows.size() > static_cast<std::size_t>(INT_MAX))
+                return ERROR_NOT_ENOUGH_MEMORY;
+
+            for (const auto& identity : rows)
+            {
+                using Kind = Salamander::UnicodeArchiveRowKind;
+                if (identity.Kind == Kind::Parent || identity.Kind == Kind::ExitArchive)
+                    continue; // existing panel creates its own up-dir
+                if (identity.OwnerDirectory != n || identity.Name.empty())
+                    return ERROR_INVALID_DATA;
+
+                const bool isDir = identity.Kind == Kind::Directory;
+                CFileData row{};
+                if (isDir)
+                {
+                    if (identity.Index >= nodes.size() || nodes[identity.Index].Parent != n)
+                        return ERROR_INVALID_DATA;
+                    const auto& node = nodes[identity.Index];
+                    if (!node.ExplicitMembers.empty())
+                    {
+                        // Legacy AddDir replaces display metadata when a
+                        // later explicit directory record is encountered.
+                        row = metadata[node.ExplicitMembers.back()];
+                    }
+                    else
+                    {
+                        row.Attr = FILE_ATTRIBUTE_DIRECTORY;
+                        row.IconOverlayIndex = ICONOVERLAYINDEX_NOTUSED;
+                        const auto i = firstMember[identity.Index];
+                        if (i != none)
+                            row.LastWrite = metadata[i].LastWrite;
+                    }
+                }
+                else
+                {
+                    if (identity.Kind != Kind::File || identity.Index >= members.size() ||
+                        members[identity.Index].Metadata.IsDirectory)
+                        return ERROR_INVALID_DATA;
+                    row = metadata[identity.Index];
+                }
+
+                const std::string projection = MakeArchiveRowProjection(identity.Name, ordinal++);
+                if (projection.empty() || projection.size() > MAX_PATH - 5)
+                    return ERROR_INVALID_DATA;
+                row.Name = static_cast<char*>(malloc(projection.size() + 1));
+                if (!row.Name)
+                    return ERROR_NOT_ENOUGH_MEMORY;
+                memcpy(row.Name, projection.c_str(), projection.size() + 1);
+                row.NameLen = static_cast<unsigned>(projection.size());
+                char* dot = strrchr(row.Name, '.');
+                row.Ext = dot && (!isDir || sortDirsByExt) ? dot + 1 : row.Name + row.NameLen;
+                row.DosName = NULL;
+                row.Association = 0;
+                row.Selected = 0;
+                row.Shared = 0;
+                row.Archive = 0;
+                row.SizeValid = 0;
+                row.Dirty = 0;
+                row.CutToClip = 0;
+                row.IconOverlayDone = 0;
+                auto& array = isDir ? directory->Dirs : directory->Files;
+                array.Add(row);
+                if (!array.IsGood())
+                {
+                    array.ResetState();
+                    free(row.Name);
+                    return ERROR_NOT_ENOUGH_MEMORY;
+                }
+                // array now owns the allocation; the map key is stable
+                // across array growth, copies, filtering and sorting.
+                if (!candidate->RowIdentities.emplace(row.Name, identity).second)
+                    return ERROR_INVALID_DATA;
+            }
+            candidate->Directories.push_back(std::move(directory));
+        }
+
+        candidate->Snapshot = std::move(snapshot);
+        State.swap(candidate);
+        return ERROR_SUCCESS;
+    }
+    catch (const std::bad_alloc&)
+    {
+        return ERROR_NOT_ENOUGH_MEMORY;
+    }
+    catch (...)
+    {
+        return ERROR_INVALID_DATA;
+    }
+}
+
+const Salamander::UnicodeArchiveSnapshot* CUnicodeArchivePanelTree::GetSnapshot() const
+{
+    return State ? &State->Snapshot : nullptr;
+}
+
+CFilesArray* CUnicodeArchivePanelTree::GetFiles(std::size_t directory) const
+{
+    return State && directory < State->Directories.size() ? &State->Directories[directory]->Files : nullptr;
+}
+
+CFilesArray* CUnicodeArchivePanelTree::GetDirs(std::size_t directory) const
+{
+    return State && directory < State->Directories.size() ? &State->Directories[directory]->Dirs : nullptr;
+}
+
+DWORD CUnicodeArchivePanelTree::FindDirectory(const std::wstring& path, std::size_t& directory) const
+{
+    directory = 0;
+    return State ? State->Snapshot.FindDirectory(path, directory) : ERROR_INVALID_STATE;
+}
+
+DWORD CUnicodeArchivePanelTree::GetDirectoryPath(std::size_t directory, std::wstring& path) const
+{
+    path.clear();
+    return State ? State->Snapshot.GetDirectoryPath(directory, path) : ERROR_INVALID_STATE;
+}
+
+DWORD CUnicodeArchivePanelTree::GetFullPath(std::size_t directory, std::wstring& path) const
+{
+    path.clear();
+    if (!State)
+        return ERROR_INVALID_STATE;
+    try
+    {
+        std::wstring relative;
+        const DWORD error = State->Snapshot.GetDirectoryPath(directory, relative);
+        if (error != ERROR_SUCCESS)
+            return error;
+        std::wstring candidate = State->Snapshot.ArchivePath();
+        if (!relative.empty())
+        {
+            if (candidate.back() != L'\\')
+                candidate += L'\\';
+            candidate += relative;
+        }
+        path.swap(candidate);
+        return ERROR_SUCCESS;
+    }
+    catch (const std::bad_alloc&)
+    {
+        return ERROR_NOT_ENOUGH_MEMORY;
+    }
+    catch (...)
+    {
+        return ERROR_INVALID_DATA;
+    }
+}
+
+const Salamander::UnicodeArchivePanelRow* CUnicodeArchivePanelTree::ResolveRow(
+    std::size_t directory, const CFileData& row, BOOL isDir) const
+{
+    if (!State || directory >= State->Directories.size() || !row.Name)
+        return nullptr;
+    const auto found = State->RowIdentities.find(row.Name);
+    if (found == State->RowIdentities.end() || found->second.OwnerDirectory != directory)
+        return nullptr;
+    const auto kind = found->second.Kind;
+    if (kind != (isDir ? Salamander::UnicodeArchiveRowKind::Directory :
+                        Salamander::UnicodeArchiveRowKind::File))
+        return nullptr;
+    return &found->second;
+}
+
+DWORD CUnicodeArchivePanelTree::CollectSelection(std::size_t directory,
+                                                  const CFileData* const* rows, const BOOL* isDir,
+                                                  std::size_t count,
+                                                  std::vector<Salamander::UnicodeArchivePanelRow>& selected) const
+{
+    selected.clear();
+    if (!State || directory >= State->Directories.size() || !rows || !isDir ||
+        count == 0 || count > static_cast<std::size_t>(INT_MAX))
+        return ERROR_INVALID_PARAMETER;
+    try
+    {
+        std::vector<Salamander::UnicodeArchivePanelRow> candidate;
+        candidate.reserve(count);
+        std::set<const char*> seen;
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            if (!rows[i])
+                return ERROR_INVALID_PARAMETER;
+            const auto* identity = ResolveRow(directory, *rows[i], isDir[i]);
+            if (!identity || !seen.insert(rows[i]->Name).second)
+                return ERROR_INVALID_DATA;
+            candidate.push_back(*identity);
+        }
+        selected.swap(candidate);
+        return ERROR_SUCCESS;
+    }
+    catch (const std::bad_alloc&)
+    {
+        return ERROR_NOT_ENOUGH_MEMORY;
+    }
+    catch (...)
+    {
+        return ERROR_INVALID_DATA;
+    }
+}
 
 CSalamanderDirectory::CSalamanderDirectory(BOOL isForFS, DWORD validData, DWORD flags)
     : Dirs(10, 200), SalamDirs(10, 200), Files(10, 200)

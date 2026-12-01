@@ -5,6 +5,9 @@
 #pragma once
 
 #include <cstddef>
+#include <memory>
+#include <string>
+#include <vector>
 
 extern HWND ProgressDialogActivateDrop;
 
@@ -263,6 +266,52 @@ protected:
     CSalamanderDirectory* AddDirInt(const char* path, CFileData& dir,
                                     CPluginDataInterfaceAbstract* pluginData,
                                     const char* archivePath);
+};
+
+namespace Salamander { class UnicodeArchiveSnapshot; struct UnicodeArchivePanelRow; }
+
+// Host-only materialization of a complete W archive snapshot for the
+// existing panel arrays. The native plugin interface MUST outlive the
+// tree. It owns all opaque PluginData; this tree owns only row names,
+// arrays and the W identity index. No SDK-103 layout/vtable changes.
+//
+// Name/Ext are compatibility presentation fields, NEVER archive paths.
+// ResolveRow is the only supported way to turn a displayed row into a
+// member/directory identity. A copied/sorted CFileData retains the
+// allocation pointer. Do not persist it or retain it after tree release.
+class CUnicodeArchivePanelTree
+{
+    struct CState;
+    std::unique_ptr<CState> State;
+
+public:
+    CUnicodeArchivePanelTree();
+    ~CUnicodeArchivePanelTree();
+    CUnicodeArchivePanelTree(const CUnicodeArchivePanelTree&) = delete;
+    CUnicodeArchivePanelTree& operator=(const CUnicodeArchivePanelTree&) = delete;
+
+    // Build an initially empty tree, publishing only a complete result.
+    // The source snapshot is consumed only on success. Explicit directory
+    // records remain in the snapshot; implicit directories have no fake ID.
+    DWORD Build(Salamander::UnicodeArchiveSnapshot& snapshot,
+                const std::vector<CFileData>& metadata, BOOL sortDirsByExt);
+
+    const Salamander::UnicodeArchiveSnapshot* GetSnapshot() const;
+    CFilesArray* GetFiles(std::size_t directory) const;
+    CFilesArray* GetDirs(std::size_t directory) const;
+    DWORD GetDirectoryPath(std::size_t directory, std::wstring& path) const;
+    DWORD GetFullPath(std::size_t directory, std::wstring& path) const;
+    DWORD FindDirectory(const std::wstring& path, std::size_t& directory) const;
+
+    // No name comparison or case folding. A row is valid only in its
+    // owning directory of this still-live tree. The synthetic up-dir
+    // row belongs to the panel, not to this index.
+    const Salamander::UnicodeArchivePanelRow* ResolveRow(
+        std::size_t directory, const CFileData& row, BOOL isDir) const;
+    DWORD CollectSelection(std::size_t directory,
+                           const CFileData* const* rows, const BOOL* isDir,
+                           std::size_t count,
+                           std::vector<Salamander::UnicodeArchivePanelRow>& selected) const;
 };
 
 // checks the free space at path 'path' and, if it is >= totalSize, asks the user whether to continue

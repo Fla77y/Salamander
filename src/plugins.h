@@ -5,6 +5,7 @@
 #pragma once
 
 #include <vector>
+#include <memory>
 
 // when changing this header search for "BuiltForVersion" - tests for older plugin versions will no longer make sense and should be removed
 #define PLUGIN_REQVER 103 // ("5.0") load only plugins that return at least this required Salamander version
@@ -20,6 +21,7 @@
 // call-stack messages are handled in CPluginData where all interface methods are invoked,
 // with the exception of CloseFS and ReleasePluginDataInterface
 
+class CUnicodeArchivePanelTree;
 namespace Salamander { class UnicodeArchiveSnapshot; struct UnicodeArchivePanelRow; }
 namespace SalamanderSdk { struct UnicodeArchiveMemberV1; }
 
@@ -2651,6 +2653,23 @@ public:
                                Salamander::UnicodeArchiveSnapshot& snapshot,
                                std::vector<CFileData>& metadata,
                                CPluginDataInterfaceAbstract*& pluginData);
+
+    // Prepare the complete W panel row model and native metadata interface
+    // as one transaction. Both outputs must be empty. On success the
+    // caller owns both and must destroy the model before releasing the
+    // plugin interface. No partial legacy listing or name alias fallback.
+    DWORD TryPrepareArchivePanelW(const WCHAR* archivePath, BOOL sortDirsByExt,
+                                  std::unique_ptr<CUnicodeArchivePanelTree>& tree,
+                                  CPluginDataInterfaceAbstract*& pluginData);
+
+    // Selected CFileData copies are resolved by live row allocation identity
+    // before entering the native staging/extraction bridge. File-only and
+    // new-target restrictions of TryExtractArchiveSelectionW still apply.
+    DWORD TryExtractArchivePanelRowsW(CSalamanderForOperationsAbstract* operations,
+                                      const CUnicodeArchivePanelTree& tree, std::size_t directory,
+                                      const CFileData* const* rows, const BOOL* isDir,
+                                      std::size_t count, const WCHAR* targetDirectory,
+                                      DWORD& publishedCount, DWORD& cleanupError);
 
     // Decode into caller-owned, exclusively opened, empty regular staging
     // files (one handle per expected file record, in the same order).

@@ -4088,6 +4088,68 @@ DWORD CPluginData::TryListArchivePanelW(const WCHAR* archivePath,
     return ERROR_SUCCESS;
 }
 
+DWORD CPluginData::TryPrepareArchivePanelW(const WCHAR* archivePath, BOOL sortDirsByExt,
+                                           std::unique_ptr<CUnicodeArchivePanelTree>& tree,
+                                           CPluginDataInterfaceAbstract*& pluginData)
+{
+    if (tree || pluginData)
+        return ERROR_INVALID_PARAMETER;
+
+    std::unique_ptr<CUnicodeArchivePanelTree> candidate;
+    CPluginDataInterfaceAbstract* candidateInterface = NULL;
+    DWORD error = ERROR_SUCCESS;
+    try
+    {
+        candidate.reset(new CUnicodeArchivePanelTree);
+        if (!candidate)
+            return ERROR_NOT_ENOUGH_MEMORY;
+        Salamander::UnicodeArchiveSnapshot snapshot;
+        std::vector<CFileData> metadata;
+        error = TryListArchivePanelW(archivePath, snapshot, metadata, candidateInterface);
+        if (error == ERROR_SUCCESS)
+            error = candidate->Build(snapshot, metadata, sortDirsByExt);
+    }
+    catch (const std::bad_alloc&)
+    {
+        error = ERROR_NOT_ENOUGH_MEMORY;
+    }
+    catch (...)
+    {
+        error = ERROR_INVALID_DATA;
+    }
+
+    if (error != ERROR_SUCCESS)
+    {
+        candidate.reset();
+        if (candidateInterface)
+            PluginIface.ReleasePluginDataInterface(candidateInterface);
+        return error;
+    }
+    tree.swap(candidate);
+    pluginData = candidateInterface;
+    return ERROR_SUCCESS;
+}
+
+DWORD CPluginData::TryExtractArchivePanelRowsW(CSalamanderForOperationsAbstract* operations,
+                                               const CUnicodeArchivePanelTree& tree,
+                                               std::size_t directory,
+                                               const CFileData* const* rows, const BOOL* isDir,
+                                               std::size_t count, const WCHAR* targetDirectory,
+                                               DWORD& publishedCount, DWORD& cleanupError)
+{
+    publishedCount = 0;
+    cleanupError = ERROR_SUCCESS;
+    const auto* snapshot = tree.GetSnapshot();
+    if (!snapshot)
+        return ERROR_INVALID_STATE;
+    std::vector<Salamander::UnicodeArchivePanelRow> selected;
+    const DWORD error = tree.CollectSelection(directory, rows, isDir, count, selected);
+    if (error != ERROR_SUCCESS)
+        return error;
+    return TryExtractArchiveSelectionW(operations, *snapshot, directory, selected,
+                                      targetDirectory, publishedCount, cleanupError);
+}
+
 namespace
 {
 // The sink writes ONLY through the caller's already-owned staging handles.
