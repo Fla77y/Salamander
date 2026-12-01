@@ -2,7 +2,7 @@
 
 > **Verbindlicher Arbeitskatalog für offene Qualitäts- und Release-Nachweise**
 >
-> Stand 29. November 2026. Letzte Vollregression auf `61b8845d`: 385 PASS / 1 FAIL / 38 geplante SKIP. Rebuild/Setup GREEN auf `1b803c7d`, Clean-VM-Funktionstest PASS laut Nutzer, formale finale Artefaktabnahme offen. Release NO-GO. Historische RED-Nachweise und einzelne SHAs bleiben bei den jeweiligen Gap-IDs erhalten.
+> Stand 1. Dezember 2026. Letzte Vollregression auf `a68442ed`: 388 PASS / 5 FAIL / 38 geplante SKIP. Rebuild GREEN auf `c2d30546`, aktuelles Setup und finale Artefakt-/VM-Abnahme offen. Release NO-GO. Historische Nachweise bleiben bei den jeweiligen Gap-IDs erhalten.
 >
 > [Technische Maßnahmen und Abdeckungsverzeichnis](Code-Audit-und-Massnahmenkatalog-5.2.md) ergänzen die folgenden verbindlichen Abnahmebedingungen.
 >
@@ -1323,6 +1323,8 @@ Technische Maßnahmen: [AUD-MGMT-0001](Code-Audit-und-Massnahmenkatalog-5.2.md#a
 
 ### [ ] MGMT-03 – Test-Registry gegen unbemerkte Auslassungen (**P2**, TEILBELEGT)
 
+**01.12.2026 – Vollregression RED 388/5/38 auf `a68442ed`,** keine ungeplanten SKIP; Package-Helpers GREEN, 80 PS-Skripte und 101 Testquellen PASS. Siehe QA-03 / J-20261201-27. Kein Abschluss.
+
 **01.12.2026 – gezielter Package-Helpers-Gegenlauf GREEN auf `dff558e8`:** siehe QA-03 und J-20261201-26. Vollregression mit bisher blockierten GUI-Fällen weiterhin offen.
 
 **01.12.2026 – Vollregression RED auf `c2d30546`:** 101 klassifizierte Testquellen und 80 PowerShell-Skripte PASS; Package-Helpers-Quellvertrag RED, 322 nicht geplante SKIP, siehe QA-03 und J-20261201-25. Kein Abschluss.
@@ -1861,6 +1863,8 @@ Technische Maßnahmen: [AUD-TEST-PLUGIN-0001](Code-Audit-und-Massnahmenkatalog-5
   Ausschlüsse (WinAPI-/GUI-Boundaries).
 
 ### [ ] QA-03 – Wiederholbarkeit, GUI-Flakiness und Ressourcen (**P1**, TEILBELEGT)
+
+**01.12.2026 – J-20261201-27; QA-03 / MGMT-03 / FIND-04 / UP-03 (A0/A1/A2/A6/A8).** Benutzertranskript `manage-20261201-202711-632-477020.log`, sauberer tracked Windows-HEAD `a68442ed75f0a23d49c48b1d716e9b34932f2825`, `manage.cmd --test-all`, 20:27:11–21:09:17 CET, 00:42:05.635: Sammlung RED 388 PASS / 5 FAIL / 38 geplante SKIP, 0 ungeplante SKIP. JSON im Log benannt, nicht separat eingelesen. Package-Helpers einschließlich Status-Hot-Track PASS, 80 PS-Skripte, 101 Testquellen, vier WER-Core-Builds, acht SFX-Fälle, 66 SPL-PE-Tabellen, WIC x86/x64 inklusive HWND-/Lock-Vertrag, Renamer nativ je 21269+419 PASS in vier Konfigurationen. Legacy Find Debug und Release je 33/4/0: Baseline (nach Advanced-Maximalgrößen), ViewStale, FocusStale, LongResult jeweils Timeout beim erwarteten eigenen Error-Dialog; Such-/Identitätsprüfungen bis dahin PASS. Gemeinsame systematische Ursache noch nicht belegt; FindLegacyModal, MatchesDialogTitle und GetProcessWindows gegenüber `61b8845d` unverändert, auch finddlg1/2 und LegacyFind-GuiCases unverändert. Zwei Debug-Fehlerscreenshots im Log referenziert, noch nicht vorgelegt. Renamer Host je 123/1: Release TreeAdsUndo und Debug TreeAds nach nichtmutierender Vorschau vor bestätigter Validierung bei ModalAction/modal-caption/WM_GETTEXT mit Win32 1400, HWND nicht mehr existent; tatsächliche Ursache des verschwundenen HWND offen. Release ASCII-Operations-Baseline nach F5/F2 und verifizierter F6-Auswahl: Send-Keys verweigert Fokus-Recovery bei offenem Move/Rename-Dialog; keine F6-Abnahme, kein Datenverlustnachweis. Debug-Gegenfall PASS. Keine Produkt-/Teständerung ohne Ursachenbeweis. Nächster Schritt: Screenshots der beiden Debug-Find-Fehler prüfen, gezielte direkte Find-Einzelfälle mit vorhandenen isolierten Binaries (`-LegacyFindScenario Baseline/ViewStale/FocusStale/LongResult -IsolatedConfiguration -KeepFixture`), gezielte Renamer-Gegenläufe (`-RenamerHostCase TreeAds` Debug bzw. `TreeAdsUndo` Release) und `--test-gui-operations-baseline --release`. Keine Vollregression oder Setup vor Klärung. Keine Gap-ID geschlossen; Release NO-GO.
 
 **01.12.2026 – J-20261201-26; QA-03 / MGMT-03 (A1/A2/A8).** Benutzertranskript: Fast-forward von `c2d30546` auf `dff558e8d20db259c9e91228a108d68786fac0a7`, anschließend `pwsh -NoProfile -File .\tools\release\tests\Test-Package-Helpers.ps1` vollständig GREEN laut sichtbarer Ausgabe bis zur abschließenden Search-/Plugin-Fail-Closed-Prüfung. Zuvor roter Status-Hot-Track-Vertrag jetzt PASS (32700-unit GUI paths avoid 16-bit hot-track loss and unsafe MAX_PATH breadcrumbs); auch alle nachfolgenden Quellverträge PASS. Exitcode nicht separat ausgegeben, keine Fehler im Transkript. Keine Produktänderung seit Rebuild `c2d30546`, keine weitere Teständerung erforderlich. Historischer Volltest bleibt RED 70/1/360, die 322 ungeplanten SKIP sind nicht nachgetestet. Nächster Windows-Schritt mit vorhandenen Debug-/Release-x64-Binaries `manage.cmd --test-all` ohne Rebuild; Setup erst nach GREEN. Keine Gap-ID geschlossen; Release NO-GO.
 
