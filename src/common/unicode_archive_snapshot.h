@@ -3,6 +3,8 @@
 #pragma once
 
 #include "../plugins/shared/spl_unicode.h"
+#include "utf16_disk_path.h"
+#include <algorithm>
 #include <cstddef>
 #include <map>
 #include <new>
@@ -43,6 +45,17 @@ struct UnicodeArchivePanelRow
     std::size_t OwnerDirectory;
     std::size_t Index;
     std::wstring Name;
+};
+
+// Owned, operation-local extraction candidate. An implicit directory has
+// no member record. A real member retains the exact expected path and metadata
+// for validation on the SAME reopened archive handle used for extraction.
+struct UnicodeArchiveExtractionEntry
+{
+    std::wstring RelativePath;
+    bool IsDirectory = false;
+    bool HasMember = false;
+    UnicodeArchiveMember Member;
 };
 
 // Read-only representation of a single successful enumeration. Member indices
@@ -170,6 +183,156 @@ public:
         }
     }
 
+    // Build the complete selection before any output is opened. Paths are
+    // relative to the CURRENT directory, not the archive root. The caller
+    // must supply rows from this snapshot and invalidate them on replacement.
+    // This is lexical preflight, not authorization to overwrite or follow
+    // filesystem links. The eventual writer must still check target identity,
+    // reparse points, collisions with existing objects and overwrite policy.
+    DWORD BuildExtractionPlan(std::size_t directory,
+                              const std::vector<UnicodeArchivePanelRow>& selected,
+                              const std::wstring& targetDirectory,
+                              std::vector<UnicodeArchiveExtractionEntry>& plan) const
+    {
+        plan.clear();
+        if (directory >= directories_.size() || selected.empty())
+            return ERROR_INVALID_PARAMETER;
+
+        try
+        {
+            Utf16DiskPath root;
+            Utf16PathError pathError;
+            if (!Utf16DiskPath::TryCreateAbsolute(
+                    std::u16string(targetDirectory.begin(), targetDirectory.end()), root, pathError))
+                return pathError == Utf16PathError::PathTooLong ? ERROR_FILENAME_EXCED_RANGE : ERROR_INVALID_NAME;
+
+            const auto& node = directories_[directory];
+            std::vector<UnicodeArchiveExtractionEntry> candidate;
+            std::map<std::wstring, bool, DestinationNameLess> destinations;
+
+            struct Pending
+            {
+                bool IsDirectory;
+                std::size_t Index;
+                std::wstring RelativePath;
+            };
+            std::vector<Pending> pending;
+
+            // Check every supplied row against its owning directory and
+            // original name. Parent and ExitArchive are navigation only.
+            for (auto it = selected.rbegin(); it != selected.rend(); ++it)
+            {
+                const auto& row = *it;
+                if (row.OwnerDirectory != directory)
+                    return ERROR_INVALID_DATA;
+
+                if (row.Kind == UnicodeArchiveRowKind::Directory)
+                {
+                    const auto child = node.Children.find(row.Name);
+                    if (child == node.Children.end() || child->second != row.Index)
+                        return ERROR_INVALID_DATA;
+                    pending.push_back({true, row.Index, row.Name});
+                }
+                else if (row.Kind == UnicodeArchiveRowKind::File)
+                {
+                    if (row.Index >= members_.size() ||
+                        std::find(node.Files.begin(), node.Files.end(), row.Index) == node.Files.end())
+                        return ERROR_INVALID_DATA;
+                    const auto& path = members_[row.Index].Path;
+                    const auto slash = path.find_last_of(L'\\');
+                    if (path.substr(slash == std::wstring::npos ? 0 : slash + 1) != row.Name)
+                        return ERROR_INVALID_DATA;
+                    pending.push_back({false, row.Index, row.Name});
+                }
+                else
+                    return ERROR_INVALID_PARAMETER;
+            }
+
+            // Iterative traversal avoids recursion proportional to the
+            // depth of untrusted archive paths. Directories precede children;
+            // the writer must apply directory metadata after descendants.
+            while (!pending.empty())
+            {
+                Pending item = std::move(pending.back());
+                pending.pop_back();
+
+                std::u16string fullPath(root.Value());
+                if (fullPath.back() != u'\\')
+                    fullPath += u'\\';
+                fullPath.append(item.RelativePath.begin(), item.RelativePath.end());
+                Utf16DiskPath checked;
+                if (!Utf16DiskPath::TryCreateAbsolute(fullPath, checked, pathError))
+                    return pathError == Utf16PathError::PathTooLong ||
+                           pathError == Utf16PathError::ComponentTooLong ?
+                               ERROR_FILENAME_EXCED_RANGE : ERROR_INVALID_NAME;
+
+                // Windows destinations can be case-insensitive even when
+                // the source archive is ordinal. Refuse ambiguous output
+                // names, duplicate selections and file/directory conflicts.
+                if (!destinations.emplace(item.RelativePath, item.IsDirectory).second)
+                    return ERROR_ALREADY_EXISTS;
+
+                UnicodeArchiveExtractionEntry entry;
+                entry.RelativePath = item.RelativePath;
+                entry.IsDirectory = item.IsDirectory;
+                if (item.IsDirectory)
+                {
+                    const auto& child = directories_[item.Index];
+                    // Distinct explicit records cannot be collapsed into
+                    // one directory metadata operation without a policy.
+                    if (child.ExplicitMembers.size() > 1)
+                        return ERROR_ALREADY_EXISTS;
+                    if (!child.ExplicitMembers.empty())
+                    {
+                        entry.Member = members_[child.ExplicitMembers.front()];
+                        entry.HasMember = true;
+                    }
+
+                    for (auto it = child.Files.rbegin(); it != child.Files.rend(); ++it)
+                    {
+                        const auto& path = members_[*it].Path;
+                        const auto slash = path.find_last_of(L'\\');
+                        pending.push_back({false, *it, item.RelativePath + L'\\' +
+                                           path.substr(slash == std::wstring::npos ? 0 : slash + 1)});
+                    }
+                    for (auto it = child.Children.rbegin(); it != child.Children.rend(); ++it)
+                        pending.push_back({true, it->second, item.RelativePath + L'\\' + it->first});
+                }
+                else
+                {
+                    entry.Member = members_[item.Index];
+                    entry.HasMember = true;
+                }
+
+                if (entry.HasMember)
+                {
+                    const auto& metadata = entry.Member.Metadata;
+                    if ((metadata.IsDirectory != FALSE) != entry.IsDirectory || metadata.IsAnti)
+                        return ERROR_INVALID_DATA;
+                    // Do not materialize reparse points or archived POSIX
+                    // symbolic links as ordinary output files/directories.
+                    if (metadata.AttributesDefined &&
+                        ((metadata.Attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 ||
+                         ((metadata.Attributes & 0x8000u) != 0 &&
+                          ((metadata.Attributes >> 16) & 0170000u) == 0120000u)))
+                        return ERROR_NOT_SUPPORTED;
+                }
+                candidate.push_back(std::move(entry));
+            }
+
+            plan.swap(candidate);
+            return ERROR_SUCCESS;
+        }
+        catch (const std::bad_alloc&)
+        {
+            return ERROR_NOT_ENOUGH_MEMORY;
+        }
+        catch (...)
+        {
+            return ERROR_INVALID_DATA;
+        }
+    }
+
     DWORD Load(const WCHAR* archivePath, const SalamanderSdk::UnicodeArchiveListingV1& listing)
     {
         Clear();
@@ -208,6 +371,17 @@ public:
     }
 
 private:
+    struct DestinationNameLess
+    {
+        bool operator()(const std::wstring& a, const std::wstring& b) const
+        {
+            const int result = CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE);
+            if (result == 0)
+                throw ERROR_INVALID_DATA;
+            return result == CSTR_LESS_THAN;
+        }
+    };
+
     struct SinkContext
     {
         UnicodeArchiveSnapshot* Candidate;
