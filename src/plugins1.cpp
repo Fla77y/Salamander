@@ -4074,7 +4074,7 @@ DWORD CPluginData::TryListArchivePanelOrLegacy(const char* archivePath, CSalaman
                         else
                         {
                             std::unique_ptr<CUnicodeArchivePanelTree> tree(new CUnicodeArchivePanelTree);
-                            result = tree ? tree->Build(snapshot, candidateMetadata, Configuration.SortDirsByExt)
+                            result = tree ? tree->Build(snapshot, candidateMetadata, ::Configuration.SortDirsByExt)
                                           : ERROR_NOT_ENOUGH_MEMORY;
                             if (result == ERROR_SUCCESS)
                                 result = dir.AdoptWidePanelTree(tree);

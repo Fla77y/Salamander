@@ -6,9 +6,9 @@
 
 #include "cfgdlg.h"
 #include "mainwnd.h"
+#include "plugins.h"
 #include "fileswnd.h"
 #include "zip.h"
-#include "plugins.h"
 #include "pack.h"
 
 //
