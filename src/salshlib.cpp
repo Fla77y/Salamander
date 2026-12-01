@@ -469,6 +469,17 @@ BOOL CSalShExtPastedData::SetData(const char* archiveFileName, const char* pathI
 {
     CALL_STACK_MESSAGE1("CSalShExtPastedData::SetData()");
 
+    // The shell-paste state still has fixed legacy buffers. Refuse an
+    // unrepresentable source rather than saving a different archive path.
+    if (!archiveFileName || !pathInArchive ||
+        strlen(archiveFileName) >= sizeof(ArchiveFileName) ||
+        strlen(pathInArchive) >= sizeof(PathInArchive))
+    {
+        SalMessageBox(MainWindow->HWindow, LoadStr(IDS_TOOLONGNAME), LoadStr(IDS_ERRORTITLE),
+                      MB_OK | MB_ICONEXCLAMATION);
+        return FALSE;
+    }
+
     Clear();
 
     LastWndFromPasteGetData = NULL; // clear it here for the first Paste

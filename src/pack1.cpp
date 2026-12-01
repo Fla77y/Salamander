@@ -1366,6 +1366,7 @@ BOOL PackUncompress(HWND parent, CFilesWindow* panel, const char* archiveFileNam
 
     format--;
     int index = PackerFormatConfig.GetUnpackerIndex(format);
+    const bool longArchiveRoot = archiveRoot && strlen(archiveRoot) >= MAX_PATH;
 
     // Is this not internal processing (DLL)?
     if (index < 0)
@@ -1375,8 +1376,16 @@ BOOL PackUncompress(HWND parent, CFilesWindow* panel, const char* archiveFileNam
         {
             return (*PackErrorHandlerPtr)(parent, IDS_PACKERR_ARCNAME_UNSUP);
         }
+        if (longArchiveRoot &&
+            (!panel || !panel->Is(ptZIPArchive) || !panel->GetArchiveDir() ||
+             !panel->GetArchiveDir()->HasExtendedArchivePaths() ||
+             StrICmp(archiveFileName, panel->GetZIPArchive()) != 0 ||
+             plugin != panel->GetPluginDataForPluginIface()))
+            return (*PackErrorHandlerPtr)(parent, IDS_PACKERR_INVALIDNAME);
         return plugin->UnpackArchive(panel, archiveFileName, pluginData, targetDir, archiveRoot, nextName, param);
     }
+    if (archiveRoot && strlen(archiveRoot) >= MAX_PATH - 1)
+        return (*PackErrorHandlerPtr)(parent, IDS_PACKERR_INVALIDNAME);
     const SPackBrowseTable* browseTable = ArchiverConfig.GetUnpackerConfigTable(index);
 
     return PackUniversalUncompress(parent, browseTable->UncompressCommand,
@@ -1783,6 +1792,9 @@ BOOL PackUnpackOneFile(CFilesWindow* panel, const char* archiveFileName,
 
     format--;
     int index = PackerFormatConfig.GetUnpackerIndex(format);
+    const bool extendedMember = nameInArchive && strlen(nameInArchive) >= MAX_PATH &&
+        panel && panel->Is(ptZIPArchive) && panel->GetArchiveDir() &&
+        panel->GetArchiveDir()->HasExtendedArchivePaths();
 
     // Is this not internal processing (DLL)?
     if (index < 0)
@@ -1792,9 +1804,15 @@ BOOL PackUnpackOneFile(CFilesWindow* panel, const char* archiveFileName,
         {
             return (*PackErrorHandlerPtr)(NULL, IDS_PACKERR_ARCNAME_UNSUP);
         }
+        if (extendedMember &&
+            (StrICmp(archiveFileName, panel->GetZIPArchive()) != 0 ||
+             plugin != panel->GetPluginDataForPluginIface()))
+            return (*PackErrorHandlerPtr)(NULL, IDS_PACKERR_INVALIDNAME);
         return plugin->UnpackOneFile(panel, archiveFileName, pluginData, nameInArchive,
                                      fileData, targetDir, newFileName, renamingNotSupported);
     }
+    if (extendedMember)
+        return (*PackErrorHandlerPtr)(NULL, IDS_PACKERR_INVALIDNAME);
 
     if (newFileName != NULL) // external archivers do not support renaming yet (we did not even check if they can)
     {

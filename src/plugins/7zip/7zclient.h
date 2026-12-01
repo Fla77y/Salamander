@@ -95,7 +95,7 @@ public:
     // Legacy panel listing may warn and show the representable subset. A caller
     // that may delete the source archive must require a complete enumeration.
     BOOL ListArchive(const char* fileName, CSalamanderDirectoryAbstract* dir, CPluginDataInterface*& pluginData, UString& password,
-                     BOOL requireComplete = FALSE);
+                     BOOL requireComplete = FALSE, BOOL allowExtendedPanelPaths = FALSE);
 
     BOOL ListMembersW(const WCHAR* archivePath, SalamanderSdk::UnicodeArchiveMemberSinkV1 sink, void* context);
     BOOL ExtractFilesW(CSalamanderForOperationsAbstract* operations, const WCHAR* archivePath,

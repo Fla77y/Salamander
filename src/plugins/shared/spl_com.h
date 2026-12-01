@@ -272,6 +272,10 @@ struct CFileData // no destructor may be added here!
 // 'dir1' works correctly: the first operation adds 'dir1' automatically as a missing path,
 // and the second operation only refreshes the data for 'dir1' instead of adding it again)
 #define SALDIRFLAG_IGNOREDUPDIRS 0x0002
+// Optional, host-bounded extension for an entirely validated ASCII archive
+// listing. No SDK layout/vtable change. Older hosts retain their old limit.
+// Never use this for lossy ACP aliases or for plugin file systems.
+#define SALDIRFLAG_EXTENDEDASCIIARCHIVE 0x0004
 
 class CPluginDataInterfaceAbstract;
 

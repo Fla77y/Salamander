@@ -728,7 +728,7 @@ BOOL CPluginInterfaceForArchiver::ListArchive(CSalamanderForOperationsAbstract* 
 
     // open the archive
     // pass the complete listing to the Salamander core
-    if (!client->ListArchive(fileName, dir, pluginData, pluginData->Password))
+    if (!client->ListArchive(fileName, dir, pluginData, pluginData->Password, FALSE, TRUE))
     {
         delete pluginData;
         return FALSE;

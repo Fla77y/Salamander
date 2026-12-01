@@ -14,6 +14,9 @@
 #include "dialogs.h" // PASSWORD_LEN shared with WM_7ZIP_PASSWORD and CEnterPasswordDialog
 #include "FStreams.h"
 #include "../../common/win32_long_path.h"
+#include "../../common/legacy_archive_panel_path.h"
+#include <map>
+#include <string>
 
 #include "7zip.rh"
 #include "7zip.rh2"
@@ -140,8 +143,89 @@ BOOL C7zClient::OpenArchive(const char* fileName, IInArchive** archive, UString&
     return TRUE;
 }
 
+namespace
+{
+// Keep the original short-path listing unchanged. The extension is
+// negotiated only for a complete, unambiguous ASCII namespace and only
+// when there is a path that needs it. Never manufacture an ANSI alias.
+bool CanListExtendedAsciiArchive(IInArchive* archive, UINT32 count, const char* fileName)
+{
+    const auto limit = Salamander::ExtendedAsciiArchiveMemberLimit(strlen(fileName));
+    if (limit <= MAX_PATH - 5)
+        return false;
+    try
+    {
+        bool needsExtension = false;
+        for (UINT32 i = 0; i < count; ++i)
+        {
+            NWindows::NCOM::CPropVariant prop;
+            if (archive->GetProperty(i, kpidPath, &prop) != S_OK)
+                return false;
+            if (prop.vt == VT_BSTR && prop.bstrVal && SysStringLen(prop.bstrVal) > MAX_PATH - 5)
+            {
+                needsExtension = true;
+                break;
+            }
+        }
+        if (!needsExtension)
+            return false;
+
+        // Compare every path prefix using ASCII case folding, so the
+        // legacy case-insensitive directory tree cannot merge distinct
+        // original directory identities. Exact duplicates retain the
+        // existing legacy member/row semantics.
+        std::map<std::string, std::string> prefixes;
+        for (UINT32 i = 0; i < count; ++i)
+        {
+            NWindows::NCOM::CPropVariant prop;
+            if (archive->GetProperty(i, kpidPath, &prop) != S_OK ||
+                prop.vt != VT_BSTR || !prop.bstrVal)
+                return false;
+            const auto length = SysStringLen(prop.bstrVal);
+            if (!length || length > limit || wcslen(prop.bstrVal) != length)
+                return false;
+            std::string exact;
+            exact.reserve(length);
+            for (UINT32 k = 0; k < length; ++k)
+            {
+                const WCHAR c = prop.bstrVal[k];
+                if (c < 0x20 || c > 0x7e)
+                    return false;
+                exact += static_cast<char>(c);
+            }
+            if (exact.front() == '\\' ||
+                !Salamander::IsExtendedAsciiArchivePath(exact.c_str(), limit))
+                return false;
+
+            std::string folded(exact);
+            for (auto& c : folded)
+                if (c >= 'A' && c <= 'Z')
+                    c = static_cast<char>(c - 'A' + 'a');
+            for (std::size_t end = 0; end < exact.size();)
+            {
+                end = exact.find('\\', end);
+                if (end == std::string::npos)
+                    end = exact.size();
+                const auto prefix = exact.substr(0, end);
+                const auto insertion = prefixes.emplace(folded.substr(0, end), prefix);
+                if (!insertion.second && insertion.first->second != prefix)
+                    return false;
+                if (end == exact.size())
+                    break;
+                ++end;
+            }
+        }
+        return true;
+    }
+    catch (...)
+    {
+        return false; // no extended namespace on incomplete validation
+    }
+}
+} // namespace
+
 BOOL C7zClient::ListArchive(const char* fileName, CSalamanderDirectoryAbstract* dir, CPluginDataInterface*& pluginData, UString& password,
-                            BOOL requireComplete)
+                            BOOL requireComplete, BOOL allowExtendedPanelPaths)
 {
     CMyComPtr<IInArchive> inArchive;
 
@@ -151,6 +235,10 @@ BOOL C7zClient::ListArchive(const char* fileName, CSalamanderDirectoryAbstract* 
     UINT32 numItems = 0;
     if (inArchive->GetNumberOfItems(&numItems) != S_OK)
         return Error(IDS_ERROR);
+    if (allowExtendedPanelPaths && !requireComplete && dir &&
+        CanListExtendedAsciiArchive(inArchive, numItems, fileName))
+        dir->SetFlags(SALDIRFLAG_EXTENDEDASCIIARCHIVE);
+
     UINT32 i;
     BOOL reportTooLongPathErr = TRUE;
     // Get the path-less archive file name

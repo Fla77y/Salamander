@@ -132,6 +132,9 @@ BOOL PackCompress(HWND parent, CFilesWindow* panel, const char* archiveFileName,
 {
     CALL_STACK_MESSAGE5("PackCompress(, , %s, %s, %d, %s, ,)", archiveFileName,
                         archiveRoot, move, sourceDir);
+    // Mutation has not yet been migrated to extended internal paths.
+    if (archiveRoot && strlen(archiveRoot) >= MAX_PATH - 1)
+        return (*PackErrorHandlerPtr)(parent, IDS_PACKERR_INVALIDNAME);
     // find the correct one according to the table
     int format = PackerFormatConfig.PackIsArchive(archiveFileName);
     // Did not find a supported archive - error
@@ -574,6 +577,9 @@ BOOL PackDelFromArc(HWND parent, CFilesWindow* panel, const char* archiveFileNam
                     void* param)
 {
     CALL_STACK_MESSAGE3("PackDelFromArc(, , %s, , %s, , ,)", archiveFileName, archiveRoot);
+
+    if (archiveRoot && strlen(archiveRoot) >= MAX_PATH - 1)
+        return (*PackErrorHandlerPtr)(parent, IDS_PACKERR_INVALIDNAME);
 
     // find the correct one according to the table
     int format = PackerFormatConfig.PackIsArchive(archiveFileName);

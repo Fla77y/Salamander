@@ -1542,8 +1542,12 @@ void CMainWindow::CompareDirectories(DWORD flags)
                                     {
                                         if (LeftPanel->Is(ptZIPArchive))
                                         {
-                                            strcpy(leftSubDir, LeftPanel->GetZIPPath());
-                                            BOOL pathAppended = SalPathAppend(leftSubDir, leftDir->Name, MAX_PATH);
+                                            BOOL pathAppended = strlen(LeftPanel->GetZIPPath()) < sizeof(leftSubDir);
+                                            if (pathAppended)
+                                            {
+                                                strcpy(leftSubDir, LeftPanel->GetZIPPath());
+                                                pathAppended = SalPathAppend(leftSubDir, leftDir->Name, MAX_PATH);
+                                            }
                                             if (!pathAppended)
                                             {
                                                 SalMessageBox(progressDlg.HWindow, LoadStr(IDS_TOOLONGNAME), LoadStr(IDS_COMPAREDIRSTITLE), MB_OK | MB_ICONEXCLAMATION);
@@ -1566,8 +1570,12 @@ void CMainWindow::CompareDirectories(DWORD flags)
                                     {
                                         if (RightPanel->Is(ptZIPArchive))
                                         {
-                                            strcpy(rightSubDir, RightPanel->GetZIPPath());
-                                            BOOL pathAppended = SalPathAppend(rightSubDir, rightDir->Name, MAX_PATH);
+                                            BOOL pathAppended = strlen(RightPanel->GetZIPPath()) < sizeof(rightSubDir);
+                                            if (pathAppended)
+                                            {
+                                                strcpy(rightSubDir, RightPanel->GetZIPPath());
+                                                pathAppended = SalPathAppend(rightSubDir, rightDir->Name, MAX_PATH);
+                                            }
                                             if (!pathAppended)
                                             {
                                                 SalMessageBox(progressDlg.HWindow, LoadStr(IDS_TOOLONGNAME), LoadStr(IDS_COMPAREDIRSTITLE), MB_OK | MB_ICONEXCLAMATION);

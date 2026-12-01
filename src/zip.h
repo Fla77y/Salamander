@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include <cstddef>
+
 extern HWND ProgressDialogActivateDrop;
 
 //
@@ -155,6 +157,7 @@ protected:
     DWORD ValidData;                               // validity mask for data from CFileData
     DWORD Flags;                                   // object flags (see SALDIRFLAG_XXX)
     BOOL IsForFS;                                  // TRUE if this is a sal-dir for FS, FALSE if it is a sal-dir for archives
+    std::size_t ExtendedArchiveMemberLimit;         // host-owned, never set by an SDK plugin
     CSalamanderDirectoryAddCache* AddCache;        // if not NULL, used to optimize adding files via AddFile; otherwise unused
 
 public:
@@ -180,6 +183,10 @@ public:
     // *********************************************************************************
     // helper methods (inaccessible from plugins)
     // *********************************************************************************
+
+    void ConfigureExtendedArchivePaths(const char* physicalArchivePath);
+    bool HasExtendedArchivePaths() const;
+    bool CanBrowseArchivePath(const char* path) const;
 
     // for optimizing the AddFile method
     void AllocAddCache();

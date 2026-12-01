@@ -569,9 +569,9 @@ void CFilesWindow::Execute(int index)
                     if (!nextPath.empty())
                         nextPath += '\\';
                     nextPath += dir->Name;
-                    // Legacy extraction, mutation and other consumers have
-                    // not yet been migrated. Do not lift this gate here.
-                    if (nextPath.size() >= MAX_PATH)
+                    // Only a validated extended archive listing can admit
+                    // an internal path outside the legacy limit.
+                    if (!GetArchiveDir()->CanBrowseArchivePath(nextPath.c_str()))
                     {
                         SalMessageBox(HWindow, LoadStr(IDS_TOOLONGNAME), LoadStr(IDS_ERRORCHANGINGDIR),
                                       MB_OK | MB_ICONEXCLAMATION);
@@ -2234,12 +2234,15 @@ BOOL CFilesWindow::ChangePathToArchive(const char* archive, const char* archiveP
                          archive, archivePath, suggestedTopIndex, suggestedFocusName,
                          forceUpdate, refreshListBox, isRefresh, canFocusFileName, isHistory);
 
-    // The legacy archive route still has MAX_PATH consumers (history,
-    // navigation, extraction and plugin callbacks). Never truncate an input
-    // into the identity of a different archive or member before switching
-    // the panel. The separate W snapshot route will not use these buffers.
+    // The physical archive and focus name retain their original bounds.
+    // Longer internal navigation is valid only within the already
+    // negotiated, host-bounded listing of this exact archive.
+    const bool extendedNavigation = archive && archivePath && Is(ptZIPArchive) &&
+        GetArchiveDir() && StrICmp(GetZIPArchive(), archive) == 0 &&
+        GetArchiveDir()->HasExtendedArchivePaths() &&
+        GetArchiveDir()->CanBrowseArchivePath(archivePath);
     if (!archive || !archivePath || strlen(archive) >= MAX_PATH ||
-        strlen(archivePath) >= MAX_PATH ||
+        (strlen(archivePath) >= MAX_PATH && !extendedNavigation) ||
         (suggestedFocusName && strlen(suggestedFocusName) >= MAX_PATH))
     {
         if (noChange != NULL)
@@ -2579,7 +2582,8 @@ BOOL CFilesWindow::ChangePathToArchive(const char* archive, const char* archiveP
     BOOL ok = TRUE;
     std::string fileName;
     BOOL useFileName = FALSE;
-    while (!requested.empty() && GetArchiveDirFiles() == NULL)
+    while (!requested.empty() &&
+           (!GetArchiveDir()->CanBrowseArchivePath(requested.c_str()) || GetArchiveDirFiles() == NULL))
     {
         const auto slash = requested.find_last_of('\\');
         useFileName = (canFocusFileName && suggestedFocusName == NULL && ok); // only the first shortening may focus a file

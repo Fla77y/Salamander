@@ -3767,6 +3767,11 @@ BOOL CPluginData::ListArchive(CFilesWindow* panel, const char* archiveFileName, 
     BOOL ret = FALSE;
     if (InitDLL(MainWindow->HWindow))
     {
+        // Only this host panel listing can grant the bounded extension.
+        // Old plugins and other SDK directory allocations keep their limits.
+        if (panel && GetProcAddress(DLL, SalamanderSdk::UnicodeArchiveListingExportName) &&
+            GetProcAddress(DLL, SalamanderSdk::UnicodeArchiveExtractionExportName))
+            dir.ConfigureExtendedArchivePaths(archiveFileName);
         CSalamanderForOperations sc(panel);
         ret = PluginIfaceForArchiver.ListArchive(&sc, archiveFileName, &dir, pluginData);
 #ifdef _DEBUG

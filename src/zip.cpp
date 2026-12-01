@@ -3,6 +3,7 @@
 // CommentsTranslationProject: TRANSLATED
 
 #include "precomp.h"
+#include "common/legacy_archive_panel_path.h"
 
 #include "menu.h"
 #include "cfgdlg.h"
@@ -5607,6 +5608,7 @@ CSalamanderDirectory::CSalamanderDirectory(BOOL isForFS, DWORD validData, DWORD 
         flags = isForFS ? SALDIRFLAG_IGNOREDUPDIRS : 0;
     Flags = flags;
     IsForFS = isForFS;
+    ExtendedArchiveMemberLimit = 0;
     AddCache = NULL;
 }
 
@@ -5699,8 +5701,29 @@ void CSalamanderDirectory::SetValidData(DWORD validData)
     }
 }
 
+void CSalamanderDirectory::ConfigureExtendedArchivePaths(const char* physicalArchivePath)
+{
+    ExtendedArchiveMemberLimit = !IsForFS && physicalArchivePath
+        ? Salamander::ExtendedAsciiArchiveMemberLimit(strlen(physicalArchivePath)) : 0;
+}
+
+bool CSalamanderDirectory::HasExtendedArchivePaths() const
+{
+    return !IsForFS && ExtendedArchiveMemberLimit > MAX_PATH - 5 &&
+           (Flags & SALDIRFLAG_EXTENDEDASCIIARCHIVE) != 0;
+}
+
+bool CSalamanderDirectory::CanBrowseArchivePath(const char* path) const
+{
+    return path && (strlen(path) < MAX_PATH ||
+        (HasExtendedArchivePaths() &&
+         Salamander::IsExtendedAsciiArchivePath(path, ExtendedArchiveMemberLimit)));
+}
+
 void CSalamanderDirectory::SetFlags(DWORD flags)
 {
+    if (IsForFS || !ExtendedArchiveMemberLimit)
+        flags &= ~SALDIRFLAG_EXTENDEDASCIIARCHIVE;
     if (Flags != flags)
     {
         Flags = flags;
@@ -5730,6 +5753,7 @@ CSalamanderDirectory::AllocSalamDir(int index)
         TRACE_E(LOW_MEMORY);
         return NULL;
     }
+    dir->ExtendedArchiveMemberLimit = ExtendedArchiveMemberLimit;
     SalamDirs[index] = dir;
     return dir;
 }
@@ -5889,8 +5913,10 @@ BOOL CSalamanderDirectory::AddFile(const char* path, CFileData& file, CPluginDat
 {
     CALL_STACK_MESSAGE_NONE // time-critical method
 
-        int pathLen = 0;
-    if (path != NULL && ((pathLen = (int)strlen(path)) > MAX_PATH - 5 || file.NameLen > MAX_PATH - 5))
+        int pathLen = path ? static_cast<int>(strlen(path)) : 0;
+    if (HasExtendedArchivePaths()
+            ? !Salamander::IsExtendedAsciiArchiveMember(path, file.Name, file.NameLen, ExtendedArchiveMemberLimit)
+            : path != NULL && (pathLen > MAX_PATH - 5 || file.NameLen > MAX_PATH - 5))
     {
         TRACE_E("Too long path or file name!");
         return FALSE;
@@ -5990,7 +6016,9 @@ BOOL CSalamanderDirectory::AddDir(const char* path, CFileData& dir, CPluginDataI
 {
     CALL_STACK_MESSAGE_NONE // time-critical method
 
-        if (path != NULL && (strlen(path) > MAX_PATH - 5 || dir.NameLen > MAX_PATH - 5))
+        if (HasExtendedArchivePaths()
+            ? !Salamander::IsExtendedAsciiArchiveMember(path, dir.Name, dir.NameLen, ExtendedArchiveMemberLimit)
+            : path != NULL && (strlen(path) > MAX_PATH - 5 || dir.NameLen > MAX_PATH - 5))
     {
         TRACE_E("Too long path or file name!");
         return FALSE;

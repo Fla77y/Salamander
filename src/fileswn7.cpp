@@ -85,6 +85,10 @@ static const char* PanelSalEnumSelectionImpl(int enumFiles, const char** dosName
     else
         curZIPPath = "";
 
+    const bool extendedArchive = !data->DiskDirectoryTree && data->ArchiveDir &&
+                                 data->ArchiveDir->HasExtendedArchivePaths();
+    const size_t archivePrefix = strlen(curZIPPath) + (*curZIPPath ? 1 : 0);
+
 ENUM_NEXT:
 
     if (data->CurrentIndex >= data->IndexesCount)
@@ -123,11 +127,21 @@ ENUM_NEXT:
             if (localIsDir)
             {
                 int zipPathLen = (int)strlen(curZIPPath);
-                if (zipPathLen + (zipPathLen > 0 ? 1 : 0) + f->NameLen >= MAX_PATH)
+                if ((extendedArchive ? f->NameLen :
+                        zipPathLen + (zipPathLen > 0 ? 1 : 0) + f->NameLen) >= MAX_PATH)
                 { // path is too long
                     if (errorOccured != NULL)
                         *errorOccured = SALENUM_ERROR;
                     _snprintf_s(errText, _TRUNCATE, LoadStr(IDS_NAMEISTOOLONG), f->Name, curZIPPath);
+                    if (extendedArchive)
+                    {
+                        if (parent != NULL)
+                            SalMessageBox(parent, errText, LoadStr(IDS_ERRORTITLE), MB_OK | MB_ICONEXCLAMATION);
+                        if (errorOccured != NULL)
+                            *errorOccured = SALENUM_CANCEL;
+                        data->CurrentIndex = data->IndexesCount;
+                        return NULL; // never silently skip part of an extended selection
+                    }
                     if (parent != NULL &&
                         SalMessageBox(parent, errText, LoadStr(IDS_ERRORTITLE),
                                       MB_OKCANCEL | MB_ICONEXCLAMATION) == IDCANCEL)
@@ -199,7 +213,10 @@ ENUM_NEXT:
                 if (data->EnumLastDir->IsDirectory(data->EnumLastIndex)) // directory -> descend
                 {
                     CFileData* f = data->EnumLastDir->GetDirEx(data->EnumLastIndex);
-                    BOOL tooLong1 = data->EnumLastPath.size() + 1 + f->NameLen >= MAX_PATH;
+                    const size_t pathLength = data->EnumLastPath.size();
+                    BOOL tooLong1 = extendedArchive
+                        ? pathLength < archivePrefix || pathLength - archivePrefix + 1 + f->NameLen >= MAX_PATH
+                        : pathLength + 1 + f->NameLen >= MAX_PATH;
                     BOOL tooLong2 = data->DiskDirectoryTree != NULL && strlen(data->EnumLastDosPath) + 1 +
                                                                                (f->DosName == NULL ? f->NameLen : strlen(f->DosName)) >=
                                                                            MAX_PATH;
@@ -210,6 +227,15 @@ ENUM_NEXT:
                         _snprintf_s(errText, _TRUNCATE, LoadStr(IDS_NAMEISTOOLONG),
                                     (tooLong1 || f->DosName == NULL ? f->Name : f->DosName),
                                     (tooLong1 ? data->EnumLastPath.c_str() : data->EnumLastDosPath));
+                        if (extendedArchive)
+                        {
+                            if (parent != NULL)
+                                SalMessageBox(parent, errText, LoadStr(IDS_ERRORTITLE), MB_OK | MB_ICONEXCLAMATION);
+                            if (errorOccured != NULL)
+                                *errorOccured = SALENUM_CANCEL;
+                            data->CurrentIndex = data->IndexesCount;
+                            return NULL;
+                        }
                         if (parent != NULL &&
                             SalMessageBox(parent, errText, LoadStr(IDS_ERRORTITLE),
                                           MB_OKCANCEL | MB_ICONEXCLAMATION) == IDCANCEL)
@@ -255,6 +281,15 @@ ENUM_NEXT:
                             _snprintf_s(errText, _TRUNCATE, LoadStr(IDS_NAMEISTOOLONG),
                                         (tooLong1 || f->DosName == NULL ? f->Name : f->DosName),
                                         (tooLong1 ? data->EnumLastPath.c_str() + zipPathLen + (zipPathLen > 0 ? 1 : 0) : data->EnumLastDosPath));
+                            if (extendedArchive)
+                            {
+                                if (parent != NULL)
+                                    SalMessageBox(parent, errText, LoadStr(IDS_ERRORTITLE), MB_OK | MB_ICONEXCLAMATION);
+                                if (errorOccured != NULL)
+                                    *errorOccured = SALENUM_CANCEL;
+                                data->CurrentIndex = data->IndexesCount;
+                                return NULL;
+                            }
                             if (parent != NULL &&
                                 SalMessageBox(parent, errText, LoadStr(IDS_ERRORTITLE),
                                               MB_OKCANCEL | MB_ICONEXCLAMATION) == IDCANCEL)

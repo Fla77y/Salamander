@@ -282,6 +282,15 @@ const char* GetCurrentDir(POINTL& pt, void* param, DWORD* effect, BOOL rButton, 
                     {
                         panel->SetDropTarget(index);
                         int l = (int)strlen(panel->GetZIPPath());
+                        if (l >= MAX_PATH - 1)
+                        {
+                            // Drop mutation still uses the short archive-root
+                            // contract. Do not copy or append a partial path.
+                            *effect = DROPEFFECT_NONE;
+                            tgtType = idtttWindows;
+                            panel->SetDropTarget(-1);
+                            return NULL;
+                        }
                         memcpy(panel->DropPath, panel->GetZIPPath(), l);
                         if (index == 0 && strcmp(panel->Dirs->At(index).Name, "..") == 0)
                         {
@@ -322,6 +331,12 @@ const char* GetCurrentDir(POINTL& pt, void* param, DWORD* effect, BOOL rButton, 
                     else
                     {
                         panel->SetDropTarget(-1); // hide the marker
+                        if (strlen(panel->GetZIPPath()) >= MAX_PATH - 1)
+                        {
+                            *effect = DROPEFFECT_NONE;
+                            tgtType = idtttWindows;
+                            return NULL;
+                        }
                         return panel->GetZIPPath();
                     }
                 }
@@ -1425,6 +1440,14 @@ void ShellAction(CFilesWindow* panel, CShellAction action, BOOL useSelection,
     }
 
     BOOL dragFiles = action == saLeftDragFiles || action == saRightDragFiles;
+    if (panel->Is(ptZIPArchive) &&
+        (dragFiles || action == saCopyToClipboard) &&
+        strlen(panel->GetZIPPath()) >= MAX_PATH)
+    {
+        SalMessageBox(panel->HWindow, LoadStr(IDS_TOOLONGNAME), LoadStr(IDS_ERRORTITLE),
+                      MB_OK | MB_ICONEXCLAMATION);
+        return;
+    }
     if (panel->Is(ptZIPArchive) && action != saContextMenu &&
         (!dragFiles && action != saCopyToClipboard || !SalShExtRegistered))
     {
@@ -1517,8 +1540,9 @@ void ShellAction(CFilesWindow* panel, CShellAction action, BOOL useSelection,
             {
                 realDraggedPath[0] = 'D';
                 lstrcpyn(realDraggedPath + 1, panel->GetZIPArchive(), 2 * MAX_PATH);
-                SalPathAppend(realDraggedPath, panel->GetZIPPath(), 2 * MAX_PATH);
-                SalPathAppend(realDraggedPath, panel->Dirs->At(i).Name, 2 * MAX_PATH);
+                if (!SalPathAppend(realDraggedPath, panel->GetZIPPath(), 2 * MAX_PATH) ||
+                    !SalPathAppend(realDraggedPath, panel->Dirs->At(i).Name, 2 * MAX_PATH))
+                    realDraggedPath[0] = 0;
             }
             else
             {
@@ -1526,8 +1550,9 @@ void ShellAction(CFilesWindow* panel, CShellAction action, BOOL useSelection,
                 {
                     realDraggedPath[0] = 'F';
                     lstrcpyn(realDraggedPath + 1, panel->GetZIPArchive(), 2 * MAX_PATH);
-                    SalPathAppend(realDraggedPath, panel->GetZIPPath(), 2 * MAX_PATH);
-                    SalPathAppend(realDraggedPath, panel->Files->At(i - panel->Dirs->Count).Name, 2 * MAX_PATH);
+                    if (!SalPathAppend(realDraggedPath, panel->GetZIPPath(), 2 * MAX_PATH) ||
+                        !SalPathAppend(realDraggedPath, panel->Files->At(i - panel->Dirs->Count).Name, 2 * MAX_PATH))
+                        realDraggedPath[0] = 0;
                 }
             }
 
