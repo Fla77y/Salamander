@@ -2309,6 +2309,35 @@ BOOL CFilesWindow::CopyFocusedNameToClipboard(CCopyFocusedNameModeEnum mode)
         return FALSE;
     }
 
+    // The legacy archive row still carries an ACP name; preserve its
+    // existing case-formatting convention, but never truncate the
+    // combined archive path + member name in the clipboard.
+    if (Is(ptZIPArchive) && (mode == cfnmFull || mode == cfnmShort))
+    {
+        if (strlen(focusedItem->Name) >= MAX_PATH)
+            return FALSE;
+        char formattedName[MAX_PATH];
+        AlterFileName(formattedName, focusedItem->Name, -1,
+                      Configuration.FileNameFormat, 0, FocusedIndex < Dirs->Count);
+        if (mode == cfnmShort)
+            return CopyTextToClipboard(formattedName);
+        try
+        {
+            auto fullPath = GetArchiveDisplayPath();
+            if (!fullPath.empty() && fullPath.back() != '\\')
+                fullPath += '\\';
+            fullPath += formattedName;
+            if (fullPath.size() >= INT_MAX)
+                return FALSE;
+            return CopyTextToClipboard(fullPath.c_str());
+        }
+        catch (const std::bad_alloc&)
+        {
+            TRACE_E(LOW_MEMORY);
+            return FALSE;
+        }
+    }
+
     char buff[2 * MAX_PATH];
     buff[0] = 0;
 
@@ -2319,8 +2348,9 @@ BOOL CFilesWindow::CopyFocusedNameToClipboard(CCopyFocusedNameModeEnum mode)
         if (Is(ptDisk) || Is(ptZIPArchive))
         {
             // obtain the current path in the panel
-            GetGeneralPath(buff, 2 * MAX_PATH);
-            SalPathAddBackslash(buff, 2 * MAX_PATH);
+            if (!GetGeneralPath(buff, 2 * MAX_PATH) ||
+                !SalPathAddBackslash(buff, 2 * MAX_PATH))
+                return FALSE;
 
             CFileData* item = (FocusedIndex < Dirs->Count) ? &Dirs->At(FocusedIndex) : &Files->At(FocusedIndex - Dirs->Count);
             char itemName[MAX_PATH];
@@ -2381,9 +2411,24 @@ BOOL CFilesWindow::CopyCurrentPathToClipboard()
         return Salamander::TryCopyUnicodeNameToClipboard(MainWindow->HWindow, GetDiskPathW());
     }
 
+    if (Is(ptZIPArchive))
+    {
+        try
+        {
+            const auto archivePath = GetArchiveDisplayPath();
+            return archivePath.size() < INT_MAX && CopyTextToClipboard(archivePath.c_str());
+        }
+        catch (const std::bad_alloc&)
+        {
+            TRACE_E(LOW_MEMORY);
+            return FALSE;
+        }
+    }
+
     char buff[2 * MAX_PATH];
     buff[0] = 0;
-    GetGeneralPath(buff, 2 * MAX_PATH, TRUE);
+    if (!GetGeneralPath(buff, 2 * MAX_PATH, TRUE))
+        return FALSE;
     return CopyTextToClipboard(buff);
 }
 

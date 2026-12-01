@@ -1680,7 +1680,7 @@ struct CPanelTmpEnumData
     int* Indexes;
     int CurrentIndex;
     int IndexesCount;
-    const char* ZIPPath;              // archive root for the entire operation
+    std::string ZIPPath;             // owned archive root for the entire operation
     CFilesArray* Dirs;                // current list of directories pointed to by the selected indexes from Indexes
     CFilesArray* Files;               // current list of files rpointed by the selected indexes
     CSalamanderDirectory* ArchiveDir; // archive directory of the current archive
@@ -1688,8 +1688,8 @@ struct CPanelTmpEnumData
     // for enum-zip-selection, enumFiles > 0
     CSalamanderDirectory* EnumLastDir;
     int EnumLastIndex;
-    char EnumLastPath[MAX_PATH];
-    char EnumTmpFileName[MAX_PATH];
+    std::string EnumLastPath;
+    std::string EnumTmpFileName; // returned pointer remains valid until next enumeration/reset
 
     // for disk enumeration, enumFiles > 0
     char WorkPath[MAX_PATH];                 // path where Files and Dirs reside, used only when browsing disk (not archives)

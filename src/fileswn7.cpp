@@ -23,15 +23,15 @@ CPanelTmpEnumData::CPanelTmpEnumData()
     Indexes = NULL;
     CurrentIndex = 0;
     IndexesCount = 0;
-    ZIPPath = NULL;
+    ZIPPath.clear();
     Dirs = NULL;
     Files = NULL;
     ArchiveDir = NULL;
     WorkPath[0] = 0;
     EnumLastDir = NULL;
     EnumLastIndex = 0;
-    EnumLastPath[0] = 0;
-    EnumTmpFileName[0] = 0;
+    EnumLastPath.clear();
+    EnumTmpFileName.clear();
     DiskDirectoryTree = NULL;
     EnumLastDosPath[0] = 0;
     EnumTmpDosFileName[0] = 0;
@@ -49,14 +49,14 @@ void CPanelTmpEnumData::Reset()
     CurrentIndex = 0;
     EnumLastDir = NULL;
     EnumLastIndex = -1;
-    EnumLastPath[0] = 0;
-    EnumTmpFileName[0] = 0;
+    EnumLastPath.clear();
+    EnumTmpFileName.clear();
     EnumLastDosPath[0] = 0;
     EnumTmpDosFileName[0] = 0;
     FilesCountReturnedFromWP = 0;
 }
 
-const char* _PanelSalEnumSelection(int enumFiles, const char** dosName, BOOL* isDir, CQuadWord* size,
+static const char* PanelSalEnumSelectionImpl(int enumFiles, const char** dosName, BOOL* isDir, CQuadWord* size,
                                    const CFileData** fileData, void* param, HWND parent, int* errorOccured)
 {
     SLOW_CALL_STACK_MESSAGE2("_PanelSalEnumSelection(%d, , , , , , ,)", enumFiles);
@@ -79,7 +79,7 @@ const char* _PanelSalEnumSelection(int enumFiles, const char** dosName, BOOL* is
     static char errText[1000];
     const char* curZIPPath;
     if (data->DiskDirectoryTree == NULL)
-        curZIPPath = data->ZIPPath;
+        curZIPPath = data->ZIPPath.c_str();
     else
         curZIPPath = "";
 
@@ -97,7 +97,7 @@ ENUM_NEXT:
         if (localIsDir)
         {
             if (size != NULL)
-                *size = data->ArchiveDir->GetDirSize(data->ZIPPath, f->Name);
+                *size = data->ArchiveDir->GetDirSize(data->ZIPPath.c_str(), f->Name);
         }
         else
         {
@@ -139,10 +139,10 @@ ENUM_NEXT:
                 }
                 else
                 {
-                    memcpy(data->EnumLastPath, curZIPPath, zipPathLen);
+                    data->EnumLastPath.assign(curZIPPath);
                     if (zipPathLen > 0)
-                        data->EnumLastPath[zipPathLen++] = '\\';
-                    strcpy(data->EnumLastPath + zipPathLen, f->Name);
+                        data->EnumLastPath += '\\';
+                    data->EnumLastPath += f->Name;
                     if (data->DiskDirectoryTree != NULL)
                     { // if EnumLastDosPath is used, zipPathLen will be 0
                         strcpy(data->EnumLastDosPath, (f->DosName == NULL) ? f->Name : f->DosName);
@@ -151,7 +151,7 @@ ENUM_NEXT:
                         data->EnumLastDir = data->ArchiveDir;
                     else
                         data->EnumLastDir = data->DiskDirectoryTree;
-                    data->EnumLastDir = data->EnumLastDir->GetSalamanderDir(data->EnumLastPath, TRUE);
+                    data->EnumLastDir = data->EnumLastDir->GetSalamanderDir(data->EnumLastPath.c_str(), TRUE);
                     if (data->EnumLastDir == NULL)
                         return NULL; // most likely the ".." directory, otherwise an unexpected error
                     data->EnumLastIndex = 0;
@@ -197,7 +197,7 @@ ENUM_NEXT:
                 if (data->EnumLastDir->IsDirectory(data->EnumLastIndex)) // directory -> descend
                 {
                     CFileData* f = data->EnumLastDir->GetDirEx(data->EnumLastIndex);
-                    BOOL tooLong1 = strlen(data->EnumLastPath) + 1 + f->NameLen >= MAX_PATH;
+                    BOOL tooLong1 = data->EnumLastPath.size() + 1 + f->NameLen >= MAX_PATH;
                     BOOL tooLong2 = data->DiskDirectoryTree != NULL && strlen(data->EnumLastDosPath) + 1 +
                                                                                (f->DosName == NULL ? f->NameLen : strlen(f->DosName)) >=
                                                                            MAX_PATH;
@@ -207,7 +207,7 @@ ENUM_NEXT:
                             *errorOccured = SALENUM_ERROR;
                         _snprintf_s(errText, _TRUNCATE, LoadStr(IDS_NAMEISTOOLONG),
                                     (tooLong1 || f->DosName == NULL ? f->Name : f->DosName),
-                                    (tooLong1 ? data->EnumLastPath : data->EnumLastDosPath));
+                                    (tooLong1 ? data->EnumLastPath.c_str() : data->EnumLastDosPath));
                         if (parent != NULL &&
                             SalMessageBox(parent, errText, LoadStr(IDS_ERRORTITLE),
                                           MB_OKCANCEL | MB_ICONEXCLAMATION) == IDCANCEL)
@@ -220,8 +220,8 @@ ENUM_NEXT:
                     }
                     else
                     {
-                        strcat(data->EnumLastPath, "\\");
-                        strcat(data->EnumLastPath, f->Name);
+                        data->EnumLastPath += '\\';
+                        data->EnumLastPath += f->Name;
                         if (data->DiskDirectoryTree != NULL)
                         {
                             strcat(data->EnumLastDosPath, "\\");
@@ -240,7 +240,7 @@ ENUM_NEXT:
 
                         CFileData* f = data->EnumLastDir->GetFileEx(data->EnumLastIndex);
                         int zipPathLen = (int)strlen(curZIPPath);
-                        BOOL tooLong1 = strlen(data->EnumLastPath) - (zipPathLen + (zipPathLen > 0 ? 1 : 0)) +
+                        BOOL tooLong1 = data->EnumLastPath.size() - (zipPathLen + (zipPathLen > 0 ? 1 : 0)) +
                                             1 + f->NameLen >=
                                         MAX_PATH;
                         BOOL tooLong2 = data->DiskDirectoryTree != NULL && strlen(data->EnumLastDosPath) + 1 +
@@ -252,7 +252,7 @@ ENUM_NEXT:
                                 *errorOccured = SALENUM_ERROR;
                             _snprintf_s(errText, _TRUNCATE, LoadStr(IDS_NAMEISTOOLONG),
                                         (tooLong1 || f->DosName == NULL ? f->Name : f->DosName),
-                                        (tooLong1 ? data->EnumLastPath + zipPathLen + (zipPathLen > 0 ? 1 : 0) : data->EnumLastDosPath));
+                                        (tooLong1 ? data->EnumLastPath.c_str() + zipPathLen + (zipPathLen > 0 ? 1 : 0) : data->EnumLastDosPath));
                             if (parent != NULL &&
                                 SalMessageBox(parent, errText, LoadStr(IDS_ERRORTITLE),
                                               MB_OKCANCEL | MB_ICONEXCLAMATION) == IDCANCEL)
@@ -269,9 +269,9 @@ ENUM_NEXT:
                                 *isDir = FALSE;
                             if (size != NULL)
                                 *size = f->Size;
-                            strcpy(data->EnumTmpFileName, data->EnumLastPath + zipPathLen + (zipPathLen > 0 ? 1 : 0));
-                            strcat(data->EnumTmpFileName, "\\");
-                            strcat(data->EnumTmpFileName, f->Name);
+                            data->EnumTmpFileName = data->EnumLastPath.substr(zipPathLen + (zipPathLen > 0 ? 1 : 0));
+                            data->EnumTmpFileName += '\\';
+                            data->EnumTmpFileName += f->Name;
                             if (data->DiskDirectoryTree != NULL)
                             {
                                 strcpy(data->EnumTmpDosFileName, data->EnumLastDosPath); // if used, zipPathLen == 0
@@ -282,31 +282,39 @@ ENUM_NEXT:
                             }
                             if (fileData != NULL)
                                 *fileData = f;
-                            return data->EnumTmpFileName;
+                            return data->EnumTmpFileName.c_str();
                         }
                     }
                     else // we are at the end of a directory -> exit
                     {
                         // split the path into directory and subdirectory
-                        const char* dir;
-                        char* subDir = strrchr(data->EnumLastPath, '\\');
+                        const auto slash = data->EnumLastPath.find_last_of('\\');
+                        const std::string subDir = data->EnumLastPath.substr(slash == std::string::npos ? 0 : slash + 1);
                         char* subDirDos = NULL;
                         if (data->DiskDirectoryTree != NULL)
                             subDirDos = strrchr(data->EnumLastDosPath, '\\');
-                        if (subDir != NULL)
+                        if (slash != std::string::npos)
                         {
-                            dir = data->EnumLastPath;
-                            *subDir++ = 0;
+                            data->EnumLastPath.resize(slash);
                             if (data->DiskDirectoryTree != NULL)
+                            {
+                                if (subDirDos == NULL)
+                                {
+                                    if (errorOccured != NULL)
+                                        *errorOccured = SALENUM_CANCEL;
+                                    data->CurrentIndex = data->IndexesCount;
+                                    return NULL;
+                                }
                                 *subDirDos++ = 0;
+                            }
                         }
                         else // we have definitely exited the tree
                         {
-                            dir = "";
-                            subDir = data->EnumLastPath;
+                            data->EnumLastPath.clear();
                             if (data->DiskDirectoryTree != NULL)
                                 subDirDos = data->EnumLastDosPath;
                         }
+                        const char* dir = data->EnumLastPath.c_str();
                         // check whether we have already exited the tree
                         if (strlen(dir) == strlen(curZIPPath))
                         {
@@ -332,7 +340,8 @@ ENUM_NEXT:
                                 if (dosName != NULL)
                                     *dosName = subDirDos;
                             }
-                            return subDir; // return the directory when exiting
+                            data->EnumTmpFileName = subDir;
+                            return data->EnumTmpFileName.c_str(); // owned until next enumeration
                         }
                         // finish exiting and move forward
                         if (data->DiskDirectoryTree == NULL)
@@ -340,7 +349,7 @@ ENUM_NEXT:
                         else
                             data->EnumLastDir = data->DiskDirectoryTree;
                         data->EnumLastDir = data->EnumLastDir->GetSalamanderDir(dir, TRUE);
-                        data->EnumLastIndex = data->EnumLastDir->GetIndex(subDir);
+                        data->EnumLastIndex = data->EnumLastDir->GetIndex(subDir.c_str());
 
                         if (fileData != NULL) // find CFileData for the subdirectory that we are exiting
                         {
@@ -352,9 +361,9 @@ ENUM_NEXT:
                         if (size != NULL)
                             *size = CQuadWord(0, 0);
                         int zipPathLen = (int)strlen(curZIPPath);
-                        strcpy(data->EnumTmpFileName, data->EnumLastPath + zipPathLen + (zipPathLen > 0 ? 1 : 0));
-                        strcat(data->EnumTmpFileName, "\\");
-                        strcat(data->EnumTmpFileName, subDir);
+                        data->EnumTmpFileName = data->EnumLastPath.substr(zipPathLen + (zipPathLen > 0 ? 1 : 0));
+                        data->EnumTmpFileName += '\\';
+                        data->EnumTmpFileName += subDir;
                         if (data->DiskDirectoryTree != NULL)
                         {
                             strcpy(data->EnumTmpDosFileName, data->EnumLastDosPath); // if used, zipPathLen == 0
@@ -363,12 +372,43 @@ ENUM_NEXT:
                             if (dosName != NULL)
                                 *dosName = data->EnumTmpDosFileName;
                         }
-                        return data->EnumTmpFileName; // return the directory when exiting
+                        return data->EnumTmpFileName.c_str(); // return the directory when exiting
                     }
                 }
             }
         }
     }
+    return NULL;
+}
+
+const char* _PanelSalEnumSelection(int enumFiles, const char** dosName, BOOL* isDir, CQuadWord* size,
+                                   const CFileData** fileData, void* param, HWND parent, int* errorOccured)
+{
+    try
+    {
+        return PanelSalEnumSelectionImpl(enumFiles, dosName, isDir, size, fileData, param, parent, errorOccured);
+    }
+    catch (const std::bad_alloc&)
+    {
+        TRACE_E(LOW_MEMORY);
+    }
+    catch (...)
+    {
+        TRACE_E("Invalid archive selection enumeration state");
+    }
+
+    auto* data = static_cast<CPanelTmpEnumData*>(param);
+    data->CurrentIndex = data->IndexesCount;
+    if (errorOccured != NULL)
+        *errorOccured = SALENUM_CANCEL;
+    if (fileData != NULL)
+        *fileData = NULL;
+    if (dosName != NULL)
+        *dosName = NULL;
+    if (isDir != NULL)
+        *isDir = FALSE;
+    if (size != NULL)
+        *size = CQuadWord(0, 0);
     return NULL;
 }
 
