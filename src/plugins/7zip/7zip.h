@@ -128,12 +128,15 @@ protected:
     BOOL OwnsWidePanelItems;
 
     friend class CPluginInterfaceForArchiver; // For acessing Password
+    friend class C7zClient;
 
 public:
     CPluginDataInterface(C7zClient* client, BOOL ownsWidePanelItems = FALSE);
     ~CPluginDataInterface();
 
     BOOL ListPanelMembersW(const WCHAR* archivePath, SalamanderSdk::UnicodeArchivePanelMemberSinkV1 sink, void* context);
+    BOOL ListPanelOrLegacy(const char* archivePath, CSalamanderDirectoryAbstract* dir,
+                           SalamanderSdk::UnicodeArchivePanelMemberSinkV1 sink, void* context, BOOL& useWide);
     virtual BOOL WINAPI CallReleaseForFiles() { return !OwnsWidePanelItems; }
     virtual BOOL WINAPI CallReleaseForDirs() { return !OwnsWidePanelItems; }
     virtual void WINAPI ReleasePluginData(CFileData& file, BOOL isDir);

@@ -12,6 +12,7 @@ struct CSalamanderPluginViewerData;
 class CSalamanderForOperationsAbstract;
 struct CFileData;
 class CPluginDataInterfaceAbstract;
+class CSalamanderDirectoryAbstract;
 
 namespace SalamanderSdk
 {
@@ -304,6 +305,44 @@ inline bool NegotiateUnicodeArchivePanelListingV1(QueryUnicodeArchivePanelListin
         candidate.Size != sizeof(candidate) ||
         candidate.Version != UnicodeArchivePanelListingVersion1 ||
         !candidate.ListPanelW)
+        return false;
+    output = candidate;
+    return true;
+}
+
+// V2 negotiates the ordinary legacy listing or the W panel listing from
+// ONE opened archive. V1 remains unchanged. This avoids duplicate password
+// dialogs and preserves the existing listing for representable archives.
+// The legacy physical archive name has the original SDK contract.
+constexpr DWORD UnicodeArchivePanelListingVersion2 = 2;
+#pragma pack(push, 4)
+struct UnicodeArchivePanelListingV2
+{
+    DWORD Size;
+    DWORD Version;
+    // On success useWide selects exactly one output: the legacy directory
+    // OR the W sink. The caller owns the returned interface on success.
+    // On failure the directory is empty and *pluginData is null.
+    BOOL (WINAPI* ListPanelOrLegacy)(const char* archivePath,
+                                    CSalamanderDirectoryAbstract* legacyDir,
+                                    UnicodeArchivePanelMemberSinkV1 sink,
+                                    void* context, BOOL* useWide,
+                                    CPluginDataInterfaceAbstract** pluginData);
+};
+#pragma pack(pop)
+using QueryUnicodeArchivePanelListingV2 = QueryUnicodeArchivePanelListing;
+inline bool NegotiateUnicodeArchivePanelListingV2(QueryUnicodeArchivePanelListingV2 query,
+                                                  UnicodeArchivePanelListingV2& output)
+{
+    output = {};
+    if (!query)
+        return false;
+    UnicodeArchivePanelListingV2 candidate{};
+    if (!query(UnicodeArchivePanelListingVersion2, static_cast<DWORD>(sizeof(candidate)),
+               reinterpret_cast<UnicodeArchivePanelListingV1*>(&candidate)) ||
+        candidate.Size != sizeof(candidate) ||
+        candidate.Version != UnicodeArchivePanelListingVersion2 ||
+        !candidate.ListPanelOrLegacy)
         return false;
     output = candidate;
     return true;

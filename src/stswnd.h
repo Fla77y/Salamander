@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include <string>
+
 //
 // ****************************************************************************
 
@@ -72,6 +74,7 @@ protected:
 
     int Border; // Separator line on the top/bottom
     char* Text;
+    std::wstring WideText; // optional exact UTF-16 directory caption
     int TextLen; // Number of characters in 'Text' pointer without the terminator
     char* Size;
     int PathLen;          // -1 (the path occupies the entire Text); otherwise the path length in Text (the remainder is the filter)
@@ -140,6 +143,7 @@ public:
     // Sets 'text' text into the status line; 'pathLen' specifies the path length (the rest is the filter),
     // if 'pathLen' is not used (the path equals the entire 'text') it is set to -1
     BOOL SetText(const char* text, int pathLen = -1);
+    BOOL SetUnicodeText(const std::wstring& text);
 
     // Builds the HotTrackItems array: for disks and archives based on backslashes
     // and asks the plugin for FS entries

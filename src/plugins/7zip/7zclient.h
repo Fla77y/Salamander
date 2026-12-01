@@ -103,6 +103,9 @@ public:
     BOOL ListMembersW(const WCHAR* archivePath, SalamanderSdk::UnicodeArchiveMemberSinkV1 sink, void* context);
     BOOL ListPanelMembersW(const WCHAR* archivePath, SalamanderSdk::UnicodeArchivePanelMemberSinkV1 sink,
                            void* context, UString& password);
+    BOOL ListPanelOrLegacy(const char* archivePath, CSalamanderDirectoryAbstract* dir,
+                           SalamanderSdk::UnicodeArchivePanelMemberSinkV1 sink, void* context,
+                           CPluginDataInterface*& pluginData, BOOL& useWide);
     BOOL ExtractFilesW(CSalamanderForOperationsAbstract* operations, const WCHAR* archivePath,
                        const SalamanderSdk::UnicodeArchiveMemberV1* expected, DWORD count,
                        const SalamanderSdk::UnicodeArchiveOutputV1* output);
@@ -119,6 +122,11 @@ public:
                TIndirectArray<CArchiveItemInfo>* archiveList, bool passwordIsDefined, UString& password);
 
 protected:
+    BOOL ListOpenedLegacyArchive(IInArchive* inArchive, UINT32 numItems, const char* fileName,
+                                 CSalamanderDirectoryAbstract* dir, CPluginDataInterface*& pluginData,
+                                 BOOL requireComplete, BOOL allowExtendedPanelPaths);
+    BOOL ListOpenedPanelW(IInArchive* archive, UINT32 count, const WCHAR* archiveName,
+                          SalamanderSdk::UnicodeArchivePanelMemberSinkV1 sink, void* context);
     BOOL OpenArchive(const char* fileName, IInArchive** archive, UString& password, BOOL quiet = FALSE);
     BOOL OpenArchiveW(const WCHAR* fileName, IInArchive** archive, UString& password);
 

@@ -5618,6 +5618,7 @@ struct CUnicodeArchivePanelTree::CState
     Salamander::UnicodeArchiveSnapshot Snapshot;
     std::vector<std::unique_ptr<CDirectory>> Directories;
     std::map<const char*, Salamander::UnicodeArchivePanelRow> RowIdentities;
+    std::vector<const char*> DirectoryProjections; // root is null
 };
 
 namespace
@@ -5630,15 +5631,19 @@ std::string MakeArchiveRowProjection(const std::wstring& name, std::size_t ordin
 {
     std::string exact;
     if (Salamander::TryMakeExactAnsiPanelPath(name, exact) &&
-        exact.size() <= MAX_PATH - 5)
+        exact.size() <= MAX_PATH - 5 && exact.find('?') == std::string::npos &&
+        exact.find(':') == std::string::npos)
         return exact;
 
-    std::string projection = "[W:" + std::to_string(ordinal) + "]";
+    // '?' is reserved in the compatibility namespace and cannot be a
+    // Win32 path component. All real names containing it are projected.
+    std::string projection = "?W" + std::to_string(ordinal) + "?";
     const auto dot = name.find_last_of(L'.');
     if (dot != std::wstring::npos && dot + 1 < name.size())
     {
         std::string extension;
         if (Salamander::TryMakeExactAnsiPanelPath(name.substr(dot), extension) &&
+            extension.find_first_of("?/:\\") == std::string::npos &&
             projection.size() + extension.size() <= MAX_PATH - 5)
             projection += extension;
     }
@@ -5665,6 +5670,7 @@ DWORD CUnicodeArchivePanelTree::Build(Salamander::UnicodeArchiveSnapshot& snapsh
         const auto& nodes = snapshot.Directories();
         const auto& members = snapshot.Members();
         candidate->Directories.reserve(nodes.size());
+        candidate->DirectoryProjections.resize(nodes.size(), nullptr);
 
         // Validate the borrowed native records before constructing any
         // panel row. An index is meaningful only in this enumeration.
@@ -5792,6 +5798,12 @@ DWORD CUnicodeArchivePanelTree::Build(Salamander::UnicodeArchiveSnapshot& snapsh
                 // across array growth, copies, filtering and sorting.
                 if (!candidate->RowIdentities.emplace(row.Name, identity).second)
                     return ERROR_INVALID_DATA;
+                if (isDir)
+                {
+                    if (candidate->DirectoryProjections[identity.Index])
+                        return ERROR_INVALID_DATA;
+                    candidate->DirectoryProjections[identity.Index] = row.Name;
+                }
             }
             candidate->Directories.push_back(std::move(directory));
         }
@@ -5829,6 +5841,88 @@ DWORD CUnicodeArchivePanelTree::FindDirectory(const std::wstring& path, std::siz
 {
     directory = 0;
     return State ? State->Snapshot.FindDirectory(path, directory) : ERROR_INVALID_STATE;
+}
+
+DWORD CUnicodeArchivePanelTree::ResolveProjectedDirectory(const char* projection,
+                                                           std::size_t& directory) const
+{
+    directory = 0;
+    if (!State || !projection)
+        return ERROR_INVALID_PARAMETER;
+    const char* part = projection;
+    if (*part == '\\')
+        ++part;
+    std::size_t current = 0;
+    while (*part)
+    {
+        const char* end = strchr(part, '\\');
+        if (!end)
+            end = part + strlen(part);
+        if (end == part)
+            return ERROR_INVALID_NAME;
+        CFilesArray* dirs = GetDirs(current);
+        if (!dirs)
+            return ERROR_INVALID_DATA;
+        const CFileData* found = nullptr;
+        for (int i = 0; i < dirs->Count; ++i)
+        {
+            const CFileData& row = dirs->At(i);
+            if (static_cast<std::size_t>(row.NameLen) == static_cast<std::size_t>(end - part) &&
+                memcmp(part, row.Name, row.NameLen) == 0)
+            {
+                if (found)
+                    return ERROR_INVALID_DATA;
+                found = &row;
+            }
+        }
+        if (!found)
+            return ERROR_PATH_NOT_FOUND;
+        const auto* identity = ResolveRow(current, *found, TRUE);
+        if (!identity)
+            return ERROR_INVALID_DATA;
+        current = identity->Index;
+        part = *end ? end + 1 : end;
+    }
+    directory = current;
+    return ERROR_SUCCESS;
+}
+
+DWORD CUnicodeArchivePanelTree::GetProjectedDirectoryPath(std::size_t directory,
+                                                           std::string& path) const
+{
+    path.clear();
+    if (!State || directory >= State->Directories.size())
+        return ERROR_INVALID_PARAMETER;
+    try
+    {
+        std::vector<const char*> components;
+        const auto& nodes = State->Snapshot.Directories();
+        while (directory != 0)
+        {
+            const char* name = State->DirectoryProjections[directory];
+            if (!name || nodes[directory].Parent >= directory)
+                return ERROR_INVALID_DATA;
+            components.push_back(name);
+            directory = nodes[directory].Parent;
+        }
+        std::string candidate;
+        for (auto it = components.rbegin(); it != components.rend(); ++it)
+        {
+            if (!candidate.empty())
+                candidate += '\\';
+            candidate += *it;
+        }
+        path.swap(candidate);
+        return ERROR_SUCCESS;
+    }
+    catch (const std::bad_alloc&)
+    {
+        return ERROR_NOT_ENOUGH_MEMORY;
+    }
+    catch (...)
+    {
+        return ERROR_INVALID_DATA;
+    }
 }
 
 DWORD CUnicodeArchivePanelTree::GetDirectoryPath(std::size_t directory, std::wstring& path) const
@@ -5995,6 +6089,9 @@ void CSalamanderDirectory::Clear(CPluginDataInterfaceAbstract* pluginData)
     SalamDirs.DestroyMembers();
     Dirs.DestroyMembers();
     Files.DestroyMembers();
+    WidePanelTree.reset();
+    Dirs.SetDeleteData(TRUE);
+    Files.SetDeleteData(TRUE);
     if (AddCache != NULL)
     {
         AddCache->PathLen = 0;
@@ -6020,6 +6117,146 @@ void CSalamanderDirectory::SetValidData(DWORD validData)
     }
 }
 
+DWORD CSalamanderDirectory::AdoptWidePanelTree(std::unique_ptr<CUnicodeArchivePanelTree>& tree)
+{
+    if (IsForFS || WidePanelTree || !tree || !tree->GetSnapshot() ||
+        Dirs.Count || Files.Count || SalamDirs.Count)
+        return ERROR_INVALID_PARAMETER;
+
+    // The W model owns every Name allocation. Mirror arrays are shallow
+    // copies so the original panel enumeration, directory-size logic and
+    // plugin column callbacks continue to operate on the same row data.
+    DWORD result = ERROR_SUCCESS;
+    try
+    {
+        const auto& nodes = tree->GetSnapshot()->Directories();
+        std::vector<CSalamanderDirectory*> mirrors(nodes.size(), nullptr);
+        mirrors[0] = this;
+        for (std::size_t n = 0; n < nodes.size(); ++n)
+        {
+            auto* mirror = mirrors[n];
+            if (!mirror)
+            {
+                result = ERROR_INVALID_DATA;
+                break;
+            }
+            mirror->Flags = SALDIRFLAG_CASESENSITIVE;
+            mirror->Dirs.SetDeleteData(FALSE);
+            mirror->Files.SetDeleteData(FALSE);
+            CFilesArray* files = tree->GetFiles(n);
+            CFilesArray* dirs = tree->GetDirs(n);
+            if (!files || !dirs)
+            {
+                result = ERROR_INVALID_DATA;
+                break;
+            }
+            for (int i = 0; i < files->Count; ++i)
+            {
+                mirror->Files.Add(files->At(i));
+                if (!mirror->Files.IsGood())
+                {
+                    mirror->Files.ResetState();
+                    result = ERROR_NOT_ENOUGH_MEMORY;
+                    break;
+                }
+            }
+            if (result != ERROR_SUCCESS)
+                break;
+            for (int i = 0; i < dirs->Count; ++i)
+            {
+                const auto& row = dirs->At(i);
+                const auto* identity = tree->ResolveRow(n, row, TRUE);
+                if (!identity || identity->Index >= mirrors.size() || mirrors[identity->Index])
+                {
+                    result = ERROR_INVALID_DATA;
+                    break;
+                }
+                std::unique_ptr<CSalamanderDirectory> child(
+                    new CSalamanderDirectory(FALSE, ValidData, SALDIRFLAG_CASESENSITIVE));
+                if (!child)
+                {
+                    result = ERROR_NOT_ENOUGH_MEMORY;
+                    break;
+                }
+                mirror->SalamDirs.Add(child.get());
+                if (!mirror->SalamDirs.IsGood())
+                {
+                    mirror->SalamDirs.ResetState();
+                    result = ERROR_NOT_ENOUGH_MEMORY;
+                    break;
+                }
+                mirrors[identity->Index] = child.release();
+                mirror->Dirs.Add(row);
+                if (!mirror->Dirs.IsGood())
+                {
+                    mirror->Dirs.ResetState();
+                    result = ERROR_NOT_ENOUGH_MEMORY;
+                    break;
+                }
+            }
+            if (result != ERROR_SUCCESS)
+                break;
+        }
+    }
+    catch (const std::bad_alloc&)
+    {
+        result = ERROR_NOT_ENOUGH_MEMORY;
+    }
+    catch (...)
+    {
+        result = ERROR_INVALID_DATA;
+    }
+
+    if (result != ERROR_SUCCESS)
+    {
+        Clear(NULL); // shallow rows; the caller still owns the W model
+        return result;
+    }
+    WidePanelTree.swap(tree);
+    return ERROR_SUCCESS;
+}
+
+DWORD CSalamanderDirectory::GetWideDirectoryPath(const char* projection, std::wstring& path) const
+{
+    path.clear();
+    if (!WidePanelTree)
+        return ERROR_INVALID_STATE;
+    std::size_t directory = 0;
+    const DWORD error = WidePanelTree->ResolveProjectedDirectory(projection, directory);
+    return error == ERROR_SUCCESS ? WidePanelTree->GetDirectoryPath(directory, path) : error;
+}
+
+DWORD CSalamanderDirectory::GetWideFullPath(const char* projection, std::wstring& path) const
+{
+    path.clear();
+    if (!WidePanelTree)
+        return ERROR_INVALID_STATE;
+    std::size_t directory = 0;
+    const DWORD error = WidePanelTree->ResolveProjectedDirectory(projection, directory);
+    return error == ERROR_SUCCESS ? WidePanelTree->GetFullPath(directory, path) : error;
+}
+
+DWORD CSalamanderDirectory::GetProjectedDirectoryPath(const std::wstring& path, std::string& projection) const
+{
+    projection.clear();
+    if (!WidePanelTree)
+        return ERROR_INVALID_STATE;
+    std::size_t directory = 0;
+    const DWORD error = WidePanelTree->FindDirectory(path, directory);
+    return error == ERROR_SUCCESS ? WidePanelTree->GetProjectedDirectoryPath(directory, projection) : error;
+}
+
+const Salamander::UnicodeArchivePanelRow* CSalamanderDirectory::ResolveWideRow(
+    const char* projection, const CFileData& row, BOOL isDir) const
+{
+    if (!WidePanelTree)
+        return nullptr;
+    std::size_t directory = 0;
+    if (WidePanelTree->ResolveProjectedDirectory(projection, directory) != ERROR_SUCCESS)
+        return nullptr;
+    return WidePanelTree->ResolveRow(directory, row, isDir);
+}
+
 void CSalamanderDirectory::ConfigureExtendedArchivePaths(const char* physicalArchivePath)
 {
     ExtendedArchiveMemberLimit = !IsForFS && physicalArchivePath
@@ -6034,6 +6271,15 @@ bool CSalamanderDirectory::HasExtendedArchivePaths() const
 
 bool CSalamanderDirectory::CanBrowseArchivePath(const char* path) const
 {
+    if (WidePanelTree)
+    {
+        std::size_t directory = 0;
+        // The remaining compatibility consumers still have a bounded
+        // combined archive/path buffer. No W name is truncated.
+        if (!path || strlen(path) >= MAX_PATH)
+            return false;
+        return WidePanelTree->ResolveProjectedDirectory(path, directory) == ERROR_SUCCESS;
+    }
     return path && (strlen(path) < MAX_PATH ||
         (HasExtendedArchivePaths() &&
          Salamander::IsExtendedAsciiArchivePath(path, ExtendedArchiveMemberLimit)));
@@ -6230,6 +6476,8 @@ BOOL CSalamanderDirectory::FindDir(const char* path, const char*& s, int& i, con
 
 BOOL CSalamanderDirectory::AddFile(const char* path, CFileData& file, CPluginDataInterfaceAbstract* pluginData)
 {
+    if (WidePanelTree)
+        return FALSE;
     CALL_STACK_MESSAGE_NONE // time-critical method
 
         int pathLen = path ? static_cast<int>(strlen(path)) : 0;
@@ -6333,6 +6581,8 @@ BOOL CSalamanderDirectory::AddFile(const char* path, CFileData& file, CPluginDat
 
 BOOL CSalamanderDirectory::AddDir(const char* path, CFileData& dir, CPluginDataInterfaceAbstract* pluginData)
 {
+    if (WidePanelTree)
+        return FALSE;
     CALL_STACK_MESSAGE_NONE // time-critical method
 
         if (HasExtendedArchivePaths()

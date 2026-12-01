@@ -19,6 +19,7 @@
 #include "geticon.h"
 #include "shiconov.h"
 #include "common/win32_unicode_panel_name.h"
+#include "common/unicode_archive_snapshot.h"
 
 //
 // ****************************************************************************
@@ -187,7 +188,19 @@ BOOL CFilesWindowAncestor::GetGeneralPath(char* buf, int bufSize, BOOL convertFS
     {
         if (Is(ptZIPArchive))
         {
-            const auto archivePath = GetArchiveDisplayPath();
+            std::string archivePath;
+            if (HasUnicodeArchivePanel())
+            {
+                std::wstring exact;
+                if (GetUnicodeArchiveFullPath(exact) != ERROR_SUCCESS ||
+                    !Salamander::TryMakeExactAnsiPanelPath(exact, archivePath))
+                {
+                    buf[0] = 0;
+                    return FALSE;
+                }
+            }
+            else
+                archivePath = GetArchiveDisplayPath();
             const size_t capacity = static_cast<size_t>(bufSize - 1);
             const size_t length = archivePath.size() > capacity ? capacity : archivePath.size();
             memcpy(buf, archivePath.data(), length);
@@ -388,9 +401,57 @@ void CFilesWindowAncestor::SetZIPPath(const char* path)
     ZIPPath.assign(path, length);
 }
 
+bool CFilesWindowAncestor::HasUnicodeArchivePanel() const
+{
+    return PanelType == ptZIPArchive && ArchiveDir && ArchiveDir->GetWidePanelTree();
+}
+
+DWORD CFilesWindowAncestor::GetUnicodeArchiveDirectory(std::wstring& path) const
+{
+    path.clear();
+    return HasUnicodeArchivePanel() ? ArchiveDir->GetWideDirectoryPath(ZIPPath.c_str(), path)
+                                    : ERROR_INVALID_STATE;
+}
+
+DWORD CFilesWindowAncestor::GetUnicodeArchiveFullPath(std::wstring& path) const
+{
+    path.clear();
+    return HasUnicodeArchivePanel() ? ArchiveDir->GetWideFullPath(ZIPPath.c_str(), path)
+                                    : ERROR_INVALID_STATE;
+}
+
+bool CFilesWindowAncestor::TryGetUnicodeArchiveRowName(const CFileData& row, BOOL isDir,
+                                                        std::wstring& name) const
+{
+    name.clear();
+    if (!HasUnicodeArchivePanel())
+        return false;
+    try
+    {
+        const auto* identity = ArchiveDir->ResolveWideRow(ZIPPath.c_str(), row, isDir);
+        if (!identity)
+            return false;
+        name = identity->Name;
+        return true;
+    }
+    catch (...)
+    {
+        return false;
+    }
+}
+
 std::string CFilesWindowAncestor::GetArchiveDisplayPath() const
 {
     std::string result(ZIPArchive);
+    if (HasUnicodeArchivePanel())
+    {
+        std::wstring path;
+        std::string exact;
+        if (GetUnicodeArchiveFullPath(path) == ERROR_SUCCESS &&
+            Salamander::TryMakeExactAnsiPanelPath(path, exact))
+            return exact;
+        return result; // never export an internal projection as a display path
+    }
     if (!ZIPPath.empty())
     {
         if (ZIPPath.front() != '\\')
@@ -1709,6 +1770,24 @@ void CFilesWindow::RedrawFocusedIndex()
 void CFilesWindow::DirectoryLineSetText()
 {
     CALL_STACK_MESSAGE1("CFilesWindow::DirectoryLineSetText()");
+    if (HasUnicodeArchivePanel())
+    {
+        std::wstring path;
+        if (GetUnicodeArchiveFullPath(path) == ERROR_SUCCESS)
+        {
+            if (FilterEnabled)
+            {
+                std::wstring masks;
+                if (Salamander::TryGetUnicodePanelDirectory(Filter.GetMasksString(), masks))
+                {
+                    path += L'\\';
+                    path += masks;
+                }
+            }
+            DirectoryLine->SetUnicodeText(path);
+        }
+        return; // the legacy history cannot persist these W identities
+    }
     char ZIPbuf[2 * MAX_PATH];
     std::string archivePath;
     const char* path = NULL;
@@ -2273,8 +2352,8 @@ void CFilesWindow::SetUnescapedHotPath(int index)
     if (index < 0 || index >= HOT_PATHS_COUNT)
         return;
     char path[2 * MAX_PATH];
-    GetGeneralPath(path, 2 * MAX_PATH, TRUE);
-    MainWindow->SetUnescapedHotPath(index, path);
+    if (GetGeneralPath(path, 2 * MAX_PATH, TRUE))
+        MainWindow->SetUnescapedHotPath(index, path);
 }
 
 BOOL CFilesWindow::SetUnescapedHotPathToEmptyPos()
@@ -2284,9 +2363,11 @@ BOOL CFilesWindow::SetUnescapedHotPathToEmptyPos()
     if (index != -1)
     {
         char path[2 * MAX_PATH];
-        GetGeneralPath(path, 2 * MAX_PATH, TRUE);
-        MainWindow->SetUnescapedHotPath(index, path);
-        return TRUE;
+        if (GetGeneralPath(path, 2 * MAX_PATH, TRUE))
+        {
+            MainWindow->SetUnescapedHotPath(index, path);
+            return TRUE;
+        }
     }
     return FALSE;
 }

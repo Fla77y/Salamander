@@ -2364,6 +2364,11 @@ void CFilesWindow::RefreshDirectory(BOOL probablyUselessRefresh, BOOL forceReloa
     // we back up the old listing
     CPanelType oldPanelType = GetPanelType();                                  // the panel type can also change (e.g., inaccessible path)
     CSalamanderDirectory* oldArchiveDir = GetArchiveDir();                     // archive data
+    std::wstring oldWideArchivePath;
+    const bool wasWideArchive = HasUnicodeArchivePanel();
+    const bool haveWideArchivePath = wasWideArchive &&
+        GetUnicodeArchiveDirectory(oldWideArchivePath) == ERROR_SUCCESS;
+    bool reusedWideArchive = false;
     CSalamanderDirectory* oldPluginFSDir = GetPluginFSDir();                   // FS data
     CFilesArray* oldFiles = Files;                                             // common data (except for disk, shallow copies)
     CFilesArray* oldDirs = Dirs;                                               // common data (except for disk, shallow copies)
@@ -2534,8 +2539,11 @@ void CFilesWindow::RefreshDirectory(BOOL probablyUselessRefresh, BOOL forceReloa
 
     case ptZIPArchive:
     {
+        // A W path belongs to the old snapshot, not to the compatibility
+        // names in a potential replacement listing.
         result = ChangePathToArchive(GetZIPArchive(), GetZIPPath(), -1, NULL, TRUE, &noChange,
-                                     FALSE, NULL, TRUE);
+                                     FALSE, NULL, TRUE, FALSE, FALSE,
+                                     haveWideArchivePath ? &oldWideArchivePath : nullptr);
 
         // path valid + no change, we perform common-refresh because of Ctrl+H (requires read-dir)
         if (result && noChange)
@@ -2543,6 +2551,7 @@ void CFilesWindow::RefreshDirectory(BOOL probablyUselessRefresh, BOOL forceReloa
             // we take over the original listing data
             CSalamanderDirectory* newArcDir = GetArchiveDir();
             SetArchiveDir(oldArchiveDir);
+            reusedWideArchive = wasWideArchive;
             PluginData.Init(oldPluginData.GetInterface(), oldPluginData.GetDLLName(),
                             oldPluginData.GetVersion(), oldPluginData.GetPluginInterface(),
                             oldPluginData.GetBuiltForVersion());
@@ -2643,6 +2652,25 @@ void CFilesWindow::RefreshDirectory(BOOL probablyUselessRefresh, BOOL forceReloa
 
             goto _LABEL_2;
         }
+    }
+    if (!reusedWideArchive && (wasWideArchive || HasUnicodeArchivePanel()))
+    {
+        // New snapshot: never synchronize selections/focus by a legacy
+        // projection whose numeric identity belongs to the old tree.
+        MainWindow->CancelPanelsUI();
+        TopIndexMem.Clear();
+        EnumFileNamesChangeSourceUID(HWindow, &EnumFileNamesSourceUID);
+        ReleaseListingBody(oldPanelType, oldArchiveDir, oldPluginFSDir, oldPluginData,
+                           oldFiles, oldDirs, TRUE);
+        if (oldIconCache != NULL)
+        {
+            delete oldIconCache;
+            oldIconCache = NULL;
+        }
+        topIndex = -1;
+        focusIndex = -1;
+        refreshDir = TRUE;
+        goto _LABEL_2;
     }
     if (OnlyDetachFSListing)
         TRACE_E("FATAL ERROR: New listing didn't use prealocated objects???");

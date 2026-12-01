@@ -2642,6 +2642,8 @@ public:
 
     // Optional read-only archive listing; snapshot is empty on any failure.
     DWORD TryListArchiveMembersW(const WCHAR* archivePath, Salamander::UnicodeArchiveSnapshot& snapshot);
+    DWORD TryListArchivePanelOrLegacy(const char* archivePath, CSalamanderDirectory& dir,
+                                      CPluginDataInterfaceAbstract*& pluginData);
 
     // Atomic W panel listing including the native plugin column metadata.
     // The metadata vector is indexed exactly like snapshot.Members().

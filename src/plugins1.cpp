@@ -18,6 +18,7 @@
 #include "common/win32_plugin_module_path.h"
 #include "plugins/shared/spl_unicode.h"
 #include "common/unicode_archive_snapshot.h"
+#include "common/win32_unicode_panel_name.h"
 #include "common/win32_unicode_file_ops.h"
 #include <tuple>
 
@@ -3772,6 +3773,19 @@ BOOL CPluginData::ListArchive(CFilesWindow* panel, const char* archiveFileName, 
         if (panel && GetProcAddress(DLL, SalamanderSdk::UnicodeArchiveListingExportName) &&
             GetProcAddress(DLL, SalamanderSdk::UnicodeArchiveExtractionExportName))
             dir.ConfigureExtendedArchivePaths(archiveFileName);
+        if (panel && GetProcAddress(DLL, SalamanderSdk::UnicodeArchiveExtractionExportName))
+        {
+            const DWORD error = TryListArchivePanelOrLegacy(archiveFileName, dir, pluginData);
+            if (error == ERROR_SUCCESS)
+                return TRUE; // helper accounts for the opened interface
+            if (error != ERROR_PROC_NOT_FOUND && error != ERROR_REVISION_MISMATCH)
+            {
+                if (error != ERROR_CANCELLED)
+                    SalMessageBox(MainWindow->HWindow, GetErrorText(error), LoadStr(IDS_ERRORTITLE),
+                                  MB_OK | MB_ICONEXCLAMATION);
+                return FALSE;
+            }
+        }
         CSalamanderForOperations sc(panel);
         ret = PluginIfaceForArchiver.ListArchive(&sc, archiveFileName, &dir, pluginData);
 #ifdef _DEBUG
@@ -4003,6 +4017,97 @@ struct CUnicodePanelListingCollector
     }
 };
 } // namespace
+
+DWORD CPluginData::TryListArchivePanelOrLegacy(const char* archivePath, CSalamanderDirectory& dir,
+                                               CPluginDataInterfaceAbstract*& pluginData)
+{
+    pluginData = NULL;
+    const auto query = reinterpret_cast<SalamanderSdk::QueryUnicodeArchivePanelListingV2>(
+        GetProcAddress(DLL, SalamanderSdk::UnicodeArchivePanelListingExportName));
+    if (!query)
+        return ERROR_PROC_NOT_FOUND;
+
+    CPluginDataInterfaceAbstract* candidateInterface = NULL;
+    std::vector<CFileData> candidateMetadata;
+    Salamander::UnicodeArchiveSnapshot snapshot;
+    BOOL useWide = FALSE;
+    DWORD result = ERROR_REVISION_MISMATCH;
+    DWORD collectionError = ERROR_SUCCESS;
+    EnterPlugin();
+    try
+    {
+        SalamanderSdk::UnicodeArchivePanelListingV2 extension{};
+        if (SalamanderSdk::NegotiateUnicodeArchivePanelListingV2(query, extension))
+        {
+            std::wstring nativePath;
+            if (!Salamander::TryGetUnicodePanelDirectory(archivePath, nativePath))
+                result = ERROR_NO_UNICODE_TRANSLATION;
+            else
+            {
+                result = snapshot.LoadWithEnumerator(nativePath.c_str(),
+                    [&](const WCHAR*, SalamanderSdk::UnicodeArchiveMemberSinkV1 sink, void* context)
+                    {
+                        CUnicodePanelListingCollector collector{sink, context, candidateMetadata};
+                        const BOOL complete = extension.ListPanelOrLegacy(archivePath, &dir,
+                            CUnicodePanelListingCollector::Collect, &collector, &useWide, &candidateInterface);
+                        collectionError = collector.Error;
+                        return complete;
+                    });
+                // Only negotiation failure permits legacy fallback. A failed
+                // actual enumeration must not silently open the archive again.
+                if (result == ERROR_PROC_NOT_FOUND || result == ERROR_REVISION_MISMATCH)
+                    result = ERROR_INVALID_DATA;
+                if (collectionError != ERROR_SUCCESS)
+                    result = collectionError;
+                if (result == ERROR_SUCCESS)
+                {
+                    if (!candidateInterface || candidateMetadata.size() != snapshot.Members().size() ||
+                        (useWide && (dir.GetFilesCount() || dir.GetDirsCount())) ||
+                        (!useWide && !candidateMetadata.empty()))
+                        result = ERROR_INVALID_DATA;
+                    else if (useWide)
+                    {
+                        CPluginDataInterfaceEncapsulation iface(candidateInterface, DLLName, Version,
+                                                                 PluginIface.GetInterface(), BuiltForVersion);
+                        if (iface.CallReleaseForFiles() || iface.CallReleaseForDirs())
+                            result = ERROR_INVALID_DATA;
+                        else
+                        {
+                            std::unique_ptr<CUnicodeArchivePanelTree> tree(new CUnicodeArchivePanelTree);
+                            result = tree ? tree->Build(snapshot, candidateMetadata, Configuration.SortDirsByExt)
+                                          : ERROR_NOT_ENOUGH_MEMORY;
+                            if (result == ERROR_SUCCESS)
+                                result = dir.AdoptWidePanelTree(tree);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    catch (const std::bad_alloc&)
+    {
+        result = ERROR_NOT_ENOUGH_MEMORY;
+    }
+    catch (...)
+    {
+        result = ERROR_INVALID_DATA;
+    }
+    LeavePlugin();
+
+#ifdef _DEBUG
+    if (candidateInterface)
+        OpenedPDCounter++;
+#endif
+    if (result != ERROR_SUCCESS)
+    {
+        dir.Clear(candidateInterface);
+        if (candidateInterface)
+            PluginIface.ReleasePluginDataInterface(candidateInterface);
+        return result;
+    }
+    pluginData = candidateInterface;
+    return ERROR_SUCCESS;
+}
 
 DWORD CPluginData::TryListArchivePanelW(const WCHAR* archivePath,
                                         Salamander::UnicodeArchiveSnapshot& snapshot,

@@ -697,6 +697,13 @@ BOOL CFilesWindow::ClipboardPasteToArcOrFS(BOOL onlyTest, DWORD* pasteDefEffect)
     CALL_STACK_MESSAGE2("CFilesWindow::ClipboardPasteToArcOrFS(%d,)", onlyTest);
     if (pasteDefEffect != NULL)
         *pasteDefEffect = 0;
+    if (HasUnicodeArchivePanel())
+    {
+        if (!onlyTest)
+            SalMessageBox(HWindow, GetErrorText(ERROR_NOT_SUPPORTED), LoadStr(IDS_ERRORTITLE),
+                          MB_OK | MB_ICONEXCLAMATION);
+        return FALSE;
+    }
     BOOL ret = FALSE;
     IDataObject* dataObj;
     if (OleGetClipboard(&dataObj) == S_OK && dataObj != NULL)
@@ -2239,6 +2246,24 @@ BOOL CFilesWindow::CopyFocusedNameToClipboard(CCopyFocusedNameModeEnum mode)
                                 ? &Dirs->At(FocusedIndex)
                                 : &Files->At(FocusedIndex - Dirs->Count);
 
+    if (HasUnicodeArchivePanel())
+    {
+        std::wstring name;
+        if (!TryGetUnicodeArchiveRowName(*focusedItem, FocusedIndex < Dirs->Count, name))
+            return FALSE;
+        if (mode == cfnmShort)
+            return Salamander::TryCopyUnicodeNameToClipboard(MainWindow->HWindow, name);
+        if (mode != cfnmFull)
+            return FALSE;
+        std::wstring full;
+        if (GetUnicodeArchiveFullPath(full) != ERROR_SUCCESS)
+            return FALSE;
+        if (full.back() != L'\\')
+            full += L'\\';
+        full += name;
+        return Salamander::TryCopyUnicodeNameToClipboard(MainWindow->HWindow, full);
+    }
+
     // A Windows ACP best-fit mapping may silently change a disk name
     // without producing '?'. Consult the complete per-listing UTF-16
     // identity index, not a character heuristic.
@@ -2403,6 +2428,12 @@ BOOL CFilesWindow::CopyFocusedNameToClipboard(CCopyFocusedNameModeEnum mode)
 BOOL CFilesWindow::CopyCurrentPathToClipboard()
 {
     CALL_STACK_MESSAGE1("CFilesWindow::CopyCurrentPathToClipboard()");
+    if (HasUnicodeArchivePanel())
+    {
+        std::wstring path;
+        return GetUnicodeArchiveFullPath(path) == ERROR_SUCCESS &&
+               Salamander::TryCopyUnicodeNameToClipboard(MainWindow->HWindow, path);
+    }
 
     if (Is(ptDisk) &&
         (HasLongDiskPath() ||

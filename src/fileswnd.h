@@ -565,6 +565,10 @@ public:
     const char* GetZIPPath() { return ZIPPath.c_str(); }
     // Compose the legacy archive display path without an intermediate fixed buffer.
     std::string GetArchiveDisplayPath() const;
+    bool HasUnicodeArchivePanel() const;
+    DWORD GetUnicodeArchiveDirectory(std::wstring& path) const;
+    DWORD GetUnicodeArchiveFullPath(std::wstring& path) const;
+    bool TryGetUnicodeArchiveRowName(const CFileData& row, BOOL isDir, std::wstring& name) const;
     FILETIME GetZIPArchiveDate() { return ZIPArchiveDate; }
     BOOL IsSameZIPArchiveSize(const CQuadWord& size) { return ZIPArchiveSize == size; }
     CQuadWord GetZIPArchiveSize() { return ZIPArchiveSize; }
@@ -1113,7 +1117,8 @@ public:
     BOOL ChangePathToArchive(const char* archive, const char* archivePath, int suggestedTopIndex = -1,
                              const char* suggestedFocusName = NULL, BOOL forceUpdate = FALSE,
                              BOOL* noChange = NULL, BOOL refreshListBox = TRUE, int* failReason = NULL,
-                             BOOL isRefresh = FALSE, BOOL canFocusFileName = FALSE, BOOL isHistory = FALSE);
+                             BOOL isRefresh = FALSE, BOOL canFocusFileName = FALSE, BOOL isHistory = FALSE,
+                             const std::wstring* wideArchivePath = nullptr);
     // Changes the path to the plugin FS.
     // If suggestedTopIndex != -1, the top index is set.
     // If suggestedFocusName != NULL and it is present in the new list, it is selected.
@@ -1420,6 +1425,7 @@ public:
     // if 'tgtPath' is not NULL; when 'tgtPath' is not NULL, the unpacking is done
     // to that path without asking the user
     void UnpackZIPArchive(CFilesWindow* target, BOOL deleteOp = FALSE, const char* tgtPath = NULL);
+    BOOL UnpackUnicodeArchiveRows(const char* targetDir, const int* indexes, int count);
     // deleting from archives (not only ZIP) - simply calls UnpackZIPArchive
     void DeleteFromZIPArchive();
     // moves all files from the source directory to the target directory,

@@ -151,6 +151,9 @@ struct CSalamanderDirectoryAddCache
     CSalamanderDirectory* Dir; // pointer to the CSalamanderDirectory to which files and directories with the 'Path' path are being added
 };
 
+namespace Salamander { class UnicodeArchiveSnapshot; struct UnicodeArchivePanelRow; }
+class CUnicodeArchivePanelTree;
+
 class CSalamanderDirectory : public CSalamanderDirectoryAbstract
 {
 protected:
@@ -160,6 +163,9 @@ protected:
     DWORD ValidData;                               // validity mask for data from CFileData
     DWORD Flags;                                   // object flags (see SALDIRFLAG_XXX)
     BOOL IsForFS;                                  // TRUE if this is a sal-dir for FS, FALSE if it is a sal-dir for archives
+    // Only the archive root owns the W tree. Its mirror arrays borrow the
+    // stable row-name allocations until Clear/destruction.
+    std::unique_ptr<CUnicodeArchivePanelTree> WidePanelTree;
     std::size_t ExtendedArchiveMemberLimit;         // host-owned, never set by an SDK plugin
     CSalamanderDirectoryAddCache* AddCache;        // if not NULL, used to optimize adding files via AddFile; otherwise unused
 
@@ -190,6 +196,13 @@ public:
     void ConfigureExtendedArchivePaths(const char* physicalArchivePath);
     bool HasExtendedArchivePaths() const;
     bool CanBrowseArchivePath(const char* path) const;
+    const CUnicodeArchivePanelTree* GetWidePanelTree() const { return WidePanelTree.get(); }
+    DWORD AdoptWidePanelTree(std::unique_ptr<CUnicodeArchivePanelTree>& tree);
+    DWORD GetWideDirectoryPath(const char* projection, std::wstring& path) const;
+    DWORD GetWideFullPath(const char* projection, std::wstring& path) const;
+    DWORD GetProjectedDirectoryPath(const std::wstring& path, std::string& projection) const;
+    const Salamander::UnicodeArchivePanelRow* ResolveWideRow(const char* projection,
+                                                              const CFileData& row, BOOL isDir) const;
 
     // for optimizing the AddFile method
     void AllocAddCache();
@@ -302,6 +315,8 @@ public:
     DWORD GetDirectoryPath(std::size_t directory, std::wstring& path) const;
     DWORD GetFullPath(std::size_t directory, std::wstring& path) const;
     DWORD FindDirectory(const std::wstring& path, std::size_t& directory) const;
+    DWORD ResolveProjectedDirectory(const char* projection, std::size_t& directory) const;
+    DWORD GetProjectedDirectoryPath(std::size_t directory, std::string& path) const;
 
     // No name comparison or case folding. A row is valid only in its
     // owning directory of this still-live tree. The synthetic up-dir

@@ -15,6 +15,7 @@
 #include "stswnd.h"
 #include "snooper.h"
 #include "zip.h"
+#include "common/unicode_archive_snapshot.h"
 #include "pack.h"
 #include "cache.h"
 #include "toolbar.h"
@@ -531,6 +532,24 @@ void CFilesWindow::Execute(int index)
                     }
                     else // shorten the path inside the archive
                     {
+                        if (HasUnicodeArchivePanel())
+                        {
+                            std::wstring parent;
+                            if (GetUnicodeArchiveDirectory(parent) != ERROR_SUCCESS)
+                                return;
+                            const auto slash = parent.find_last_of(L'\\');
+                            parent.resize(slash == std::wstring::npos ? 0 : slash);
+                            std::string projection;
+                            if (GetArchiveDir()->GetProjectedDirectoryPath(parent, projection) == ERROR_SUCCESS)
+                            {
+                                const std::string previous(GetZIPPath());
+                                const auto key = previous.find_last_of('\\');
+                                const std::string focus = previous.substr(key == std::string::npos ? 0 : key + 1);
+                                ChangePathToArchive(GetZIPArchive(), projection.c_str(), -1, focus.c_str(),
+                                                    FALSE, NULL, TRUE, NULL, FALSE, FALSE, FALSE, &parent);
+                            }
+                            return;
+                        }
                         // Split into owned strings: the panel path may change
                         // during ChangePathToArchive. No in-place memmove.
                         std::string parentPath(GetZIPPath());
@@ -561,6 +580,25 @@ void CFilesWindow::Execute(int index)
                 }
                 else // subdirectory
                 {
+                    if (HasUnicodeArchivePanel())
+                    {
+                        const auto* identity = GetArchiveDir()->ResolveWideRow(GetZIPPath(), *dir, TRUE);
+                        std::wstring next;
+                        const auto* tree = GetArchiveDir()->GetWidePanelTree();
+                        if (!identity || tree->GetDirectoryPath(identity->Index, next) != ERROR_SUCCESS)
+                            return;
+                        std::string projection;
+                        if (GetArchiveDir()->GetProjectedDirectoryPath(next, projection) != ERROR_SUCCESS ||
+                            !GetArchiveDir()->CanBrowseArchivePath(projection.c_str()))
+                        {
+                            SalMessageBox(HWindow, LoadStr(IDS_TOOLONGNAME), LoadStr(IDS_ERRORCHANGINGDIR),
+                                          MB_OK | MB_ICONEXCLAMATION);
+                            return;
+                        }
+                        ChangePathToArchive(GetZIPArchive(), projection.c_str(), -1, NULL,
+                                            FALSE, NULL, TRUE, NULL, FALSE, FALSE, FALSE, &next);
+                        return;
+                    }
                     // Keep the previous path owned across the panel change.
                     const auto historyPath = GetArchiveDisplayPath();
                     int topIndex = ListBox->GetTopIndex();
@@ -1515,7 +1553,8 @@ void CFilesWindow::CloseCurrentPath(HWND parent, BOOL cancel, BOOL detachFS, BOO
             {
                 if (UserWorkedOnThisPath)
                 {
-                    MainWindow->DirHistoryAddPathUnique(1, GetZIPArchive(), GetZIPPath(), NULL, NULL, NULL);
+                    if (!HasUnicodeArchivePanel())
+                        MainWindow->DirHistoryAddPathUnique(1, GetZIPArchive(), GetZIPPath(), NULL, NULL, NULL);
                     if (!newPathIsTheSame)
                         UserWorkedOnThisPath = FALSE;
                 }
@@ -1531,7 +1570,8 @@ void CFilesWindow::CloseCurrentPath(HWND parent, BOOL cancel, BOOL detachFS, BOO
                     EnumFileNamesChangeSourceUID(HWindow, &EnumFileNamesSourceUID);
 
                 // if the archive data seems useful to SalShExtPastedData, we pass them on
-                if (SalShExtPastedData.WantData(GetZIPArchive(), GetArchiveDir(), PluginData,
+                if (!HasUnicodeArchivePanel() &&
+                    SalShExtPastedData.WantData(GetZIPArchive(), GetArchiveDir(), PluginData,
                                                 GetZIPArchiveDate(), GetZIPArchiveSize()))
                 {
                     SetArchiveDir(NULL);
@@ -1650,6 +1690,8 @@ void CFilesWindow::CloseCurrentPath(HWND parent, BOOL cancel, BOOL detachFS, BOO
 void CFilesWindow::RefreshPathHistoryData()
 {
     CALL_STACK_MESSAGE1("CFilesWindow::RefreshPathHistoryData()");
+    if (HasUnicodeArchivePanel())
+        return;
 
     int index = GetCaretIndex();
     if (index >= 0 && index < Files->Count + Dirs->Count) // if the data are still in sync
@@ -1688,6 +1730,8 @@ void CFilesWindow::RefreshPathHistoryData()
 void CFilesWindow::RemoveCurrentPathFromHistory()
 {
     CALL_STACK_MESSAGE1("CFilesWindow::RemoveCurrentPathFromHistory()");
+    if (HasUnicodeArchivePanel())
+        return;
 
     if (Is(ptZIPArchive))
     {
@@ -2228,7 +2272,7 @@ BOOL CFilesWindow::ChangePathToArchive(const char* archive, const char* archiveP
                                        int suggestedTopIndex, const char* suggestedFocusName,
                                        BOOL forceUpdate, BOOL* noChange, BOOL refreshListBox,
                                        int* failReason, BOOL isRefresh, BOOL canFocusFileName,
-                                       BOOL isHistory)
+                                       BOOL isHistory, const std::wstring* wideArchivePath)
 {
     CALL_STACK_MESSAGE10("CFilesWindow::ChangePathToArchive(%s, %s, %d, %s, %d, , %d, , %d, %d, %d)",
                          archive, archivePath, suggestedTopIndex, suggestedFocusName,
@@ -2242,7 +2286,7 @@ BOOL CFilesWindow::ChangePathToArchive(const char* archive, const char* archiveP
         GetArchiveDir()->HasExtendedArchivePaths() &&
         GetArchiveDir()->CanBrowseArchivePath(archivePath);
     if (!archive || !archivePath || strlen(archive) >= MAX_PATH ||
-        (strlen(archivePath) >= MAX_PATH && !extendedNavigation) ||
+        (strlen(archivePath) >= MAX_PATH && !extendedNavigation && !wideArchivePath) ||
         (suggestedFocusName && strlen(suggestedFocusName) >= MAX_PATH))
     {
         if (noChange != NULL)
@@ -2564,6 +2608,56 @@ BOOL CFilesWindow::ChangePathToArchive(const char* archive, const char* archiveP
     if (!requested.empty() && requested.back() == '\\')
         requested.pop_back();
 
+    // During RefreshDirectory the old tree is detached. If the physical
+    // archive did not change, return noChange so that its exact live tree
+    // is restored, rather than interpreting a projection on an empty root.
+    if (sameArch && isRefresh && wideArchivePath && !HasUnicodeArchivePanel() &&
+        requested == GetZIPPath())
+    {
+        EndStopRefresh();
+        if (setWait)
+            SetCursor(oldCur);
+        return TRUE;
+    }
+
+    bool wideShortened = false;
+    if (HasUnicodeArchivePanel())
+    {
+        std::wstring exact;
+        if (wideArchivePath)
+            exact = *wideArchivePath;
+        else if (!requested.empty() &&
+                 !Salamander::TryGetUnicodePanelDirectory(requested.c_str(), exact))
+            wideShortened = true;
+        // An external ANSI request is interpreted only as a real Unicode
+        // name, never as a snapshot-local compatibility key.
+        while (GetArchiveDir()->GetProjectedDirectoryPath(exact, requested) != ERROR_SUCCESS ||
+               !GetArchiveDir()->CanBrowseArchivePath(requested.c_str()))
+        {
+            if (exact.empty())
+            {
+                requested.clear();
+                wideShortened = true;
+                break;
+            }
+            const auto slash = exact.find_last_of(L'\\');
+            exact.resize(slash == std::wstring::npos ? 0 : slash);
+            wideShortened = true;
+        }
+    }
+    else if (wideArchivePath)
+    {
+        // A replaced archive may now use the legacy route. Never reuse
+        // the old W tree's projection in the new archive.
+        if (wideArchivePath->empty())
+            requested.clear();
+        else if (!Salamander::TryMakeExactAnsiPanelPath(*wideArchivePath, requested))
+        {
+            requested.clear();
+            wideShortened = true;
+        }
+    }
+
     if (sameArch && GetArchiveDir()->SalDirStrCmp(requested.c_str(), GetZIPPath()) == 0) // the new path matches the current one
     {
         // call CommonRefresh so 'suggestedTopIndex' and 'suggestedFocusName' aren't ignored
@@ -2572,14 +2666,16 @@ BOOL CFilesWindow::ChangePathToArchive(const char* archive, const char* archiveP
         EndStopRefresh();
         if (setWait)
             SetCursor(oldCur);
-        return TRUE; // nothing to do
+        if (wideShortened && failReason)
+            *failReason = CHPPFR_SHORTERPATH;
+        return wideShortened ? FALSE : TRUE;
     }
 
     // save the current path in the archive
     const std::string currentPath(GetZIPPath());
 
     SetZIPPath(requested.c_str());
-    BOOL ok = TRUE;
+    BOOL ok = !wideShortened;
     std::string fileName;
     BOOL useFileName = FALSE;
     while (!requested.empty() &&
@@ -2639,7 +2735,8 @@ BOOL CFilesWindow::ChangePathToArchive(const char* archive, const char* archiveP
     {
         if (UserWorkedOnThisPath)
         {
-            MainWindow->DirHistoryAddPathUnique(1, GetZIPArchive(), currentPath.c_str(), NULL, NULL, NULL);
+            if (!HasUnicodeArchivePanel())
+                MainWindow->DirHistoryAddPathUnique(1, GetZIPArchive(), currentPath.c_str(), NULL, NULL, NULL);
             UserWorkedOnThisPath = FALSE;
         }
 

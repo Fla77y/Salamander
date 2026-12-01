@@ -598,9 +598,10 @@ void CFilesWindow::DrawBriefDetailedItem(HDC hTgtDC, int itemIndex, RECT* itemRe
         // passing a reconstructed filename into legacy file operations.
         std::wstring unicodeName;
         const bool drawUnicodeName =
-            Is(ptDisk) && UnicodeDiskNames.IsUnsafeAnsiName(f->Name) &&
-            (UnicodeDiskNames.TryGetRow(f->Name, unicodeName) ||
-             UnicodeDiskNames.TryGetLossy(f->Name, unicodeName));
+            TryGetUnicodeArchiveRowName(*f, isDir, unicodeName) ||
+            (Is(ptDisk) && UnicodeDiskNames.IsUnsafeAnsiName(f->Name) &&
+             (UnicodeDiskNames.TryGetRow(f->Name, unicodeName) ||
+              UnicodeDiskNames.TryGetLossy(f->Name, unicodeName)));
         if (drawUnicodeName)
         {
             if ((!isDir || Configuration.SortDirsByExt) &&
@@ -614,6 +615,14 @@ void CFilesWindow::DrawBriefDetailedItem(HDC hTgtDC, int itemIndex, RECT* itemRe
             }
             else
                 nameLen = static_cast<int>(unicodeName.size());
+            // Archive components can exceed the old CFileData capacity.
+            // Never overflow the GDI scratch buffer or split a surrogate.
+            if (nameLen > static_cast<int>(_countof(DrawItemAlpDx)) - 1)
+            {
+                nameLen = static_cast<int>(_countof(DrawItemAlpDx)) - 1;
+                if (unicodeName[nameLen - 1] >= 0xD800 && unicodeName[nameLen - 1] <= 0xDBFF)
+                    --nameLen;
+            }
         }
 
         // set the the applied font, background color and text color
@@ -760,7 +769,9 @@ void CFilesWindow::DrawBriefDetailedItem(HDC hTgtDC, int itemIndex, RECT* itemRe
                         fitChars--;
                     // copy a part of the original string to another buffer
                     int totalCount;
-                    if (fitChars > 0)
+                    if (drawUnicodeName)
+                        totalCount = 0; // the W branch uses its own string
+                    else if (fitChars > 0)
                     {
                         memmove(DrawItemBuff, TransferBuffer, fitChars);
                         // and append "..."

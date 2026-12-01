@@ -463,9 +463,97 @@ const char* WINAPI PanelSalEnumSelection(HWND parent, int enumFiles, BOOL* isDir
     return _PanelSalEnumSelection(enumFiles, NULL, isDir, size, fileData, param, parent, errorOccured);
 }
 
+BOOL CFilesWindow::UnpackUnicodeArchiveRows(const char* targetDir, const int* indexes, int count)
+{
+    if (!HasUnicodeArchivePanel() || !targetDir || !indexes || count <= 0)
+        return FALSE;
+    DWORD error = ERROR_SUCCESS;
+    DWORD published = 0;
+    DWORD cleanup = ERROR_SUCCESS;
+    try
+    {
+        const auto* tree = GetArchiveDir()->GetWidePanelTree();
+        auto* plugin = GetPluginDataForPluginIface();
+        std::size_t directory = 0;
+        std::wstring target;
+        if (!plugin || !tree ||
+            tree->ResolveProjectedDirectory(GetZIPPath(), directory) != ERROR_SUCCESS ||
+            !Salamander::TryGetUnicodePanelDirectory(targetDir, target))
+            error = ERROR_INVALID_DATA;
+        else
+        {
+            std::vector<const CFileData*> rows;
+            std::vector<BOOL> dirs;
+            rows.reserve(count);
+            dirs.reserve(count);
+            CQuadWord total(0, 0);
+            for (int i = 0; i < count; ++i)
+            {
+                const int index = indexes[i];
+                if (index < Dirs->Count || index >= Dirs->Count + Files->Count)
+                {
+                    error = ERROR_NOT_SUPPORTED; // W directory copy policy is not implemented yet
+                    break;
+                }
+                const auto& row = Files->At(index - Dirs->Count);
+                rows.push_back(&row);
+                dirs.push_back(FALSE);
+                total += row.Size;
+            }
+            if (error == ERROR_SUCCESS)
+            {
+                if (!TestFreeSpace(HWindow, targetDir, total, LoadStr(IDS_UNPACKCOPY)))
+                    return FALSE;
+                CSalamanderForOperations operations(this);
+                operations.OpenProgressDialog(LoadStr(IDS_UNPACKCOPY), FALSE, NULL, FALSE);
+                if (!operations.ProgressGetHWND())
+                    error = ERROR_GEN_FAILURE;
+                else
+                {
+                    error = plugin->TryExtractArchivePanelRowsW(&operations, *tree, directory,
+                        rows.data(), dirs.data(), rows.size(), target.c_str(), published, cleanup);
+                    operations.CloseProgressDialog();
+                }
+            }
+        }
+    }
+    catch (const std::bad_alloc&)
+    {
+        error = ERROR_NOT_ENOUGH_MEMORY;
+    }
+    catch (...)
+    {
+        error = ERROR_INVALID_DATA;
+    }
+    if (error == ERROR_SUCCESS && cleanup == ERROR_SUCCESS && published == static_cast<DWORD>(count))
+        return TRUE;
+    if (error != ERROR_CANCELLED || cleanup != ERROR_SUCCESS || published)
+    {
+        char message[1024];
+        const DWORD diagnostic = cleanup != ERROR_SUCCESS ? cleanup :
+                                 error != ERROR_SUCCESS ? error : ERROR_INVALID_DATA;
+        _snprintf_s(message, _TRUNCATE, "%s (0x%08lX; %lu/%d)", GetErrorText(diagnostic),
+                    diagnostic, published, count);
+        SalMessageBox(HWindow, message, LoadStr(IDS_ERRORCOPY), MB_OK | MB_ICONEXCLAMATION);
+    }
+    return FALSE;
+}
+
 void CFilesWindow::UnpackZIPArchive(CFilesWindow* target, BOOL deleteOp, const char* tgtPath)
 {
     CALL_STACK_MESSAGE3("CFilesWindow::UnpackZIPArchive(, %d, %s)", deleteOp, tgtPath);
+    if (HasUnicodeArchivePanel() && deleteOp)
+    {
+        SalMessageBox(HWindow, GetErrorText(ERROR_NOT_SUPPORTED), LoadStr(IDS_ERRORTITLE),
+                      MB_OK | MB_ICONEXCLAMATION);
+        return;
+    }
+    if (HasUnicodeArchivePanel() && target && target->Is(ptDisk) &&
+        strlen(target->GetPath()) >= MAX_PATH)
+    {
+        SalMessageBox(HWindow, LoadStr(IDS_TOOLONGNAME), LoadStr(IDS_ERRORCOPY), MB_OK | MB_ICONEXCLAMATION);
+        return;
+    }
     if (Files->Count + Dirs->Count == 0)
         return;
 
@@ -539,7 +627,18 @@ void CFilesWindow::UnpackZIPArchive(CFilesWindow* target, BOOL deleteOp, const c
                 // build the subject for the dialog
                 BOOL isDir = index < Dirs->Count;
                 CFileData* f = isDir ? &Dirs->At(index) : &Files->At(index - Dirs->Count);
-                AlterFileName(path, f->Name, -1, Configuration.FileNameFormat, 0, index < Dirs->Count);
+                if (HasUnicodeArchivePanel())
+                {
+                    std::wstring name;
+                    std::string exact;
+                    if (TryGetUnicodeArchiveRowName(*f, isDir, name) &&
+                        Salamander::TryMakeExactAnsiPanelPath(name, exact) && exact.size() < MAX_PATH)
+                        strcpy(path, exact.c_str());
+                    else
+                        strcpy(path, "..."); // the ANSI dialog cannot show the exact W subject yet
+                }
+                else
+                    AlterFileName(path, f->Name, -1, Configuration.FileNameFormat, 0, index < Dirs->Count);
                 lstrcpy(expanded, LoadStr(isDir ? IDS_QUESTION_DIRECTORY : IDS_QUESTION_FILE));
             }
         }
@@ -743,8 +842,11 @@ void CFilesWindow::UnpackZIPArchive(CFilesWindow* target, BOOL deleteOp, const c
 
                     //---  actual unpacking
                     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_NORMAL);
-                    if (PackUncompress(MainWindow->HWindow, this, GetZIPArchive(), PluginData.GetInterface(),
-                                       path, GetZIPPath(), PanelSalEnumSelection, &data))
+                    const BOOL unpacked = HasUnicodeArchivePanel()
+                        ? UnpackUnicodeArchiveRows(path, data.Indexes, data.IndexesCount)
+                        : PackUncompress(MainWindow->HWindow, this, GetZIPArchive(), PluginData.GetInterface(),
+                                         path, GetZIPPath(), PanelSalEnumSelection, &data);
+                    if (unpacked)
                     {                        // unpacking succeeded
                         if (tgtPath == NULL) // Only if this is not drag&drop; selection is not cleared there.
                         {

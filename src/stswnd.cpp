@@ -119,11 +119,12 @@ BOOL CStatusWindow::SetSubTexts(DWORD* subTexts, DWORD subTextsCount)
 BOOL CStatusWindow::SetText(const char* txt, int pathLen)
 {
     CALL_STACK_MESSAGE3("CStatusWindow::SetText(%s, %d)", txt, pathLen);
-    if (Text != NULL && strcmp(Text, txt) == 0)
+    if (WideText.empty() && Text != NULL && strcmp(Text, txt) == 0)
     {
         PathLen = pathLen;
         return TRUE;
     }
+    WideText.clear();
     HotTrackItemsMeasured = FALSE;
     HotItem = NULL;
     LastHotItem = NULL;
@@ -131,13 +132,17 @@ BOOL CStatusWindow::SetText(const char* txt, int pathLen)
     int l = (int)strlen(txt) + 1;
     if (Allocated < l)
     {
-        char* newText = (char*)realloc(Text, l);
-        int* newAlpDX = (int*)realloc(AlpDX, l * sizeof(int));
+        char* newText = (char*)malloc(l);
+        int* newAlpDX = (int*)malloc(static_cast<std::size_t>(l) * sizeof(int));
         if (newText == NULL || newAlpDX == NULL)
         {
+            free(newText);
+            free(newAlpDX);
             TRACE_E(LOW_MEMORY);
             return FALSE;
         }
+        free(Text);
+        free(AlpDX);
         Text = newText;
         AlpDX = newAlpDX;
         Allocated = l;
@@ -164,6 +169,35 @@ BOOL CStatusWindow::SetText(const char* txt, int pathLen)
     return TRUE;
 }
 
+BOOL CStatusWindow::SetUnicodeText(const std::wstring& text)
+{
+    if (text.empty() || text.size() >= INT_MAX / 2)
+        return FALSE;
+    if (WideText == text)
+        return TRUE;
+    try
+    {
+        std::wstring owned(text);
+        // Existing layout offsets are in TextLen units. This compatibility
+        // storage is never used for W painting or breadcrumb operations.
+        std::string shadow(text.size(), '?');
+        for (std::size_t i = 0; i < text.size(); ++i)
+            if (text[i] >= 0x20 && text[i] <= 0x7e)
+                shadow[i] = static_cast<char>(text[i]);
+        if (!SetText(shadow.c_str()))
+            return FALSE;
+        WideText.swap(owned);
+        BuildHotTrackItems();
+        if (HWindow)
+            InvalidateRect(HWindow, NULL, FALSE);
+        return TRUE;
+    }
+    catch (...)
+    {
+        return FALSE;
+    }
+}
+
 void CStatusWindow::BuildHotTrackItems()
 {
     CALL_STACK_MESSAGE1("CStatusWindow::BuildHotTrackItems()");
@@ -185,14 +219,18 @@ void CStatusWindow::BuildHotTrackItems()
             int pathLen = (PathLen != -1) ? PathLen : (int)strlen(Text);
             // Obtain the positions of all characters
             SIZE s;
-            GetTextExtentExPoint(dc, Text, TextLen, 0, NULL, AlpDX, &s);
+            if (!WideText.empty())
+                GetTextExtentExPointW(dc, WideText.c_str(), TextLen, 0, NULL, AlpDX, &s);
+            else
+                GetTextExtentExPoint(dc, Text, TextLen, 0, NULL, AlpDX, &s);
 
             // Long disk paths are displayed but not made into clickable
             // breadcrumbs. The legacy click/drag handlers still use fixed
             // MAX_PATH buffers and cannot safely carry these identities.
             // This also prevents large pixel measurements from being narrowed
             // for path segment hit testing.
-            if (FilesWindow->Is(ptDisk) && FilesWindow->HasLongDiskPath())
+            if (!WideText.empty() ||
+                (FilesWindow->Is(ptDisk) && FilesWindow->HasLongDiskPath()))
             {
                 // No hot-track entries; retain AlpDX for clipped rendering.
             }
@@ -972,7 +1010,16 @@ void CStatusWindow::Paint(HDC hdc, BOOL highlightText, BOOL highlightHotTrackOnl
         int textY = (tmpR.top + tmpR.bottom - EnvFontCharHeight + myYOffset) / 2;
 
         // Render the main text if we have any room for it
-        if (TextRect.right > TextRect.left)
+        if (TextRect.right > TextRect.left && !WideText.empty())
+        {
+            SetTextColor(dc, isDirectoryLine && Configuration.ShowPanelCaption
+                ? GetCOLORREF(CurrentColors[activeCaption ? ACTIVE_CAPTION_FG : INACTIVE_CAPTION_FG])
+                : GetSysColor(COLOR_BTNTEXT));
+            RECT wideRect = TextRect;
+            DrawTextW(dc, WideText.c_str(), static_cast<int>(WideText.size()), &wideRect,
+                      DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_PATH_ELLIPSIS);
+        }
+        else if (TextRect.right > TextRect.left)
         {
             // Determine in advance which part of the text should be highlighted; because of ClearType
             // we must exclude it from the normal text drawing
@@ -1702,7 +1749,7 @@ CStatusWindow::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
             else if (Border == blBottom && WholeTextVisible)
                 str = LoadStr(IDS_COPY_DRAG_TEXT);
             else
-                str = Text;
+                str = WideText.empty() ? Text : NULL;
             if (str == NULL)
                 text[0] = 0;
             else

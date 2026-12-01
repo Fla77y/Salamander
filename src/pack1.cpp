@@ -1358,6 +1358,8 @@ BOOL PackUncompress(HWND parent, CFilesWindow* panel, const char* archiveFileNam
                     SalEnumSelection nextName, void* param)
 {
     CALL_STACK_MESSAGE4("PackUncompress(, , %s, , %s, %s, ,)", archiveFileName, targetDir, archiveRoot);
+    if (panel && panel->HasUnicodeArchivePanel())
+        return (*PackErrorHandlerPtr)(parent, IDS_PACKERR_INVALIDNAME);
     // find the correct one according to the table
     int format = PackerFormatConfig.PackIsArchive(archiveFileName);
     // Supported archive not found - error
@@ -1783,6 +1785,8 @@ BOOL PackUnpackOneFile(CFilesWindow* panel, const char* archiveFileName,
 {
     CALL_STACK_MESSAGE5("PackUnpackOneFile(, %s, , %s, , %s, %s, )",
                         archiveFileName, nameInArchive, targetDir, newFileName);
+    if (panel && panel->HasUnicodeArchivePanel())
+        return (*PackErrorHandlerPtr)(NULL, IDS_PACKERR_INVALIDNAME);
 
     // find the correct one according to the table
     int format = PackerFormatConfig.PackIsArchive(archiveFileName);

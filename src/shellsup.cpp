@@ -258,6 +258,12 @@ const char* GetCurrentDir(POINTL& pt, void* param, DWORD* effect, BOOL rButton, 
     CFilesWindow* panel = (CFilesWindow*)param;
     isTgtFile = FALSE; // drop target is not a file yet -> we can still handle the operation ourselves
     tgtType = idtttWindows;
+    if (panel->HasUnicodeArchivePanel())
+    {
+        *effect = DROPEFFECT_NONE;
+        panel->SetDropTarget(-1);
+        return NULL;
+    }
     RECT r;
     GetWindowRect(panel->GetListBoxHWND(), &r);
     int index = panel->GetIndex(pt.x - r.left, pt.y - r.top);
@@ -1442,7 +1448,7 @@ void ShellAction(CFilesWindow* panel, CShellAction action, BOOL useSelection,
     BOOL dragFiles = action == saLeftDragFiles || action == saRightDragFiles;
     if (panel->Is(ptZIPArchive) &&
         (dragFiles || action == saCopyToClipboard) &&
-        strlen(panel->GetZIPPath()) >= MAX_PATH)
+        (panel->HasUnicodeArchivePanel() || strlen(panel->GetZIPPath()) >= MAX_PATH))
     {
         SalMessageBox(panel->HWindow, LoadStr(IDS_TOOLONGNAME), LoadStr(IDS_ERRORTITLE),
                       MB_OK | MB_ICONEXCLAMATION);

@@ -230,6 +230,69 @@ bool CanListExtendedAsciiArchive(IInArchive* archive, UINT32 count, const char* 
 }
 } // namespace
 
+// Called only by the explicitly negotiated V2 host. Read the names
+// from the already-open archive; no duplicate password prompt or fallback
+// after an incomplete W listing. Keep representable short paths and the
+// validated ASCII long-path route on the original code path.
+BOOL C7zClient::ListPanelOrLegacy(const char* archivePath, CSalamanderDirectoryAbstract* dir,
+                                  SalamanderSdk::UnicodeArchivePanelMemberSinkV1 sink, void* context,
+                                  CPluginDataInterface*& pluginData, BOOL& useWide)
+{
+    useWide = FALSE;
+    SetLastError(ERROR_INVALID_PARAMETER);
+    if (!archivePath || !*archivePath || !dir || !sink || !pluginData)
+        return FALSE;
+    try
+    {
+        CMyComPtr<IInArchive> archive;
+        if (!OpenArchive(archivePath, &archive, pluginData->Password))
+            return FALSE;
+        UINT32 count = 0;
+        if (archive->GetNumberOfItems(&count) != S_OK)
+            return Error(IDS_ERROR);
+        const bool extended = CanListExtendedAsciiArchive(archive, count, archivePath);
+        for (UINT32 i = 0; i < count; ++i)
+        {
+            NWindows::NCOM::CPropVariant prop;
+            if (archive->GetProperty(i, kpidPath, &prop) != S_OK ||
+                (prop.vt != VT_EMPTY && prop.vt != VT_BSTR))
+                return Error(IDS_ERROR);
+            if (prop.vt == VT_EMPTY || !prop.bstrVal || !*prop.bstrVal)
+                continue; // existing unnamed-stream fallback
+            if (wcslen(prop.bstrVal) != SysStringLen(prop.bstrVal))
+                return Error(IDS_ERROR);
+            UString original;
+            original.SetFromBstr(prop.bstrVal);
+            const CSysString ansi = GetAnsiString(original);
+            const UString roundTrip = GetUnicodeString(ansi);
+            if (wcscmp(original.Ptr(), roundTrip.Ptr()) != 0 ||
+                (!extended && ansi.Len() > MAX_PATH - 5))
+            {
+                useWide = TRUE;
+                break;
+            }
+        }
+        if (!useWide)
+            return ListOpenedLegacyArchive(archive, count, archivePath, dir, pluginData, FALSE, TRUE);
+
+        pluginData->OwnsWidePanelItems = TRUE;
+        const UString nativeArchive = GetUnicodeString(archivePath);
+        const WCHAR* archiveName = wcsrchr(nativeArchive.Ptr(), L'\\');
+        archiveName = archiveName ? archiveName + 1 : nativeArchive.Ptr();
+        return ListOpenedPanelW(archive, count, archiveName, sink, context);
+    }
+    catch (const std::bad_alloc&)
+    {
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+        return FALSE;
+    }
+    catch (...)
+    {
+        SetLastError(ERROR_INVALID_DATA);
+        return FALSE;
+    }
+}
+
 BOOL C7zClient::ListArchive(const char* fileName, CSalamanderDirectoryAbstract* dir, CPluginDataInterface*& pluginData, UString& password,
                             BOOL requireComplete, BOOL allowExtendedPanelPaths)
 {
@@ -241,8 +304,17 @@ BOOL C7zClient::ListArchive(const char* fileName, CSalamanderDirectoryAbstract* 
     UINT32 numItems = 0;
     if (inArchive->GetNumberOfItems(&numItems) != S_OK)
         return Error(IDS_ERROR);
-    if (allowExtendedPanelPaths && !requireComplete && dir &&
-        CanListExtendedAsciiArchive(inArchive, numItems, fileName))
+    return ListOpenedLegacyArchive(inArchive, numItems, fileName, dir, pluginData,
+                                  requireComplete, allowExtendedPanelPaths);
+}
+
+BOOL C7zClient::ListOpenedLegacyArchive(IInArchive* inArchive, UINT32 numItems, const char* fileName,
+                                       CSalamanderDirectoryAbstract* dir, CPluginDataInterface*& pluginData,
+                                       BOOL requireComplete, BOOL allowExtendedPanelPaths)
+{
+    const bool extended = allowExtendedPanelPaths && !requireComplete && dir &&
+                          CanListExtendedAsciiArchive(inArchive, numItems, fileName);
+    if (extended)
         dir->SetFlags(SALDIRFLAG_EXTENDEDASCIIARCHIVE);
 
     UINT32 i;
@@ -255,7 +327,8 @@ BOOL C7zClient::ListArchive(const char* fileName, CSalamanderDirectoryAbstract* 
         archiveName = fileName;
     for (i = 0; i < numItems; i++)
     {
-        if (!AddFileDir(inArchive, i, dir, pluginData, &reportTooLongPathErr, archiveName, requireComplete) && requireComplete)
+        if (!AddFileDir(inArchive, i, dir, pluginData, &reportTooLongPathErr, archiveName, requireComplete || extended) &&
+            (requireComplete || extended))
         {
             // Never authorize deletion of the source archive on the basis of
             // an incomplete enumeration. Release all accepted plugin data first.
@@ -436,8 +509,11 @@ BOOL ReadWideArchiveMember(IInArchive* archive, const WCHAR* archiveName, UINT32
     if (archive->GetProperty(i, kpidIsDir, &prop) != S_OK || prop.vt != VT_BOOL)
         return FALSE;
     item.IsDirectory = VARIANT_BOOLToBool(prop.boolVal);
-    if (archive->GetProperty(i, kpidSize, &prop) != S_OK ||
-        !::ConvertPropVariantToUInt64(prop, item.UnpackedSize))
+    if (archive->GetProperty(i, kpidSize, &prop) != S_OK)
+        return FALSE;
+    if (item.IsDirectory && prop.vt == VT_EMPTY)
+        item.UnpackedSize = 0;
+    else if (!::ConvertPropVariantToUInt64(prop, item.UnpackedSize))
         return FALSE;
     if (archive->GetProperty(i, kpidPackSize, &prop) != S_OK)
         return FALSE;
@@ -738,6 +814,25 @@ BOOL C7zClient::ListPanelMembersW(const WCHAR* archivePath,
             return Error(IDS_ERROR);
         const WCHAR* archiveName = wcsrchr(archivePath, L'\\');
         archiveName = archiveName ? archiveName + 1 : archivePath;
+        return ListOpenedPanelW(archive, count, archiveName, sink, context);
+    }
+    catch (const std::bad_alloc&)
+    {
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+        return FALSE;
+    }
+    catch (...)
+    {
+        SetLastError(ERROR_INVALID_DATA);
+        return FALSE;
+    }
+}
+
+BOOL C7zClient::ListOpenedPanelW(IInArchive* archive, UINT32 count, const WCHAR* archiveName,
+                                  SalamanderSdk::UnicodeArchivePanelMemberSinkV1 sink, void* context)
+{
+    try
+    {
         for (UINT32 i = 0; i < count; ++i)
         {
             UString path;

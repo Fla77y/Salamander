@@ -5,6 +5,8 @@
 #include "precomp.h"
 
 #include "cfgdlg.h"
+#include "mainwnd.h"
+#include "fileswnd.h"
 #include "zip.h"
 #include "plugins.h"
 #include "pack.h"
@@ -132,6 +134,15 @@ BOOL PackCompress(HWND parent, CFilesWindow* panel, const char* archiveFileName,
 {
     CALL_STACK_MESSAGE5("PackCompress(, , %s, %s, %d, %s, ,)", archiveFileName,
                         archiveRoot, move, sourceDir);
+    // A caller may be the source disk panel, not the destination archive.
+    // Reject a mutation against either live W archive before sending any
+    // snapshot-local compatibility name through the legacy SDK.
+    if (MainWindow &&
+        ((MainWindow->LeftPanel && MainWindow->LeftPanel->HasUnicodeArchivePanel() &&
+          StrICmp(archiveFileName, MainWindow->LeftPanel->GetZIPArchive()) == 0) ||
+         (MainWindow->RightPanel && MainWindow->RightPanel->HasUnicodeArchivePanel() &&
+          StrICmp(archiveFileName, MainWindow->RightPanel->GetZIPArchive()) == 0)))
+        return (*PackErrorHandlerPtr)(parent, IDS_PACKERR_INVALIDNAME);
     // Mutation has not yet been migrated to extended internal paths.
     if (archiveRoot && strlen(archiveRoot) >= MAX_PATH - 1)
         return (*PackErrorHandlerPtr)(parent, IDS_PACKERR_INVALIDNAME);
@@ -578,6 +589,8 @@ BOOL PackDelFromArc(HWND parent, CFilesWindow* panel, const char* archiveFileNam
 {
     CALL_STACK_MESSAGE3("PackDelFromArc(, , %s, , %s, , ,)", archiveFileName, archiveRoot);
 
+    if (panel && panel->HasUnicodeArchivePanel())
+        return (*PackErrorHandlerPtr)(parent, IDS_PACKERR_INVALIDNAME);
     if (archiveRoot && strlen(archiveRoot) >= MAX_PATH - 1)
         return (*PackErrorHandlerPtr)(parent, IDS_PACKERR_INVALIDNAME);
 

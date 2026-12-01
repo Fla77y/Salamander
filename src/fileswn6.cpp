@@ -3059,6 +3059,12 @@ void CFilesWindow::ExecuteFromArchive(int index, BOOL edit, HWND editWithMenuPar
                                       const POINT* editWithMenuPoint)
 {
     CALL_STACK_MESSAGE3("CFilesWindow::ExecuteFromArchive(%d, %d)", index, edit);
+    if (HasUnicodeArchivePanel())
+    {
+        SalMessageBox(HWindow, GetErrorText(ERROR_NOT_SUPPORTED), LoadStr(IDS_ERRORTITLE),
+                      MB_OK | MB_ICONEXCLAMATION);
+        return;
+    }
     if (CheckPath(TRUE) != ERROR_SUCCESS)
         return;
 

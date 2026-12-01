@@ -2947,7 +2947,15 @@ void CFilesWindow::ChangePathToOtherPanelPath()
     {
         if (panel->Is(ptZIPArchive))
         {
-            ChangePathToArchive(panel->GetZIPArchive(), panel->GetZIPPath());
+            if (panel->HasUnicodeArchivePanel())
+            {
+                std::wstring path;
+                if (panel->GetUnicodeArchiveDirectory(path) == ERROR_SUCCESS)
+                    ChangePathToArchive(panel->GetZIPArchive(), "", -1, NULL,
+                                        FALSE, NULL, TRUE, NULL, FALSE, FALSE, FALSE, &path);
+            }
+            else
+                ChangePathToArchive(panel->GetZIPArchive(), panel->GetZIPPath());
         }
         else
         {

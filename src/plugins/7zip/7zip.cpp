@@ -208,9 +208,74 @@ static BOOL WINAPI ListSevenZipPanelW(const WCHAR* archivePath,
     }
 }
 
+static BOOL WINAPI ListSevenZipPanelOrLegacy(const char* archivePath,
+                                           CSalamanderDirectoryAbstract* dir,
+                                           SalamanderSdk::UnicodeArchivePanelMemberSinkV1 sink,
+                                           void* context, BOOL* useWide,
+                                           CPluginDataInterfaceAbstract** pluginData)
+{
+    if (!pluginData || !useWide)
+    {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    *pluginData = NULL;
+    *useWide = FALSE;
+    if (!SalamanderGeneral || !archivePath || !*archivePath || !dir || !sink)
+    {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    try
+    {
+        std::unique_ptr<C7zClient> client(new C7zClient);
+        if (!client)
+        {
+            SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+            return FALSE;
+        }
+        std::unique_ptr<CPluginDataInterface> data(new CPluginDataInterface(client.get()));
+        if (!data)
+        {
+            SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+            return FALSE;
+        }
+        client.release();
+        if (!data->ListPanelOrLegacy(archivePath, dir, sink, context, *useWide))
+        {
+            const DWORD error = GetLastError();
+            dir->Clear(data.get());
+            *useWide = FALSE;
+            SetLastError(error ? error : ERROR_GEN_FAILURE);
+            return FALSE;
+        }
+        *pluginData = data.release();
+        SetLastError(ERROR_SUCCESS);
+        return TRUE;
+    }
+    catch (const std::bad_alloc&)
+    {
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+        return FALSE;
+    }
+    catch (...)
+    {
+        SetLastError(ERROR_INVALID_DATA);
+        return FALSE;
+    }
+}
+
 extern "C" BOOL WINAPI SalamanderPluginQueryUnicodeArchivePanelListing(
     DWORD version, DWORD capacity, SalamanderSdk::UnicodeArchivePanelListingV1* output)
 {
+    if (output && version == SalamanderSdk::UnicodeArchivePanelListingVersion2 &&
+        capacity >= sizeof(SalamanderSdk::UnicodeArchivePanelListingV2))
+    {
+        auto* v2 = reinterpret_cast<SalamanderSdk::UnicodeArchivePanelListingV2*>(output);
+        *v2 = {static_cast<DWORD>(sizeof(*v2)), SalamanderSdk::UnicodeArchivePanelListingVersion2,
+               ListSevenZipPanelOrLegacy};
+        return TRUE;
+    }
     if (!output || version != SalamanderSdk::UnicodeArchivePanelListingVersion1 ||
         capacity < sizeof(SalamanderSdk::UnicodeArchivePanelListingV1))
         return FALSE;
@@ -1662,6 +1727,15 @@ BOOL CPluginDataInterface::ListPanelMembersW(const WCHAR* archivePath,
                                               SalamanderSdk::UnicodeArchivePanelMemberSinkV1 sink, void* context)
 {
     return OwnsWidePanelItems && Client && Client->ListPanelMembersW(archivePath, sink, context, Password);
+}
+
+BOOL CPluginDataInterface::ListPanelOrLegacy(const char* archivePath, CSalamanderDirectoryAbstract* dir,
+                                               SalamanderSdk::UnicodeArchivePanelMemberSinkV1 sink,
+                                               void* context, BOOL& useWide)
+{
+    CPluginDataInterface* self = this;
+    return !OwnsWidePanelItems && Client &&
+           Client->ListPanelOrLegacy(archivePath, dir, sink, context, self, useWide);
 }
 
 void CPluginDataInterface::ReleasePluginData(CFileData& file, BOOL isDir)
