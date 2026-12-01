@@ -11,6 +11,7 @@
 #include "7zclient.h"
 #include "open.h"
 #include "7zthreads.h"
+#include "dialogs.h" // PASSWORD_LEN shared with WM_7ZIP_PASSWORD and CEnterPasswordDialog
 #include "FStreams.h"
 #include "../../common/win32_long_path.h"
 
@@ -560,7 +561,7 @@ public:
                 char pwd[PASSWORD_LEN] = {};
                 if (SendMessage(ProgressWindow, WM_7ZIP, WM_7ZIP_PASSWORD, (LPARAM)pwd) != IDOK)
                     return Fail();
-                Password = GetUnicodeString(pwd);
+                Password = GetUnicodeString(AString(pwd));
                 SecureZeroMemory(pwd, sizeof(pwd));
             }
             StringToBstr(Password, password);
