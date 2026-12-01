@@ -531,31 +531,29 @@ void CFilesWindow::Execute(int index)
                     }
                     else // shorten the path inside the archive
                     {
-                        // we split zip-path into new zip-path and prev-dir
-                        strcpy(path, GetZIPPath());
-                        char* prevDir;
-                        char* s = strrchr(path, '\\'); // zip-path has no redundant backslashes (start/end)
-                        if (s != NULL)                 // format: "beg-path\\dir"
-                        {
-                            *s = 0;
-                            prevDir = s + 1;
-                        }
-                        else // format: "dir"
-                        {
-                            memmove(path + 1, path, strlen(path) + 1);
-                            *path = 0;
-                            prevDir = path + 1;
-                        }
+                        // Split into owned strings: the panel path may change
+                        // during ChangePathToArchive. No in-place memmove.
+                        std::string parentPath(GetZIPPath());
+                        const auto slash = parentPath.find_last_of('\\');
+                        const std::string prevDir = parentPath.substr(slash == std::string::npos ? 0 : slash + 1);
+                        if (slash == std::string::npos)
+                            parentPath.clear();
+                        else
+                            parentPath.resize(slash);
 
-                        // we build shortened path to archive and obtain top index accordingly
-                        strcpy(doublePath, GetZIPArchive());
-                        SalPathAppend(doublePath, path, 2 * MAX_PATH);
-                        int topIndex; // next top index, -1 -> invalid
-                        if (!TopIndexMem.FindAndPop(doublePath, topIndex))
+                        std::string historyPath(GetZIPArchive());
+                        if (!parentPath.empty())
+                        {
+                            historyPath += '\\';
+                            historyPath += parentPath;
+                        }
+                        int topIndex = -1;
+                        if (historyPath.size() >= 2 * MAX_PATH ||
+                            !TopIndexMem.FindAndPop(historyPath.c_str(), topIndex))
                             topIndex = -1;
 
                         // actual path change
-                        if (!ChangePathToArchive(GetZIPArchive(), path, topIndex, prevDir)) // "always false"
+                        if (!ChangePathToArchive(GetZIPArchive(), parentPath.c_str(), topIndex, prevDir.c_str())) // "always false"
                         {                                                                   // failed to shorten path - long jump
                             TopIndexMem.Clear();
                         }
@@ -563,14 +561,17 @@ void CFilesWindow::Execute(int index)
                 }
                 else // subdirectory
                 {
-                    // backup data for TopIndexMem (doublePath + topIndex)
-                    strcpy(doublePath, GetZIPArchive());
-                    SalPathAppend(doublePath, GetZIPPath(), 2 * MAX_PATH);
+                    // Keep the previous path owned across the panel change.
+                    const auto historyPath = GetArchiveDisplayPath();
                     int topIndex = ListBox->GetTopIndex();
 
-                    // new path
-                    strcpy(fullName, GetZIPPath());
-                    if (!SalPathAppend(fullName, dir->Name, MAX_PATH))
+                    std::string nextPath(GetZIPPath());
+                    if (!nextPath.empty())
+                        nextPath += '\\';
+                    nextPath += dir->Name;
+                    // Legacy extraction, mutation and other consumers have
+                    // not yet been migrated. Do not lift this gate here.
+                    if (nextPath.size() >= MAX_PATH)
                     {
                         SalMessageBox(HWindow, LoadStr(IDS_TOOLONGNAME), LoadStr(IDS_ERRORCHANGINGDIR),
                                       MB_OK | MB_ICONEXCLAMATION);
@@ -578,9 +579,10 @@ void CFilesWindow::Execute(int index)
                     else
                     {
                         BOOL noChange;
-                        if (ChangePathToArchive(GetZIPArchive(), fullName, -1, NULL, FALSE, &noChange)) // "always true"
+                        if (ChangePathToArchive(GetZIPArchive(), nextPath.c_str(), -1, NULL, FALSE, &noChange)) // "always true"
                         {
-                            TopIndexMem.Push(doublePath, topIndex); // we remember top index for return
+                            if (historyPath.size() < 2 * MAX_PATH)
+                                TopIndexMem.Push(historyPath.c_str(), topIndex); // we remember top index for return
                         }
                         else
                         {

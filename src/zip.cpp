@@ -1075,14 +1075,15 @@ BOOL CSalamanderGeneral::GetPanelPath(int panel, char* buffer, int bufferSize, i
         {
             if (type != NULL)
                 *type = PATH_TYPE_ARCHIVE;
-            offset = (int)strlen(p->GetZIPArchive());
-            memcpy(buf, p->GetZIPArchive(), offset + 1);
-            if (p->GetZIPPath()[0] != 0)
-            {
-                if (p->GetZIPPath()[0] != '\\')
-                    strcpy(buf + offset, "\\");
-                strcat(buf + offset, p->GetZIPPath());
-            }
+            if (bufferSize == 0)
+                return TRUE;
+            const auto archivePath = p->GetArchiveDisplayPath();
+            if (bufferSize < 0 || !buffer || archivePath.size() >= static_cast<size_t>(bufferSize))
+                return FALSE;
+            memcpy(buffer, archivePath.c_str(), archivePath.size() + 1);
+            if (archiveOrFS != NULL)
+                *archiveOrFS = buffer + strlen(p->GetZIPArchive());
+            return TRUE;
         }
         else
         {

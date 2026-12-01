@@ -40,7 +40,7 @@ CFilesWindowAncestor::CFilesWindowAncestor()
 
     ArchiveDir = NULL;
     ZIPArchive[0] = 0;
-    ZIPPath[0] = 0;
+    ZIPPath.clear();
 
     PluginFS.Init(NULL, NULL, NULL, NULL, NULL, NULL, -1, 0, 0, 0);
     PluginFSDir = NULL;
@@ -168,7 +168,7 @@ BOOL CFilesWindowAncestor::IsPathFromActiveFS(const char* fsName, char* fsUserPa
 BOOL CFilesWindowAncestor::GetGeneralPath(char* buf, int bufSize, BOOL convertFSPathToExternal)
 {
     CALL_STACK_MESSAGE_NONE
-    if (bufSize == 0)
+    if (!buf || bufSize <= 0)
         return FALSE;
     BOOL ret = TRUE;
     char buf2[2 * MAX_PATH];
@@ -187,21 +187,12 @@ BOOL CFilesWindowAncestor::GetGeneralPath(char* buf, int bufSize, BOOL convertFS
     {
         if (Is(ptZIPArchive))
         {
-            strcpy(buf2, GetZIPArchive());
-            if (GetZIPPath()[0] != 0)
-            {
-                if (GetZIPPath()[0] != '\\')
-                    strcat(buf2, "\\");
-                strcat(buf2, GetZIPPath());
-            }
-            int l = (int)strlen(buf2);
-            if (l >= bufSize)
-            {
-                l = bufSize - 1;
-                ret = FALSE;
-            }
-            memcpy(buf, buf2, l);
-            buf[l] = 0;
+            const auto archivePath = GetArchiveDisplayPath();
+            const size_t capacity = static_cast<size_t>(bufSize - 1);
+            const size_t length = archivePath.size() > capacity ? capacity : archivePath.size();
+            memcpy(buf, archivePath.data(), length);
+            buf[length] = 0;
+            ret = length == archivePath.size();
         }
         else
         {
@@ -353,7 +344,7 @@ CFilesWindowAncestor::GetArchiveDirFiles(const char* zipPath)
 {
     CALL_STACK_MESSAGE_NONE
     if (zipPath == NULL)
-        zipPath = ZIPPath;
+        zipPath = ZIPPath.c_str();
     return ArchiveDir->GetFiles(zipPath);
 }
 
@@ -362,7 +353,7 @@ CFilesWindowAncestor::GetArchiveDirDirs(const char* zipPath)
 {
     CALL_STACK_MESSAGE_NONE
     if (zipPath == NULL)
-        zipPath = ZIPPath;
+        zipPath = ZIPPath.c_str();
     return ArchiveDir->GetDirs(zipPath);
 }
 
@@ -391,11 +382,22 @@ void CFilesWindowAncestor::SetZIPPath(const char* path)
     CALL_STACK_MESSAGE_NONE
     if (*path == '\\')
         path++; // ZIPPath will not start with '\\'
-    int l = (int)strlen(path);
-    if (l > 0 && path[l - 1] == '\\')
-        l--; // ZIPPath will not end with '\\'
-    memcpy(ZIPPath, path, l);
-    ZIPPath[l] = 0;
+    size_t length = strlen(path);
+    if (length > 0 && path[length - 1] == '\\')
+        --length; // ZIPPath will not end with '\\'
+    ZIPPath.assign(path, length);
+}
+
+std::string CFilesWindowAncestor::GetArchiveDisplayPath() const
+{
+    std::string result(ZIPArchive);
+    if (!ZIPPath.empty())
+    {
+        if (ZIPPath.front() != '\\')
+            result += '\\';
+        result += ZIPPath;
+    }
+    return result;
 }
 
 void CFilesWindowAncestor::SetZIPArchive(const char* archive)
@@ -1708,17 +1710,12 @@ void CFilesWindow::DirectoryLineSetText()
 {
     CALL_STACK_MESSAGE1("CFilesWindow::DirectoryLineSetText()");
     char ZIPbuf[2 * MAX_PATH];
+    std::string archivePath;
     const char* path = NULL;
     if (Is(ptZIPArchive))
     {
-        strcpy(ZIPbuf, GetZIPArchive());
-        if (GetZIPPath()[0] != 0)
-        {
-            if (GetZIPPath()[0] != '\\')
-                strcat(ZIPbuf, "\\");
-            strcat(ZIPbuf, GetZIPPath());
-        }
-        path = ZIPbuf;
+        archivePath = GetArchiveDisplayPath();
+        path = archivePath.c_str();
         PathHistory->AddPath(1, GetZIPArchive(), GetZIPPath(), NULL, NULL);
     }
     else
@@ -1757,9 +1754,21 @@ void CFilesWindow::DirectoryLineSetText()
         return;
     }
 
+    if (FilterEnabled && Is(ptZIPArchive))
+    {
+        // Keep the existing filter caption and its path offset, without
+        // concatenating archive and filter paths into a fixed stack array.
+        const int pathLen = static_cast<int>(archivePath.size());
+        if (archivePath.empty() || archivePath.back() != '\\')
+            archivePath += '\\';
+        archivePath += Filter.GetMasksString();
+        DirectoryLine->SetText(archivePath.c_str(), pathLen);
+        return;
+    }
+
     if (FilterEnabled)
     {
-        char buf[3 * MAX_PATH]; // zip path (2x) + filter (1x) = 3x MAX_PATH
+        char buf[3 * MAX_PATH]; // disk/FS path plus filter
         int pathLen = (int)strlen(path);
         if (Is(ptDisk) || Is(ptZIPArchive))
         {

@@ -491,7 +491,7 @@ private:
     // when browsing an archive:
     CSalamanderDirectory* ArchiveDir; // content of the open archive; basic data - array of CFileData
     char ZIPArchive[MAX_PATH];        // path to the open archive
-    char ZIPPath[MAX_PATH];           // path inside the open archive
+    std::string ZIPPath;             // owned path inside the open archive; legacy entry limits still apply
     FILETIME ZIPArchiveDate;          // archive date (used for the ".." date and during refresh)
     CQuadWord ZIPArchiveSize;         // archive size - used to detect archive changes
 
@@ -562,7 +562,9 @@ public:
     UINT GetPathDriveType() { return DriveType; }
     CSalamanderDirectory* GetArchiveDir() { return ArchiveDir; }
     const char* GetZIPArchive() { return ZIPArchive; }
-    const char* GetZIPPath() { return ZIPPath; }
+    const char* GetZIPPath() { return ZIPPath.c_str(); }
+    // Compose the legacy archive display path without an intermediate fixed buffer.
+    std::string GetArchiveDisplayPath() const;
     FILETIME GetZIPArchiveDate() { return ZIPArchiveDate; }
     BOOL IsSameZIPArchiveSize(const CQuadWord& size) { return ZIPArchiveSize == size; }
     CQuadWord GetZIPArchiveSize() { return ZIPArchiveSize; }
