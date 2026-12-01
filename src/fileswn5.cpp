@@ -941,7 +941,7 @@ void CFilesWindow::ViewFile(char* name, BOOL altView, DWORD handlerID, int enumF
     // if viewing/editing from the panel, obtain the full long name
     BOOL useDiskCache = FALSE;          // TRUE only for ZIP; uses the disk cache
     BOOL arcCacheCacheCopies = TRUE;    // cache copies in disk-cache unless the archiver plugin requests otherwise
-    char dcFileName[3 * MAX_PATH + 50]; // ZIP: name for disk-cache
+    std::string dcFileName; // ZIP: owned disk-cache key
     if (name == NULL)
     {
         int i = GetCaretIndex();
@@ -1051,16 +1051,17 @@ void CFilesWindow::ViewFile(char* name, BOOL altView, DWORD handlerID, int enumF
                 if (Is(ptZIPArchive))
                 {
                     useDiskCache = TRUE;
-                    StrICpy(dcFileName, GetZIPArchive()); // the archive file name should be compared case-insensitively (Windows file system), so we always convert it to lowercase
-                    if (GetZIPPath()[0] != 0)
-                    {
-                        if (GetZIPPath()[0] != '\\')
-                            strcat(dcFileName, "\\");
-                        strcat(dcFileName, GetZIPPath());
-                    }
-                    if (dcFileName[strlen(dcFileName) - 1] != '\\')
-                        strcat(dcFileName, "\\");
-                    strcat(dcFileName, f->Name);
+                    // Only the physical Windows archive path is case-insensitive.
+                    // Keep the relative member name and cache key independently owned.
+                    char archivePrefix[MAX_PATH];
+                    StrICpy(archivePrefix, GetZIPArchive());
+                    std::string nameInArchive(GetZIPPath());
+                    if (!nameInArchive.empty())
+                        nameInArchive += '\\';
+                    nameInArchive += f->Name;
+                    dcFileName = archivePrefix;
+                    dcFileName += '\\';
+                    dcFileName += nameInArchive;
 
                     // setting disk-cache for the plugin (standard values change only for the plugin)
                     char arcCacheTmpPath[MAX_PATH];
@@ -1084,9 +1085,6 @@ void CFilesWindow::ViewFile(char* name, BOOL altView, DWORD handlerID, int enumF
                         }
                     }
 
-                    char nameInArchive[2 * MAX_PATH];
-                    strcpy(nameInArchive, dcFileName + strlen(GetZIPArchive()) + 1);
-
                     // besides itself, compare the file with all the others and look for a case-sensitive identical name;
                     // if it exists, these two files must be distinguished in the disk-cache; I chose
                     // an allocated Name address - in opposite panels with the same archive the disk-cache won't be used,
@@ -1099,7 +1097,9 @@ void CFilesWindow::ViewFile(char* name, BOOL altView, DWORD handlerID, int enumF
                             CFileData* f2 = &Files->At(x);
                             if (strcmp(f2->Name, f->Name) == 0)
                             {
-                                sprintf(dcFileName + strlen(dcFileName), ":0x%p", f->Name);
+                                char suffix[50];
+                                sprintf_s(suffix, ":0x%p", f->Name);
+                                dcFileName += suffix;
                                 break;
                             }
                         }
@@ -1114,7 +1114,7 @@ void CFilesWindow::ViewFile(char* name, BOOL altView, DWORD handlerID, int enumF
                         lstrcpyn(validTmpName, f->Name, MAX_PATH);
                         SalMakeValidFileNameComponent(validTmpName);
                     }
-                    name = (char*)DiskCache.GetName(dcFileName,
+                    name = (char*)DiskCache.GetName(dcFileName.c_str(),
                                                     validTmpName[0] != 0 ? validTmpName : f->Name,
                                                     &exists, FALSE,
                                                     arcCacheTmpPath[0] != 0 ? arcCacheTmpPath : NULL,
@@ -1139,7 +1139,7 @@ void CFilesWindow::ViewFile(char* name, BOOL altView, DWORD handlerID, int enumF
                         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_NORMAL);
                         HCURSOR oldCur = SetCursor(LoadCursor(NULL, IDC_WAIT));
                         BOOL renamingNotSupported = FALSE;
-                        if (PackUnpackOneFile(this, GetZIPArchive(), PluginData.GetInterface(), nameInArchive, f, tmpPath,
+                        if (PackUnpackOneFile(this, GetZIPArchive(), PluginData.GetInterface(), nameInArchive.c_str(), f, tmpPath,
                                               validTmpName[0] == 0 ? NULL : validTmpName,
                                               validTmpName[0] == 0 ? NULL : &renamingNotSupported))
                         {
@@ -1154,7 +1154,7 @@ void CFilesWindow::ViewFile(char* name, BOOL altView, DWORD handlerID, int enumF
                                 SalGetFileSize(file, size, err); // ignore errors; file size isn't that important
                                 HANDLES(CloseHandle(file));
                             }
-                            DiskCache.NamePrepared(dcFileName, size);
+                            DiskCache.NamePrepared(dcFileName.c_str(), size);
                         }
                         else
                         {
@@ -1165,7 +1165,7 @@ void CFilesWindow::ViewFile(char* name, BOOL altView, DWORD handlerID, int enumF
                                               LoadStr(IDS_ERRORTITLE), MB_OK | MB_ICONEXCLAMATION);
                             }
                             SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
-                            DiskCache.ReleaseName(dcFileName, FALSE); // not unpacked, nothing to cache
+                            DiskCache.ReleaseName(dcFileName.c_str(), FALSE); // not unpacked, nothing to cache
                             EndStopRefresh();                         // snooper will start again now
                             return;
                         }
@@ -1213,11 +1213,11 @@ void CFilesWindow::ViewFile(char* name, BOOL altView, DWORD handlerID, int enumF
     {
         if (lock != NULL) // ensure association between the viewer and disk-cache
         {
-            DiskCache.AssignName(dcFileName, lock, lockOwner, arcCacheCacheCopies ? crtCache : crtDirect);
+            DiskCache.AssignName(dcFileName.c_str(), lock, lockOwner, arcCacheCacheCopies ? crtCache : crtDirect);
         }
         else // viewer did not open or has no "lock" object; try to at least keep the file in the disk cache
         {
-            DiskCache.ReleaseName(dcFileName, arcCacheCacheCopies);
+            DiskCache.ReleaseName(dcFileName.c_str(), arcCacheCacheCopies);
         }
     }
 }

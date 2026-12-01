@@ -3080,7 +3080,7 @@ void CFilesWindow::ExecuteFromArchive(int index, BOOL edit, HWND editWithMenuPar
     }
 
     //---  get the full long name
-    char dcFileName[2 * MAX_PATH]; // ZIP: name for disk cache
+    std::string dcFileName; // ZIP: owned disk-cache key
     CFileData* f = &Files->At(index - Dirs->Count);
 
     if (!SalIsValidFileNameComponent(f->Name))
@@ -3107,9 +3107,15 @@ void CFilesWindow::ExecuteFromArchive(int index, BOOL edit, HWND editWithMenuPar
         }
     }
 
-    StrICpy(dcFileName, GetZIPArchive()); // the archive file name should be compared case-insensitively (Windows file system), so we always convert it to lowercase
-    SalPathAppend(dcFileName, GetZIPPath(), 2 * MAX_PATH);
-    SalPathAppend(dcFileName, f->Name, 2 * MAX_PATH);
+    char archivePrefix[MAX_PATH];
+    StrICpy(archivePrefix, GetZIPArchive());
+    std::string nameInArchive(GetZIPPath());
+    if (!nameInArchive.empty())
+        nameInArchive += '\\';
+    nameInArchive += f->Name;
+    dcFileName = archivePrefix;
+    dcFileName += '\\';
+    dcFileName += nameInArchive;
 
     // disk-cache settings for the plugin (default values change only for plugins)
     char arcCacheTmpPath[MAX_PATH];
@@ -3140,7 +3146,7 @@ void CFilesWindow::ExecuteFromArchive(int index, BOOL edit, HWND editWithMenuPar
     DWORD attr = -1;
     memset(&lastWrite, 0, sizeof(lastWrite));
     int errorCode;
-    char* name = (char*)DiskCache.GetName(dcFileName, f->Name, &exists, FALSE,
+    char* name = (char*)DiskCache.GetName(dcFileName.c_str(), f->Name, &exists, FALSE,
                                           arcCacheTmpPath[0] != 0 ? arcCacheTmpPath : NULL,
                                           plugin != NULL, plugin, &errorCode);
     if (name == NULL)
@@ -3165,7 +3171,7 @@ void CFilesWindow::ExecuteFromArchive(int index, BOOL edit, HWND editWithMenuPar
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_NORMAL);
         HCURSOR oldCur = SetCursor(LoadCursor(NULL, IDC_WAIT));
         if (PackUnpackOneFile(this, GetZIPArchive(), PluginData.GetInterface(),
-                              dcFileName + strlen(GetZIPArchive()) + 1, f, tmpPath,
+                              nameInArchive.c_str(), f, tmpPath,
                               NULL, NULL))
         {
             SetCursor(oldCur);
@@ -3182,14 +3188,14 @@ void CFilesWindow::ExecuteFromArchive(int index, BOOL edit, HWND editWithMenuPar
                     strcpy(dosName, data.cAlternateFileName);
             }
 
-            DiskCache.NamePrepared(dcFileName, fileSize);
+            DiskCache.NamePrepared(dcFileName.c_str(), fileSize);
             EndStopRefresh(); // the snooper resumes now
         }
         else
         {
             SetCursor(oldCur);
             SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
-            DiskCache.ReleaseName(dcFileName, FALSE); // not unpacked, nothing to cache
+            DiskCache.ReleaseName(dcFileName.c_str(), FALSE); // not unpacked, nothing to cache
             EndStopRefresh();                         // the snooperresumes now
             return;
         }
@@ -3242,11 +3248,11 @@ void CFilesWindow::ExecuteFromArchive(int index, BOOL edit, HWND editWithMenuPar
 
     if (UnpackedAssocFiles.AddFile(GetZIPArchive(), GetZIPPath(), buf, s, dosName, lastWrite, fileSize, attr))
     {                                                                         // this file doesn't have the disk-cache 'lock' object ExecuteAssocEvent yet
-        DiskCache.AssignName(dcFileName, ExecuteAssocEvent, FALSE, crtCache); // arcCacheCacheCopies has no effect - caching continues until the archive is closed, and we will not unpack earlier
+        DiskCache.AssignName(dcFileName.c_str(), ExecuteAssocEvent, FALSE, crtCache); // arcCacheCacheCopies has no effect - caching continues until the archive is closed, and we will not unpack earlier
     }
     else
     { // it is unnecessary to add the same 'lock' object to a tmp file
-        DiskCache.ReleaseName(dcFileName, FALSE);
+        DiskCache.ReleaseName(dcFileName.c_str(), FALSE);
     }
     AssocUsed = TRUE;
 }

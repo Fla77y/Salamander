@@ -2255,9 +2255,8 @@ BOOL CFilesWindow::ChangePathToArchive(const char* archive, const char* archiveP
     // we make backup copies
     char backup1[MAX_PATH];
     lstrcpyn(backup1, archive, MAX_PATH);
-    char backup2[MAX_PATH];
-    lstrcpyn(backup2, archivePath, MAX_PATH);
-    archivePath = backup2;
+    const std::string backup2(archivePath);
+    archivePath = backup2.c_str();
     char backup3[MAX_PATH];
     if (suggestedFocusName != NULL)
     {
@@ -2417,13 +2416,11 @@ BOOL CFilesWindow::ChangePathToArchive(const char* archive, const char* archiveP
                     BOOL isTheSamePath = FALSE; // TRUE = the path doesn't change
                     if (Is(ptZIPArchive) && StrICmp(GetZIPArchive(), archive) == 0)
                     {
-                        char buf[MAX_PATH];
-                        strcpy(buf, *archivePath == '\\' ? archivePath + 1 : archivePath);
-                        char* end = buf + strlen(buf);
-                        if (end > buf && *(end - 1) == '\\')
-                            *--end = 0;
+                        std::string requested(*archivePath == '\\' ? archivePath + 1 : archivePath);
+                        if (!requested.empty() && requested.back() == '\\')
+                            requested.pop_back();
 
-                        if (GetArchiveDir()->SalDirStrCmp(buf, GetZIPPath()) == 0)
+                        if (GetArchiveDir()->SalDirStrCmp(requested.c_str(), GetZIPPath()) == 0)
                             isTheSamePath = TRUE;
                     }
 
@@ -2560,12 +2557,11 @@ BOOL CFilesWindow::ChangePathToArchive(const char* archive, const char* archiveP
     }
 
     // we find a path in the archive that still exists (original or shortened)
-    strcpy(path, *archivePath == '\\' ? archivePath + 1 : archivePath);
-    char* end = path + strlen(path);
-    if (end > path && *(end - 1) == '\\')
-        *--end = 0;
+    std::string requested(*archivePath == '\\' ? archivePath + 1 : archivePath);
+    if (!requested.empty() && requested.back() == '\\')
+        requested.pop_back();
 
-    if (sameArch && GetArchiveDir()->SalDirStrCmp(path, GetZIPPath()) == 0) // the new path matches the current one
+    if (sameArch && GetArchiveDir()->SalDirStrCmp(requested.c_str(), GetZIPPath()) == 0) // the new path matches the current one
     {
         // call CommonRefresh so 'suggestedTopIndex' and 'suggestedFocusName' aren't ignored
         CommonRefresh(HWindow, suggestedTopIndex, suggestedFocusName, refreshListBox, FALSE, isRefresh);
@@ -2577,29 +2573,19 @@ BOOL CFilesWindow::ChangePathToArchive(const char* archive, const char* archiveP
     }
 
     // save the current path in the archive
-    char currentPath[MAX_PATH];
-    strcpy(currentPath, GetZIPPath());
+    const std::string currentPath(GetZIPPath());
 
-    SetZIPPath(path);
+    SetZIPPath(requested.c_str());
     BOOL ok = TRUE;
-    char* fileName = NULL;
+    std::string fileName;
     BOOL useFileName = FALSE;
-    while (path[0] != 0 && GetArchiveDirFiles() == NULL)
+    while (!requested.empty() && GetArchiveDirFiles() == NULL)
     {
-        end = strrchr(path, '\\');
-        useFileName = (canFocusFileName && suggestedFocusName == NULL && fileName == NULL); // allow focusing the file + no external focus + only for the first shortening
-        if (end != NULL)
-        {
-            *end = 0;
-            fileName = end + 1;
-        }
-        else
-        {
-            memmove(path + 1, path, strlen(path) + 1);
-            fileName = path + 1;
-            path[0] = 0;
-        }
-        SetZIPPath(path);
+        const auto slash = requested.find_last_of('\\');
+        useFileName = (canFocusFileName && suggestedFocusName == NULL && ok); // only the first shortening may focus a file
+        fileName = requested.substr(slash == std::string::npos ? 0 : slash + 1);
+        requested.resize(slash == std::string::npos ? 0 : slash);
+        SetZIPPath(requested.c_str());
         ok = FALSE;
 
         if (!sameArch)
@@ -2609,7 +2595,7 @@ BOOL CFilesWindow::ChangePathToArchive(const char* archive, const char* archiveP
         }
     }
 
-    if (!useFileName && sameArch && GetArchiveDir()->SalDirStrCmp(currentPath, GetZIPPath()) == 0) // we're not focusing a file and the shortened path matches the current one
+    if (!useFileName && sameArch && GetArchiveDir()->SalDirStrCmp(currentPath.c_str(), GetZIPPath()) == 0) // we're not focusing a file and the shortened path matches the current one
     {                                                                                              // occurs for example when attempting to enter an inaccessible directory (immediate return)
         EndStopRefresh();
         if (setWait)
@@ -2629,7 +2615,7 @@ BOOL CFilesWindow::ChangePathToArchive(const char* archive, const char* archiveP
     }
 
     // must succeed (at least the archive root always exists)
-    CommonRefresh(HWindow, suggestedTopIndex, useFileName ? fileName : suggestedFocusName,
+    CommonRefresh(HWindow, suggestedTopIndex, useFileName ? fileName.c_str() : suggestedFocusName,
                   refreshListBox, TRUE, isRefresh);
 
     if (refreshListBox && !ok && useFileName && GetCaretIndex() == 0)
@@ -2645,11 +2631,11 @@ BOOL CFilesWindow::ChangePathToArchive(const char* archive, const char* archiveP
     // we add the path we just left (paths inside the archive don't close,
     // so DirHistoryAddPathUnique wasn't called yet) + only if it's not the current
     // path (happens only when focusing a file)
-    if (sameArch && GetArchiveDir()->SalDirStrCmp(currentPath, GetZIPPath()) != 0)
+    if (sameArch && GetArchiveDir()->SalDirStrCmp(currentPath.c_str(), GetZIPPath()) != 0)
     {
         if (UserWorkedOnThisPath)
         {
-            MainWindow->DirHistoryAddPathUnique(1, GetZIPArchive(), currentPath, NULL, NULL, NULL);
+            MainWindow->DirHistoryAddPathUnique(1, GetZIPArchive(), currentPath.c_str(), NULL, NULL, NULL);
             UserWorkedOnThisPath = FALSE;
         }
 

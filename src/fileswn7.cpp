@@ -4,6 +4,8 @@
 
 #include "precomp.h"
 
+#include <vector>
+
 #include "cfgdlg.h"
 #include "mainwnd.h"
 #include "plugins.h"
@@ -790,21 +792,27 @@ void CFilesWindow::UnpackZIPArchive(CFilesWindow* target, BOOL deleteOp, const c
                                                     &dirsCount, &filesCount);
                         if (dirsCount + filesCount > 0)
                         {
-                            char name[2 * MAX_PATH];
-                            strcpy(name, GetZIPArchive());
-                            if (GetZIPPath()[0] != 0)
+                            int res = IDCANCEL;
+                            try
                             {
-                                if (GetZIPPath()[0] != '\\')
-                                    strcat(name, "\\");
-                                strcat(name, GetZIPPath());
+                                std::string name = GetArchiveDisplayPath();
+                                name += '\\';
+                                name += Dirs->At(data.Indexes[i]).Name;
+                                const char* format = LoadStr(IDS_NONEMPTYDIRDELCONFIRM);
+                                const int length = _scprintf(format, name.c_str());
+                                if (length >= 0)
+                                {
+                                    std::vector<char> text(static_cast<size_t>(length) + 1);
+                                    if (sprintf_s(text.data(), text.size(), format, name.c_str()) == length)
+                                        res = SalMessageBox(HWindow, text.data(), LoadStr(IDS_QUESTION),
+                                                            MB_YESNOCANCEL | MB_ICONQUESTION);
+                                }
                             }
-                            strcat(name, "\\");
-                            strcat(name, Dirs->At(data.Indexes[i]).Name);
-
-                            char text[2 * MAX_PATH + 100];
-                            sprintf(text, LoadStr(IDS_NONEMPTYDIRDELCONFIRM), name);
-                            int res = SalMessageBox(HWindow, text, LoadStr(IDS_QUESTION),
-                                                    MB_YESNOCANCEL | MB_ICONQUESTION);
+                            catch (...)
+                            {
+                                // Never delete after a failed confirmation preparation.
+                                TRACE_E("Unable to prepare archive directory deletion confirmation.");
+                            }
                             if (res == IDCANCEL)
                             {
                                 cancel = TRUE;
