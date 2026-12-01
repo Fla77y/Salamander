@@ -18,6 +18,7 @@
 #include "common/win32_plugin_module_path.h"
 #include "plugins/shared/spl_unicode.h"
 #include "common/unicode_archive_snapshot.h"
+#include <tuple>
 
 CPlugins Plugins;
 
@@ -3947,6 +3948,208 @@ DWORD CPluginData::TryListArchiveMembersW(const WCHAR* archivePath, Salamander::
     LeavePlugin();
     if (result != ERROR_SUCCESS)
         snapshot.Clear();
+    return result;
+}
+
+namespace
+{
+// The sink writes ONLY through the caller's already-owned staging handles.
+// In particular, decoder callbacks never resolve a name, reopen a path,
+// prompt the user, publish a destination, or close a borrowed handle.
+class CUnicodeArchiveStagingSink
+{
+    struct Entry
+    {
+        HANDLE File;
+        ULONGLONG Size;
+        ULONGLONG Written = 0;
+        bool Complete = false;
+    };
+    std::map<DWORD, Entry> Entries;
+    DWORD Error = ERROR_SUCCESS;
+    SRWLOCK Lock = SRWLOCK_INIT;
+
+    struct Guard
+    {
+        SRWLOCK* Lock;
+        explicit Guard(SRWLOCK* lock) : Lock(lock) { AcquireSRWLockExclusive(Lock); }
+        ~Guard() { ReleaseSRWLockExclusive(Lock); }
+    };
+
+    HRESULT Fail(DWORD error)
+    {
+        if (Error == ERROR_SUCCESS)
+            Error = error ? error : ERROR_GEN_FAILURE;
+        return HRESULT_FROM_WIN32(Error);
+    }
+
+    static HRESULT WINAPI Write(void* context, DWORD index, const void* data, DWORD size)
+    {
+        if (!context)
+            return E_INVALIDARG;
+        auto& self = *static_cast<CUnicodeArchiveStagingSink*>(context);
+        Guard guard(&self.Lock);
+        if (self.Error != ERROR_SUCCESS)
+            return HRESULT_FROM_WIN32(self.Error);
+        const auto found = self.Entries.find(index);
+        if (found == self.Entries.end() || found->second.Complete ||
+            (size != 0 && !data))
+            return self.Fail(ERROR_INVALID_DATA);
+        auto& entry = found->second;
+        if (entry.Written > entry.Size || size > entry.Size - entry.Written)
+            return self.Fail(ERROR_INVALID_DATA);
+
+        const BYTE* bytes = static_cast<const BYTE*>(data);
+        DWORD remaining = size;
+        while (remaining)
+        {
+            DWORD written = 0;
+            const DWORD chunk = remaining > 4u * 1024u * 1024u ? 4u * 1024u * 1024u : remaining;
+            if (!WriteFile(entry.File, bytes, chunk, &written, NULL))
+                return self.Fail(GetLastError());
+            if (!written || written > chunk)
+                return self.Fail(ERROR_WRITE_FAULT);
+            entry.Written += written;
+            bytes += written;
+            remaining -= written;
+        }
+        return S_OK;
+    }
+
+    static HRESULT WINAPI Complete(void* context, DWORD index)
+    {
+        if (!context)
+            return E_INVALIDARG;
+        auto& self = *static_cast<CUnicodeArchiveStagingSink*>(context);
+        Guard guard(&self.Lock);
+        if (self.Error != ERROR_SUCCESS)
+            return HRESULT_FROM_WIN32(self.Error);
+        const auto found = self.Entries.find(index);
+        if (found == self.Entries.end() || found->second.Complete ||
+            found->second.Written != found->second.Size)
+            return self.Fail(ERROR_INVALID_DATA);
+
+        auto& entry = found->second;
+        LARGE_INTEGER size{};
+        if (!GetFileSizeEx(entry.File, &size))
+            return self.Fail(GetLastError());
+        if (size.QuadPart < 0 || static_cast<ULONGLONG>(size.QuadPart) != entry.Size)
+            return self.Fail(ERROR_INVALID_DATA);
+        if (!FlushFileBuffers(entry.File))
+            return self.Fail(GetLastError());
+        entry.Complete = true;
+        return S_OK;
+    }
+
+public:
+    DWORD Initialize(const SalamanderSdk::UnicodeArchiveMemberV1* expected,
+                     const HANDLE* files, DWORD count)
+    {
+        if (!expected || !files || !count || count > INT_MAX)
+            return ERROR_INVALID_PARAMETER;
+
+        // Detect distinct handles referring to the same file, not just
+        // repeated handle values. No decoder callbacks before all checks.
+        std::map<std::tuple<DWORD, DWORD, DWORD>, bool> identities;
+        for (DWORD i = 0; i < count; ++i)
+        {
+            const auto& member = expected[i];
+            const HANDLE file = files[i];
+            if (member.Size != sizeof(member) || !member.Path || !*member.Path ||
+                member.IsDirectory || member.IsAnti ||
+                !file || file == INVALID_HANDLE_VALUE)
+                return ERROR_INVALID_PARAMETER;
+            if (GetFileType(file) != FILE_TYPE_DISK)
+                return ERROR_INVALID_HANDLE;
+
+            BY_HANDLE_FILE_INFORMATION info{};
+            if (!GetFileInformationByHandle(file, &info))
+                return GetLastError();
+            if ((info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) ||
+                info.nNumberOfLinks != 1 || (!info.nFileIndexHigh && !info.nFileIndexLow) ||
+                info.nFileSizeHigh || info.nFileSizeLow)
+                return ERROR_INVALID_DATA;
+
+            LARGE_INTEGER zero{}, position{};
+            if (!SetFilePointerEx(file, zero, &position, FILE_CURRENT))
+                return GetLastError();
+            if (position.QuadPart != 0)
+                return ERROR_INVALID_DATA;
+
+            if (!identities.emplace(std::make_tuple(info.dwVolumeSerialNumber,
+                                                    info.nFileIndexHigh, info.nFileIndexLow), true).second ||
+                !Entries.emplace(member.Index, Entry{file, member.UnpackedSize}).second)
+                return ERROR_INVALID_DATA;
+        }
+        return ERROR_SUCCESS;
+    }
+
+    SalamanderSdk::UnicodeArchiveOutputV1 Callbacks()
+    {
+        return {static_cast<DWORD>(sizeof(SalamanderSdk::UnicodeArchiveOutputV1)),
+                this, Write, Complete};
+    }
+
+    DWORD Result(bool decoderSucceeded, DWORD diagnostic)
+    {
+        Guard guard(&Lock);
+        if (Error != ERROR_SUCCESS)
+            return Error;
+        if (!decoderSucceeded)
+            return diagnostic ? diagnostic : ERROR_GEN_FAILURE;
+        for (const auto& member : Entries)
+            if (!member.second.Complete)
+                return ERROR_INVALID_DATA;
+        return ERROR_SUCCESS;
+    }
+};
+} // namespace
+
+DWORD CPluginData::TryExtractArchiveFilesW(CSalamanderForOperationsAbstract* operations,
+                                           const WCHAR* archivePath,
+                                           const SalamanderSdk::UnicodeArchiveMemberV1* expected,
+                                           const HANDLE* stagingFiles, DWORD count)
+{
+    if (!operations || !operations->ProgressGetHWND() || !archivePath || !*archivePath)
+        return ERROR_INVALID_PARAMETER;
+    if (!InitDLL(MainWindow->HWindow))
+        return ERROR_DLL_INIT_FAILED;
+    if (!PluginIfaceForArchiver.NotEmpty())
+        return ERROR_NOT_SUPPORTED;
+
+    const auto query = reinterpret_cast<SalamanderSdk::QueryUnicodeArchiveExtraction>(
+        GetProcAddress(DLL, SalamanderSdk::UnicodeArchiveExtractionExportName));
+    if (!query)
+        return ERROR_PROC_NOT_FOUND;
+
+    DWORD result = ERROR_REVISION_MISMATCH;
+    EnterPlugin();
+    try
+    {
+        SalamanderSdk::UnicodeArchiveExtractionV1 extension{};
+        if (SalamanderSdk::NegotiateUnicodeArchiveExtractionV1(query, extension))
+        {
+            CUnicodeArchiveStagingSink sink;
+            result = sink.Initialize(expected, stagingFiles, count);
+            if (result == ERROR_SUCCESS)
+            {
+                const auto output = sink.Callbacks();
+                SetLastError(ERROR_SUCCESS);
+                const BOOL decoded = extension.ExtractFilesW(operations, archivePath, expected, count, &output);
+                const DWORD diagnostic = GetLastError();
+                result = sink.Result(decoded != FALSE, diagnostic);
+            }
+        }
+    }
+    catch (const std::bad_alloc&)
+    {
+        result = ERROR_NOT_ENOUGH_MEMORY;
+    }
+    catch (...)
+    {
+        result = ERROR_INVALID_DATA;
+    }
+    LeavePlugin();
     return result;
 }
 

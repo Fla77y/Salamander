@@ -19,6 +19,7 @@
 // with the exception of CloseFS and ReleasePluginDataInterface
 
 namespace Salamander { class UnicodeArchiveSnapshot; }
+namespace SalamanderSdk { struct UnicodeArchiveMemberV1; }
 
 // functions called before and after invoking any plugin method
 void EnterPlugin();
@@ -2637,6 +2638,16 @@ public:
 
     // Optional read-only archive listing; snapshot is empty on any failure.
     DWORD TryListArchiveMembersW(const WCHAR* archivePath, Salamander::UnicodeArchiveSnapshot& snapshot);
+
+    // Decode into caller-owned, exclusively opened, empty regular staging
+    // files (one handle per expected file record, in the same order).
+    // The caller must own the temporary objects, open the progress dialog,
+    // and publish or discard them only after this synchronous call returns.
+    // No target path, overwrite, directory creation or ANSI fallback here.
+    DWORD TryExtractArchiveFilesW(CSalamanderForOperationsAbstract* operations,
+                                  const WCHAR* archivePath,
+                                  const SalamanderSdk::UnicodeArchiveMemberV1* expected,
+                                  const HANDLE* stagingFiles, DWORD count);
 
     // Optional Unicode viewer extension; legacy SDK interface stays unchanged.
     DWORD TryCanViewFileW(const WCHAR* name, BOOL& canView, DWORD* callbackDiagnostic = NULL);
