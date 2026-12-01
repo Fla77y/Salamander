@@ -2476,9 +2476,12 @@ function Wait-Until {
             $nextProbeMs = $watch.ElapsedMilliseconds + 500
             $process.Refresh()
             if ($process.HasExited) { throw "Test Salamander exited waiting for $Description" }
-            [uint32]$owner = 0
-            $thread = [SalamanderGuiNative]::GetWindowThreadProcessId($mainWindowHandle, [ref]$owner)
-            if ($thread -eq 0 -or $owner -ne [uint32]$process.Id) {
+            # Poll scriptblocks run in a child scope and may reference the
+            # caller's $Owner HWND. PowerShell variable names ignore case.
+            # Never shadow that HWND with the main-window process ID.
+            [uint32]$waitProbeMainWindowPid = 0
+            $thread = [SalamanderGuiNative]::GetWindowThreadProcessId($mainWindowHandle, [ref]$waitProbeMainWindowPid)
+            if ($thread -eq 0 -or $waitProbeMainWindowPid -ne [uint32]$process.Id) {
                 throw "Verified test window disappeared waiting for $Description"
             }
             if ([SalamanderGuiNative]::IsWindowEnabled($mainWindowHandle) -and
