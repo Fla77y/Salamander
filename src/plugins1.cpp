@@ -18,6 +18,7 @@
 #include "common/win32_plugin_module_path.h"
 #include "plugins/shared/spl_unicode.h"
 #include "common/unicode_archive_snapshot.h"
+#include "common/win32_unicode_file_ops.h"
 #include <tuple>
 
 CPlugins Plugins;
@@ -4151,6 +4152,301 @@ DWORD CPluginData::TryExtractArchiveFilesW(CSalamanderForOperationsAbstract* ope
     }
     LeavePlugin();
     return result;
+}
+
+namespace
+{
+// Keep every existing parent directory open without write/delete sharing
+// while creating and publishing staging files. Reject junctions and links.
+// This is an ordinary Win32 path-based operation, not a handle-relative
+// filesystem sandbox (e.g. changes to external drive/share mappings are
+// outside this primitive's guarantees). No directories are created here.
+class CUnicodeArchiveStagingBatch
+{
+    struct OrdinalNameLess
+    {
+        bool operator()(const std::wstring& a, const std::wstring& b) const
+        {
+            const int result = CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE);
+            if (!result)
+                throw ERROR_INVALID_DATA;
+            return result == CSTR_LESS_THAN;
+        }
+    };
+    struct File
+    {
+        std::wstring Target;
+        HANDLE Handle = INVALID_HANDLE_VALUE;
+        bool Published = false;
+    };
+
+    std::vector<File> Files;
+    std::map<std::wstring, HANDLE> Parents;
+    std::map<std::wstring, bool, OrdinalNameLess> TargetNames;
+
+    DWORD PinOneDirectory(const std::wstring& path)
+    {
+        if (Parents.find(path) != Parents.end())
+            return ERROR_SUCCESS;
+        std::wstring extended;
+        DWORD error = ERROR_SUCCESS;
+        if (!Salamander::TryMakeExtendedLengthPath(path.c_str(), extended, error))
+            return error;
+        auto& handle = Parents.emplace(path, INVALID_HANDLE_VALUE).first->second;
+        handle = CreateFileW(extended.c_str(), FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES,
+                             FILE_SHARE_READ, NULL, OPEN_EXISTING,
+                             FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+        if (handle == INVALID_HANDLE_VALUE)
+            return GetLastError();
+        BY_HANDLE_FILE_INFORMATION info{};
+        if (!GetFileInformationByHandle(handle, &info))
+            return GetLastError();
+        if (!(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
+            (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))
+            return ERROR_ACCESS_DENIED;
+        return ERROR_SUCCESS;
+    }
+
+    DWORD PinParents(const std::wstring& path)
+    {
+        // path was validated by Utf16DiskPath. Open from the drive/share
+        // root downwards, never treating a share name as a disk directory.
+        std::size_t root = 3;
+        if (path[0] == L'\\')
+        {
+            const auto serverEnd = path.find(L'\\', 2);
+            root = path.find(L'\\', serverEnd + 1);
+            if (root == std::wstring::npos)
+                return ERROR_INVALID_NAME;
+        }
+        const auto last = path.find_last_of(L'\\');
+        if (last == std::wstring::npos || last + 1 == path.size())
+            return ERROR_INVALID_NAME;
+        const auto parentEnd = last < root ? root : last;
+        DWORD error = PinOneDirectory(path.substr(0, root));
+        if (error != ERROR_SUCCESS)
+            return error;
+        std::size_t start = root;
+        if (start < path.size() && path[start] == L'\\')
+            ++start;
+        while (start < parentEnd)
+        {
+            const auto end = path.find(L'\\', start);
+            if (end == std::wstring::npos || end > parentEnd)
+                return ERROR_INVALID_NAME;
+            error = PinOneDirectory(path.substr(0, end));
+            if (error != ERROR_SUCCESS)
+                return error;
+            start = end + 1;
+        }
+        return ERROR_SUCCESS;
+    }
+
+    static void RecordCleanupError(DWORD& error, DWORD candidate)
+    {
+        if (error == ERROR_SUCCESS)
+            error = candidate ? candidate : ERROR_GEN_FAILURE;
+    }
+
+public:
+    CUnicodeArchiveStagingBatch() = default;
+    CUnicodeArchiveStagingBatch(const CUnicodeArchiveStagingBatch&) = delete;
+    CUnicodeArchiveStagingBatch& operator=(const CUnicodeArchiveStagingBatch&) = delete;
+    ~CUnicodeArchiveStagingBatch() { Close(); }
+
+    DWORD Prepare(const SalamanderSdk::UnicodeArchiveMemberV1* expected,
+                  const WCHAR* const* targets, DWORD count, std::vector<HANDLE>& handles)
+    {
+        if (!expected || !targets || !count || count > INT_MAX)
+            return ERROR_INVALID_PARAMETER;
+        Files.resize(count);
+        handles.resize(count, INVALID_HANDLE_VALUE);
+        std::map<DWORD, bool> indices;
+
+        // Validate the entire target set and pin existing parents before
+        // creating any output. No path chosen here is an ANSI alias.
+        for (DWORD i = 0; i < count; ++i)
+        {
+            if (!targets[i] || !*targets[i] ||
+                expected[i].Size != sizeof(expected[i]) || !expected[i].Path || !*expected[i].Path ||
+                expected[i].IsDirectory || expected[i].IsAnti ||
+                !indices.emplace(expected[i].Index, true).second)
+                return ERROR_INVALID_PARAMETER;
+
+            const std::wstring path(targets[i]);
+            Salamander::Utf16DiskPath validated;
+            Salamander::Utf16PathError pathError;
+            if (!Salamander::Utf16DiskPath::TryCreateAbsolute(
+                    std::u16string(path.begin(), path.end()), validated, pathError))
+                return pathError == Salamander::Utf16PathError::PathTooLong ||
+                       pathError == Salamander::Utf16PathError::ComponentTooLong ?
+                           ERROR_FILENAME_EXCED_RANGE : ERROR_INVALID_NAME;
+
+            auto& target = Files[i].Target;
+            DWORD error = ERROR_SUCCESS;
+            if (!Salamander::TryMakeExtendedLengthPath(path.c_str(), target, error))
+                return error;
+            if (!TargetNames.emplace(target, true).second)
+                return ERROR_ALREADY_EXISTS;
+            error = PinParents(path);
+            if (error != ERROR_SUCCESS)
+                return error;
+
+            if (GetFileAttributesW(target.c_str()) != INVALID_FILE_ATTRIBUTES)
+                return ERROR_FILE_EXISTS;
+            error = GetLastError();
+            if (error != ERROR_FILE_NOT_FOUND)
+                return error;
+        }
+
+        // CREATE_NEW is the ownership boundary. Never reopen or delete a
+        // name that we failed to create. The handle is kept until cleanup
+        // or publication, so incomplete bytes never occupy a final name.
+        static std::atomic<unsigned long long> sequence{0};
+        for (DWORD i = 0; i < count; ++i)
+        {
+            auto& file = Files[i];
+            const auto slash = file.Target.find_last_of(L'\\');
+            const std::wstring parent = file.Target.substr(0, slash + 1);
+            for (unsigned attempt = 0; attempt < 16; ++attempt)
+            {
+                WCHAR name[80];
+                if (swprintf_s(name, L".opensal-7z-%08lX-%016llX-%016llX.tmp",
+                               static_cast<unsigned long>(GetCurrentProcessId()),
+                               static_cast<unsigned long long>(GetTickCount64()),
+                               ++sequence) <= 0)
+                    return ERROR_INVALID_DATA;
+                const auto temporary = parent + name;
+                if (temporary.size() >= 32767)
+                    return ERROR_FILENAME_EXCED_RANGE;
+                if (TargetNames.find(temporary) != TargetNames.end())
+                    continue;
+
+                file.Handle = CreateFileW(temporary.c_str(),
+                                          GENERIC_WRITE | DELETE | FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES,
+                                          0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL |
+                                          FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+                if (file.Handle != INVALID_HANDLE_VALUE)
+                    break;
+                const DWORD error = GetLastError();
+                if (error != ERROR_FILE_EXISTS && error != ERROR_ALREADY_EXISTS)
+                    return error;
+            }
+            if (file.Handle == INVALID_HANDLE_VALUE)
+                return ERROR_ALREADY_EXISTS;
+            handles[i] = file.Handle;
+        }
+        return ERROR_SUCCESS;
+    }
+
+    DWORD Publish(const SalamanderSdk::UnicodeArchiveMemberV1* expected, DWORD& published)
+    {
+        // Apply supported metadata before the first destination is made
+        // visible. The decoder and host sink have already checked size,
+        // member completion and flushed the staged bytes.
+        for (std::size_t i = 0; i < Files.size(); ++i)
+        {
+            auto& file = Files[i];
+            const auto& member = expected[i];
+            if (member.LastWriteDefined &&
+                !SetFileTime(file.Handle, NULL, NULL, &member.LastWrite))
+                return GetLastError();
+            if (member.AttributesDefined)
+            {
+                FILE_BASIC_INFO info{};
+                info.FileAttributes = member.Attributes &
+                    (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN |
+                     FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_ARCHIVE);
+                if (!info.FileAttributes)
+                    info.FileAttributes = FILE_ATTRIBUTE_NORMAL;
+                if (!SetFileInformationByHandle(file.Handle, FileBasicInfo, &info, sizeof(info)))
+                    return GetLastError();
+            }
+        }
+
+        // Each rename is no-replace. A batch is NOT atomic; if a later
+        // rename fails, report how many complete files were published
+        // and never delete a published file during error cleanup.
+        for (auto& file : Files)
+        {
+            DWORD error = ERROR_SUCCESS;
+            if (!Salamander::UnicodeFileOperationsDetail::TryRenameOpenFileNoOverwrite(
+                    file.Handle, file.Target, error))
+                return error;
+            file.Published = true;
+            ++published;
+        }
+        return ERROR_SUCCESS;
+    }
+
+    DWORD Close() noexcept
+    {
+        DWORD error = ERROR_SUCCESS;
+        for (auto& file : Files)
+        {
+            if (file.Handle == INVALID_HANDLE_VALUE)
+                continue;
+            if (!file.Published)
+            {
+                // Metadata may have made this OWNED object read-only.
+                // Discard via the original handle, never by its pathname.
+                FILE_BASIC_INFO basic{};
+                basic.FileAttributes = FILE_ATTRIBUTE_NORMAL;
+                if (!SetFileInformationByHandle(file.Handle, FileBasicInfo, &basic, sizeof(basic)))
+                    RecordCleanupError(error, GetLastError());
+                FILE_DISPOSITION_INFO remove{TRUE};
+                if (!SetFileInformationByHandle(file.Handle, FileDispositionInfo, &remove, sizeof(remove)))
+                    RecordCleanupError(error, GetLastError());
+            }
+            if (!CloseHandle(file.Handle))
+                RecordCleanupError(error, GetLastError());
+            file.Handle = INVALID_HANDLE_VALUE;
+        }
+        for (auto& parent : Parents)
+        {
+            if (parent.second != INVALID_HANDLE_VALUE)
+            {
+                if (!CloseHandle(parent.second))
+                    RecordCleanupError(error, GetLastError());
+                parent.second = INVALID_HANDLE_VALUE;
+            }
+        }
+        return error;
+    }
+};
+} // namespace
+
+DWORD CPluginData::TryExtractArchiveFilesToNewTargetsW(CSalamanderForOperationsAbstract* operations,
+                                                        const WCHAR* archivePath,
+                                                        const SalamanderSdk::UnicodeArchiveMemberV1* expected,
+                                                        const WCHAR* const* targets, DWORD count,
+                                                        DWORD& publishedCount, DWORD& cleanupError)
+{
+    publishedCount = 0;
+    cleanupError = ERROR_SUCCESS;
+    if (!operations || !operations->ProgressGetHWND() || !archivePath || !*archivePath)
+        return ERROR_INVALID_PARAMETER;
+    CUnicodeArchiveStagingBatch batch;
+    DWORD result = ERROR_SUCCESS;
+    try
+    {
+        std::vector<HANDLE> handles;
+        result = batch.Prepare(expected, targets, count, handles);
+        if (result == ERROR_SUCCESS)
+            result = TryExtractArchiveFilesW(operations, archivePath, expected, handles.data(), count);
+        if (result == ERROR_SUCCESS)
+            result = batch.Publish(expected, publishedCount);
+    }
+    catch (const std::bad_alloc&)
+    {
+        result = ERROR_NOT_ENOUGH_MEMORY;
+    }
+    catch (...)
+    {
+        result = ERROR_INVALID_DATA;
+    }
+    cleanupError = batch.Close();
+    return result != ERROR_SUCCESS ? result : cleanupError;
 }
 
 DWORD CPluginData::TryCanViewFileW(const WCHAR* name, BOOL& canView, DWORD* callbackDiagnostic)

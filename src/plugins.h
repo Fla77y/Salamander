@@ -2649,6 +2649,17 @@ public:
                                   const SalamanderSdk::UnicodeArchiveMemberV1* expected,
                                   const HANDLE* stagingFiles, DWORD count);
 
+    // Extract into new files in existing ordinary directories. This is a
+    // no-overwrite primitive, not the complete archive copy policy.
+    // The caller supplies absolute, validated target identities and owns
+    // the progress dialog. On error, publishedCount and cleanupError
+    // distinguish partial publication from failure to discard staging.
+    DWORD TryExtractArchiveFilesToNewTargetsW(CSalamanderForOperationsAbstract* operations,
+                                              const WCHAR* archivePath,
+                                              const SalamanderSdk::UnicodeArchiveMemberV1* expected,
+                                              const WCHAR* const* targets, DWORD count,
+                                              DWORD& publishedCount, DWORD& cleanupError);
+
     // Optional Unicode viewer extension; legacy SDK interface stays unchanged.
     DWORD TryCanViewFileW(const WCHAR* name, BOOL& canView, DWORD* callbackDiagnostic = NULL);
     DWORD TryViewFileW(const WCHAR* name, int left, int top, int width, int height,
