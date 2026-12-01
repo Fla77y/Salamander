@@ -73,6 +73,138 @@ try {
         throw 'Successful aggregate run produced an incorrect report.'
     }
     Write-Host 'PASS: independent failures, GUI gating, JSON report and fail-fast compatibility.'
+
+    # Additive regression for the progress contract. The original aggregation,
+    # cancellation and fail-fast checks above remain unchanged.
+    Initialize-TestRun -CollectFailures
+    $script:progressActionRuns = 0
+    $dispatch = {
+        Invoke-TestCase -Name 'first' -Action {
+            [void]($script:progressActionRuns++)
+            Skip-TestCase -Name 'runtime subcase' -Reason 'discovered at runtime' -Planned -WithoutProgress
+        }
+        Invoke-TestCase -Name 'failure' -BlocksGui -Action { throw 'synthetic progress failure' }
+        Invoke-TestCase -Name 'gated' -RequiresGuiSafety -Action { throw 'gated action ran' }
+        Invoke-TestCase -Name 'runtime refusal' -Action { $script:CurrentTestSkipReason = 'synthetic refusal' }
+        Skip-TestCase -Name 'scope exclusion' -Reason 'planned exclusion' -Planned
+    }
+    Start-TestPlanning
+    . $dispatch
+    if ($script:TestPlan.Count -ne 5 -or $script:TestOutcomes.Count -ne 0 -or
+        $script:progressActionRuns -ne 0 -or $script:GuiTestsBlocked) {
+        throw 'Planning executed test actions or changed outcomes.'
+    }
+    $progress = @(
+        & {
+            Start-TestPlanExecution
+            . $dispatch
+            Assert-TestPlanCompleted
+        } 3>$null 6>&1 | ForEach-Object { [string]$_ }
+    )
+    $headers = @($progress | Where-Object { $_ -match '^=== TEST [0-9]+ von ' })
+    $expectedNames = @('first', 'failure', 'gated', 'runtime refusal', 'scope exclusion')
+    if ($headers.Count -ne $expectedNames.Count -or $script:progressActionRuns -ne 1 -or
+        $script:TestOutcomes.Count -ne 6) {
+        throw 'Progress count does not match the fixed plan or existing aggregation.'
+    }
+    for ($i = 0; $i -lt $expectedNames.Count; $i++) {
+        $prefix = '=== TEST {0:000} von 005 ' -f ($i + 1)
+        if (-not $headers[$i].StartsWith($prefix, [StringComparison]::Ordinal) -or
+            -not $headers[$i].EndsWith((' – ' + $expectedNames[$i] + ' ==='), [StringComparison]::Ordinal)) {
+            throw "Invalid progress header: $($headers[$i])"
+        }
+    }
+    if (($script:TestOutcomes.Status -join ',') -cne 'SKIP,PASS,FAIL,SKIP,SKIP,SKIP') {
+        throw 'Progress reporting changed the status of a runtime or planned exclusion.'
+    }
+
+    Initialize-TestRun
+    Start-TestPlanExecution -Names @('expected') 6>$null
+    $mismatch = $false
+    try { Invoke-TestCase -Name 'unexpected' -Action { throw 'unexpected action ran' } }
+    catch {
+        if ($_.Exception.Message -notlike 'Testplan und Ausführung weichen ab:*') { throw }
+        $mismatch = $true
+    }
+    if (-not $mismatch) { throw 'An unexpected case was not rejected before execution.' }
+    $incomplete = $false
+    try { Assert-TestPlanCompleted }
+    catch {
+        if ($_.Exception.Message -notlike 'Testplan nicht vollständig abgearbeitet:*') { throw }
+        $incomplete = $true
+    }
+    if (-not $incomplete) { throw 'Incomplete plan was silently accepted.' }
+    Write-Host 'PASS: fixed test plan, live case numbering, gated and planned SKIPs, runtime subcases and drift detection.'
+
+    # Exercise the actual manager dispatcher in planning mode, not a second
+    # hand-maintained test count. No child process, GUI wait or build is allowed.
+    $repository = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
+    $buildRoot = Join-Path $repository '.Build'
+    $managerPath = Join-Path $repository 'tools\Manage-Salamander.ps1'
+    $tokens = $null
+    $parseErrors = $null
+    $managerAst = [System.Management.Automation.Language.Parser]::ParseFile(
+        $managerPath, [ref]$tokens, [ref]$parseErrors)
+    if (@($parseErrors).Count -gt 0) { throw 'Manager contains parse errors.' }
+    foreach ($functionName in @('Expand-AutomatedTestActions', 'Get-AutomatedGuiModes',
+        'Get-VariantDirectory', 'Run-Tests', 'Invoke-ManagedTestCases')) {
+        $definition = @($managerAst.FindAll({
+            param($node)
+            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+                $node.Name -ceq $functionName
+        }, $true))
+        if ($definition.Count -ne 1) { throw "Missing or duplicate manager function: $functionName" }
+        . ([scriptblock]::Create($definition[0].Extent.Text))
+    }
+    . (Join-Path $PSScriptRoot '..\Wait-SalamanderGuiAvailability.ps1')
+    function Invoke-Native { throw 'Planning must not start a child process.' }
+    function Wait-ForSalamanderGuiAvailability { throw 'Planning must not wait for GUI availability.' }
+    $managerSource = [IO.File]::ReadAllText($managerPath)
+    $availableOptions = @([regex]::Matches(
+        [regex]::Match($managerSource, '(?s)\$validOptions\s*=\s*@\((.*?)\)').Groups[1].Value,
+        "'([^']+)'") | ForEach-Object { $_.Groups[1].Value })
+
+    function Get-ManagerPlanForTest {
+        param([string[]]$Options)
+        $requestedSet = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach ($option in $Options) { [void]$requestedSet.Add($option) }
+        Expand-AutomatedTestActions -RequestedSet $requestedSet -AvailableOptions $availableOptions
+        Initialize-TestRun -CollectFailures
+        Start-TestPlanning
+        Invoke-ManagedTestCases
+        if ($script:TestOutcomes.Count -ne 0 -or $script:GuiTestsBlocked) {
+            throw 'Manager planning must not execute any test or set GUI safety state.'
+        }
+        $plan = $script:TestPlan.ToArray()
+        if ($plan.Count -eq 0 -or @($plan | Sort-Object -Unique).Count -ne $plan.Count) {
+            throw 'Manager returned an empty or duplicate test plan.'
+        }
+        return $plan
+    }
+
+    $releasePlan = @(Get-ManagerPlanForTest -Options @('--test-all', '--release'))
+    $debugPlan = @(Get-ManagerPlanForTest -Options @('--test-all', '--debug'))
+    $fullPlan = @(Get-ManagerPlanForTest -Options @('--test-all'))
+    $union = @($releasePlan + $debugPlan | Sort-Object -Unique)
+    if ($fullPlan.Count -ne $union.Count -or
+        @(Compare-Object -ReferenceObject $union -DifferenceObject $fullPlan).Count -ne 0 -or
+        $releasePlan -cnotcontains 'Renamer plugin host Release TreeAds' -or
+        $releasePlan -ccontains 'Renamer plugin host Debug TreeAds' -or
+        $debugPlan -cnotcontains 'Renamer plugin host Debug TreeAds' -or
+        $debugPlan -ccontains 'Renamer plugin host Release TreeAds' -or
+        $fullPlan -cnotcontains 'Manual GUI acceptance') {
+        throw 'Full manager plan does not match the union of the two variant plans and scope exclusions.'
+    }
+    $renamerPlan = @(Get-ManagerPlanForTest -Options @('--test-gui-renamer', '--debug', '--release'))
+    $fullRenamer = @($fullPlan | Where-Object { $_ -like 'Renamer plugin host *' })
+    if (($renamerPlan -join '|') -cne ($fullRenamer -join '|')) {
+        throw 'Targeted Renamer plan must match the order and scope of its full-suite cases.'
+    }
+    $singlePlan = @(Get-ManagerPlanForTest -Options @('--test-pictview'))
+    if ($singlePlan.Count -ne 1 -or $singlePlan[0] -cne 'PictView WIC headless') {
+        throw 'Standalone PictView dispatch is missing from the progress plan.'
+    }
+    Write-Host "PASS: real manager test plans: all=$($fullPlan.Count), Release=$($releasePlan.Count), Debug=$($debugPlan.Count), Renamer=$($renamerPlan.Count)."
 }
 finally {
     Remove-Item -LiteralPath $temporary -Recurse -Force -ErrorAction SilentlyContinue

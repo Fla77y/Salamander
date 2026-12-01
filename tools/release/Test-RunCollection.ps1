@@ -10,6 +10,57 @@ function Initialize-TestRun {
     $script:TestOutcomes = [System.Collections.Generic.List[object]]::new()
     $script:GuiTestsBlocked = $false
     $script:CurrentTestSkipReason = $null
+    $script:TestPlan = [System.Collections.Generic.List[string]]::new()
+    $script:PlanningTestRun = $false
+    $script:TestPlanActive = $false
+    $script:TestCaseIndex = 0
+}
+
+# The manager traverses the same dispatcher twice. The first pass records
+# ordered case identities only, never executing a test or waiting for the GUI.
+function Start-TestPlanning {
+    $script:TestPlan.Clear()
+    $script:PlanningTestRun = $true
+    $script:TestPlanActive = $false
+    $script:TestCaseIndex = 0
+}
+
+function Start-TestPlanExecution {
+    param([AllowEmptyCollection()][string[]]$Names)
+    # Nested runners may already have a fully enumerated scenario list.
+    if ($PSBoundParameters.ContainsKey('Names')) {
+        $script:TestPlan.Clear()
+        foreach ($caseName in $Names) { $script:TestPlan.Add($caseName) }
+    }
+    $script:PlanningTestRun = $false
+    $script:TestPlanActive = $true
+    $script:TestCaseIndex = 0
+    Write-Host "=== TESTPLAN: $($script:TestPlan.Count) geplante Testfälle ==="
+}
+
+function Enter-TestCase {
+    param([Parameter(Mandatory)][string]$Name)
+    if ($script:PlanningTestRun) {
+        $script:TestPlan.Add($Name)
+        return $false
+    }
+    if ($script:TestPlanActive) {
+        $total = $script:TestPlan.Count
+        if ($script:TestCaseIndex -ge $total -or
+            $script:TestPlan[$script:TestCaseIndex] -cne $Name) {
+            throw "Testplan und Ausführung weichen ab: '$Name' an Position $($script:TestCaseIndex + 1)."
+        }
+        $script:TestCaseIndex++
+        Write-Host ('=== TEST {0:000} von {1:000} ({2:0.0} %) – {3} ===' -f
+            $script:TestCaseIndex, $total, (100.0 * $script:TestCaseIndex / $total), $Name)
+    }
+    return $true
+}
+
+function Assert-TestPlanCompleted {
+    if ($script:TestPlanActive -and $script:TestCaseIndex -ne $script:TestPlan.Count) {
+        throw "Testplan nicht vollständig abgearbeitet: $($script:TestCaseIndex) von $($script:TestPlan.Count)."
+    }
 }
 
 function Add-TestOutcome {
@@ -32,7 +83,11 @@ function Add-TestOutcome {
 function Skip-TestCase {
     param([Parameter(Mandatory)][string]$Name,
           [Parameter(Mandatory)][string]$Reason,
-          [switch]$Planned)
+          [switch]$Planned,
+          [switch]$WithoutProgress)
+    # A test already announced by Invoke-TestCase, or a runtime-discovered
+    # native subcase, must not consume another position in the fixed plan.
+    if (-not $WithoutProgress -and -not (Enter-TestCase -Name $Name)) { return }
     if (-not $script:CollectTestFailures) {
         throw "Test '$Name' cannot run: $Reason"
     }
@@ -47,10 +102,11 @@ function Invoke-TestCase {
         [switch]$BlocksGui,
         [switch]$RequiresGuiSafety
     )
+    if (-not (Enter-TestCase -Name $Name)) { return }
     # GUI tests can perform file operations. Do not continue them if their
     # isolation/driver contracts fail, even when other tests keep running.
     if ($script:CollectTestFailures -and $RequiresGuiSafety -and $script:GuiTestsBlocked) {
-        Skip-TestCase -Name $Name -Reason 'GUI safety prerequisites failed'
+        Skip-TestCase -Name $Name -Reason 'GUI safety prerequisites failed' -WithoutProgress
         return
     }
 
@@ -62,7 +118,7 @@ function Invoke-TestCase {
         $timingPassed = -not $script:CurrentTestSkipReason
         if ($script:CollectTestFailures) {
             if ($script:CurrentTestSkipReason) {
-                Skip-TestCase -Name $Name -Reason $script:CurrentTestSkipReason
+                Skip-TestCase -Name $Name -Reason $script:CurrentTestSkipReason -WithoutProgress
             }
             else {
                 Add-TestOutcome -Name $Name -Status PASS -DurationMs $watch.ElapsedMilliseconds

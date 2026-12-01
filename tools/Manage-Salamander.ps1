@@ -204,7 +204,7 @@ function Invoke-Native {
                 $planned = $NativeTestName -eq 'long_path_io' -and
                     $reason -in @('cross-volume UTF-16 move requires OPENSAL_CROSS_VOLUME_TEST_DIR',
                                    'ACP has no candidate non-question-mark best-fit mapping')
-                Skip-TestCase -Name "Native C++ subcase: $NativeTestName - $reason" -Reason $reason -Planned:$planned
+                Skip-TestCase -Name "Native C++ subcase: $NativeTestName - $reason" -Reason $reason -Planned:$planned -WithoutProgress
             }
             elseif (@($Arguments | Where-Object {
                 [IO.Path]::GetFileName($_) -eq 'Test-SalamanderGui-LongPaths.ps1'
@@ -341,7 +341,7 @@ function Build-Variants {
 }
 
 function Run-Tests {
-    Write-Host '=== TESTS ==='
+    if (-not $script:PlanningTestRun) { Write-Host '=== TESTS ===' }
 
     # Detect every PowerShell parse error before executing an otherwise
     # healthy first test. This also guards files not yet reached by the suite.
@@ -566,7 +566,9 @@ function Run-Tests {
         }
         $vcvars = $nativePrerequisites.Vcvars
         $testDir = Join-Path $buildRoot 'tests'
-        if ($null -ne $vcvars) {
+        # The prerequisite test is not executed during planning. Its eventual
+        # failure still leaves the same native cases in the plan as required SKIPs.
+        if ($script:PlanningTestRun -or $null -ne $vcvars) {
             foreach ($relative in $available) {
                 Invoke-TestCase -Name "Native C++: $relative" -Action {
                 $source = Join-Path $repository $relative
@@ -612,16 +614,18 @@ function Run-Tests {
                 throw 'No native C++ regressions found; required suite cannot be certified.'
             }
         }
-        else {
+        elseif (-not $script:PlanningTestRun) {
             Write-Warning ('Die Langpfad-C++-Tests befinden sich noch in einem ' +
                            'separaten Entwicklungsbranch. KEIN vollständiger ' +
                            'Salamander-Langpfadtest bestätigt.')
         }
     }
 
-    Write-Warning ('Die Dateisystemtests prüfen Windows/.NET und isolierte ' +
-                   'C++-Funktionen. Salamanders GUI, Dateitransfers und ' +
-                   'Plugins müssen zusätzlich manuell an Testdaten geprüft werden.')
+    if (-not $script:PlanningTestRun) {
+        Write-Warning ('Die Dateisystemtests prüfen Windows/.NET und isolierte ' +
+                       'C++-Funktionen. Salamanders GUI, Dateitransfers und ' +
+                       'Plugins müssen zusätzlich manuell an Testdaten geprüft werden.')
+    }
 }
 
 function Build-Setups {
@@ -706,7 +710,8 @@ try {
             [void]$requestedSet.Add('--test-pictview-window')
             [void]$requestedSet.Add('--test-pictview-host')
         }
-        if (@($requestedSet | Where-Object { $_ -like '--test*' }).Count -gt 0) {
+        $hasManagedTests = @($requestedSet | Where-Object { $_ -like '--test*' }).Count -gt 0
+        if ($hasManagedTests) {
             . (Join-Path $repository 'tools\release\Test-RunCollection.ps1')
             Initialize-TestRun -CollectFailures:($requestedSet.Contains('--test-all') -or $requestedSet.Contains('--test-gui-renamer') -or $requestedSet.Contains('--test-plugin-renamer-native')) -GuiTimingRoot (Join-Path $logDirectory 'gui-timings')
         }
@@ -733,485 +738,527 @@ try {
         if ($requestedSet.Contains('--update')) { Update-Branch }
         $buildMode = Get-BuildMode -RequestedSet $requestedSet
         if ($buildMode -ne 'None') { Build-Variants -Mode $buildMode }
-        if ($requestedSet.Contains('--test')) { Run-Tests }
-        if ($requestedSet.Contains('--test-plugin-renamer-native')) {
-            $renamerNative = Join-Path $repository 'tools\release\tests\Invoke-RenamerNativeTests.ps1'
-            foreach ($nativeMode in @('Debug','Release')) {
-                if ($requestedSet.Contains('--debug') -and $nativeMode -ne 'Debug') { continue }
-                if ($requestedSet.Contains('--release') -and $nativeMode -ne 'Release') { continue }
-                foreach ($nativePlatform in @('x64','Win32')) {
-                    Invoke-TestCase -Name "Renamer native contracts $nativeMode $nativePlatform" -Action {
-                        $vs = Get-VisualStudio2026
-                        $tool = if ($nativePlatform -eq 'x64') { 'vcvars64.bat' } else { 'vcvars32.bat' }
-                        $vcvars = Join-Path $vs "VC\Auxiliary\Build\$tool"
-                        Invoke-Native 'pwsh.exe' @('-NoProfile','-NonInteractive','-File',$renamerNative,
-                            '-Vcvars64',$vcvars,'-BuildRoot',$buildRoot,'-Configuration',$nativeMode,'-Platform',$nativePlatform)
-                    }
-                }
-            }
-        }
-        if ($requestedSet.Contains('--test-wer-build')) {
-            $werBuild = Join-Path $repository 'tools\release\tests\Invoke-WerBuildVerification.ps1'
-            Invoke-TestCase -Name 'WER isolated core build matrix' -Action {
-                Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $werBuild, '-AllConfigurations')
-            }
-        }
-
-        # Isolated SFX executables do not use the running Salamander host or
-        # send foreground keystrokes. Exercise all eight cases independently.
-        if ($requestedSet.Contains('--test-zip-sfx')) {
-            $sfxTest = Join-Path $repository 'tools\release\tests\Test-ZipSfxRoundtrip.ps1'
-            foreach ($sfxMode in @('Release', 'Debug')) {
-                if ($requestedSet.Contains('--release') -and $sfxMode -ne 'Release') { continue }
-                if ($requestedSet.Contains('--debug') -and $sfxMode -ne 'Debug') { continue }
-                foreach ($sfxMethod in @('Store', 'Deflate')) {
-                    foreach ($sfxEncryption in @('None', 'ZipCrypto')) {
-                        Invoke-TestCase -Name "ZIP SFX $sfxMode $sfxMethod $sfxEncryption" -Action {
-                            $sevenZip = Find-Executable '7z.exe' @(
-                                (Join-Path ([Environment]::GetFolderPath('ProgramFiles')) '7-Zip\7z.exe'),
-                                (Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) '7-Zip\7z.exe'))
-                            Invoke-Native 'pwsh.exe' @('-NoProfile', '-NonInteractive', '-File', $sfxTest,
-                                '-BuildDirectory', (Get-VariantDirectory $sfxMode), '-BuildRoot', $buildRoot,
-                                '-SevenZipExe', $sevenZip, '-Method', $sfxMethod, '-Encryption', $sfxEncryption)
+        # Enumerate and execute the same dispatch, without maintaining a second
+        # registry of counts or capturing mutable loop variables in deferred actions.
+        function Invoke-ManagedTestCases {
+            if ($requestedSet.Contains('--test')) { Run-Tests }
+            if ($requestedSet.Contains('--test-plugin-renamer-native')) {
+                $renamerNative = Join-Path $repository 'tools\release\tests\Invoke-RenamerNativeTests.ps1'
+                foreach ($nativeMode in @('Debug','Release')) {
+                    if ($requestedSet.Contains('--debug') -and $nativeMode -ne 'Debug') { continue }
+                    if ($requestedSet.Contains('--release') -and $nativeMode -ne 'Release') { continue }
+                    foreach ($nativePlatform in @('x64','Win32')) {
+                        Invoke-TestCase -Name "Renamer native contracts $nativeMode $nativePlatform" -Action {
+                            $vs = Get-VisualStudio2026
+                            $tool = if ($nativePlatform -eq 'x64') { 'vcvars64.bat' } else { 'vcvars32.bat' }
+                            $vcvars = Join-Path $vs "VC\Auxiliary\Build\$tool"
+                            Invoke-Native 'pwsh.exe' @('-NoProfile','-NonInteractive','-File',$renamerNative,
+                                '-Vcvars64',$vcvars,'-BuildRoot',$buildRoot,'-Configuration',$nativeMode,'-Platform',$nativePlatform)
                         }
                     }
                 }
             }
-        }
+            if ($requestedSet.Contains('--test-wer-build')) {
+                $werBuild = Join-Path $repository 'tools\release\tests\Invoke-WerBuildVerification.ps1'
+                Invoke-TestCase -Name 'WER isolated core build matrix' -Action {
+                    Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $werBuild, '-AllConfigurations')
+                }
+            }
 
-        # Only GUI-sensitive test actions need an idle Salamander desktop.
-        # Wait ONCE before any GUI child starts; the existing per-case checks
-        # still catch leaked test processes and unexpected new instances.
-        # Do not wait when earlier --test-all failures already blocked GUI.
-        if (Test-RequiresGuiIdleGate -RequestedSet $requestedSet) {
-            if (-not (($requestedSet.Contains('--test-all') -or $requestedSet.Contains('--test-gui-renamer')) -and $script:GuiTestsBlocked)) {
-                Wait-ForSalamanderGuiAvailability
+            # Isolated SFX executables do not use the running Salamander host or
+            # send foreground keystrokes. Exercise all eight cases independently.
+            if ($requestedSet.Contains('--test-zip-sfx')) {
+                $sfxTest = Join-Path $repository 'tools\release\tests\Test-ZipSfxRoundtrip.ps1'
+                foreach ($sfxMode in @('Release', 'Debug')) {
+                    if ($requestedSet.Contains('--release') -and $sfxMode -ne 'Release') { continue }
+                    if ($requestedSet.Contains('--debug') -and $sfxMode -ne 'Debug') { continue }
+                    foreach ($sfxMethod in @('Store', 'Deflate')) {
+                        foreach ($sfxEncryption in @('None', 'ZipCrypto')) {
+                            Invoke-TestCase -Name "ZIP SFX $sfxMode $sfxMethod $sfxEncryption" -Action {
+                                $sevenZip = Find-Executable '7z.exe' @(
+                                    (Join-Path ([Environment]::GetFolderPath('ProgramFiles')) '7-Zip\7z.exe'),
+                                    (Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) '7-Zip\7z.exe'))
+                                Invoke-Native 'pwsh.exe' @('-NoProfile', '-NonInteractive', '-File', $sfxTest,
+                                    '-BuildDirectory', (Get-VariantDirectory $sfxMode), '-BuildRoot', $buildRoot,
+                                    '-SevenZipExe', $sevenZip, '-Method', $sfxMethod, '-Encryption', $sfxEncryption)
+                            }
+                        }
+                    }
+                }
             }
-        }
 
-        if ($requestedSet.Contains('--test-clipboard-snapshot')) {
-            $snapshotTest = Join-Path $repository 'tools\release\tests\Test-ClipboardSnapshot.ps1'
-            Invoke-TestCase -Name 'Clipboard snapshot' -RequiresGuiSafety -Action {
-                Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $snapshotTest)
-            }
-        }
-        # Separate acceptance gate: these built plug-ins are inspected but
-        # never loaded, and missing artifacts must fail rather than skip.
-        if ($requestedSet.Contains('--test-plugin-exports')) {
-            $pluginContract = Join-Path $repository 'tools\release\tests\Test-PluginBinary-Contract.ps1'
-            foreach ($pluginMode in @('Release', 'Debug')) {
-                if ($requestedSet.Contains('--release') -and $pluginMode -ne 'Release') { continue }
-                if ($requestedSet.Contains('--debug') -and $pluginMode -ne 'Debug') { continue }
-                Write-Host "=== BUILT PLUGIN ABI CONTRACT: $pluginMode x64 ==="
-                Invoke-TestCase -Name "Plugin ABI: $pluginMode x64" -Action {
-                    $vs = Get-VisualStudio2026
-                    Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $pluginContract,
-                                              '-BuildDirectory', (Get-VariantDirectory $pluginMode),
-                                              '-VisualStudioRoot', $vs)
+            # Only GUI-sensitive test actions need an idle Salamander desktop.
+            # Wait ONCE before any GUI child starts; the existing per-case checks
+            # still catch leaked test processes and unexpected new instances.
+            # Do not wait when earlier --test-all failures already blocked GUI.
+            if (Test-RequiresGuiIdleGate -RequestedSet $requestedSet) {
+                if (-not $script:PlanningTestRun -and
+                    -not (($requestedSet.Contains('--test-all') -or $requestedSet.Contains('--test-gui-renamer')) -and $script:GuiTestsBlocked)) {
+                    Wait-ForSalamanderGuiAvailability
                 }
             }
-        }
-        # Explicit opt-in: this test executes a shell restore verb on its
-        # uniquely identified GUID-scoped fixture. Never included in --test-all.
-        if ($requestedSet.Contains('--test-recycle-restore')) {
-            Write-Host '=== OPT-IN: UNICODE F8 PAPIERKORB-WIEDERHERSTELLUNG ==='
-            $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
-            foreach ($optMode in @(Get-AutomatedGuiModes -RequestedSet $requestedSet)) {
-                $testedExe = Join-Path (Get-VariantDirectory $optMode) 'salamand.exe'
-                Invoke-TestCase -Name "Recycle restore $optMode short file" -RequiresGuiSafety -Action {
-                    Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $guiTest,
-                                              '-SalamanderExe', $testedExe,
-                                              '-ShortUnicodeRecycleOnly', '-VerifyRecycleRestore')
+
+            if ($requestedSet.Contains('--test-clipboard-snapshot')) {
+                $snapshotTest = Join-Path $repository 'tools\release\tests\Test-ClipboardSnapshot.ps1'
+                Invoke-TestCase -Name 'Clipboard snapshot' -RequiresGuiSafety -Action {
+                    Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $snapshotTest)
                 }
-                $longPathRunner = Join-Path $repository 'tools\release\tests\Invoke-IsolatedLongPaths.ps1'
-                foreach ($recycleCase in @('RecycleFile','RecycleDirectory')) {
-                    Invoke-TestCase -Name "Recycle restore $optMode $recycleCase" -RequiresGuiSafety -Action {
-                        Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $longPathRunner,
-                            '-Configuration', $optMode, '-Scenario', $recycleCase)
+            }
+            # Separate acceptance gate: these built plug-ins are inspected but
+            # never loaded, and missing artifacts must fail rather than skip.
+            if ($requestedSet.Contains('--test-plugin-exports')) {
+                $pluginContract = Join-Path $repository 'tools\release\tests\Test-PluginBinary-Contract.ps1'
+                foreach ($pluginMode in @('Release', 'Debug')) {
+                    if ($requestedSet.Contains('--release') -and $pluginMode -ne 'Release') { continue }
+                    if ($requestedSet.Contains('--debug') -and $pluginMode -ne 'Debug') { continue }
+                    if (-not $script:PlanningTestRun) { Write-Host "=== BUILT PLUGIN ABI CONTRACT: $pluginMode x64 ===" }
+                    Invoke-TestCase -Name "Plugin ABI: $pluginMode x64" -Action {
+                        $vs = Get-VisualStudio2026
+                        Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $pluginContract,
+                                                  '-BuildDirectory', (Get-VariantDirectory $pluginMode),
+                                                  '-VisualStudioRoot', $vs)
                     }
                 }
-                $legacySpecial = Join-Path $repository 'tools\release\tests\Invoke-IsolatedLegacyFind.ps1'
-                Invoke-TestCase -Name "Legacy Find $optMode RecycleRestore" -RequiresGuiSafety -Action {
-                    Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $legacySpecial,
-                        '-Configuration', $optMode, '-SpecialScenario', 'RecycleRestore')
-                }
             }
-        }
-        # Explicit opt-in: the Salamander plug-in manager's Test All action
-        # initializes every installed plug-in, including third-party modules.
-        # This must never run implicitly as part of --test-all.
-        if ($requestedSet.Contains('--test-plugin-load')) {
-            Write-Host '=== OPT-IN: ECHTE PLUGIN-MANAGER-INITIALISIERUNG ==='
-            foreach ($optMode in @(Get-AutomatedGuiModes -RequestedSet $requestedSet)) {
-                Invoke-TestCase -Name "Plugin initialization $optMode" -RequiresGuiSafety -Action {
-                    . (Join-Path $repository 'tools\release\Plugin-Runtime-Prerequisites.ps1')
-                    $pluginBuild = Get-VariantDirectory $optMode
-                    Assert-UnrarRuntime -Directory $pluginBuild
-                    $testedExe = Join-Path $pluginBuild 'salamand.exe'
-                    $pictviewFile = Join-Path $pluginBuild 'plugins\pictview\pictview.spl'
-                    $verifiedWic = $false
-                    if (Test-Path -LiteralPath $pictviewFile -PathType Leaf) {
-                        # PR #8 previously refused global Test All because the old
-                        # PVW32 converter sidecars were absent. The new WIC viewer
-                        # needs neither file, but only a *successful real-host smoke*
-                        # permits bypassing that conservative legacy prerequisite.
-                        $hostGui = Join-Path $repository 'tools\release\tests\Test-PictView-Host.ps1'
-                        Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $hostGui,
-                                                   '-SalamanderExe', $testedExe)
-                        $verifiedWic = $true
+            # Explicit opt-in: this test executes a shell restore verb on its
+            # uniquely identified GUID-scoped fixture. Never included in --test-all.
+            if ($requestedSet.Contains('--test-recycle-restore')) {
+                if (-not $script:PlanningTestRun) { Write-Host '=== OPT-IN: UNICODE F8 PAPIERKORB-WIEDERHERSTELLUNG ===' }
+                $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
+                foreach ($optMode in @(Get-AutomatedGuiModes -RequestedSet $requestedSet)) {
+                    $testedExe = Join-Path (Get-VariantDirectory $optMode) 'salamand.exe'
+                    Invoke-TestCase -Name "Recycle restore $optMode short file" -RequiresGuiSafety -Action {
+                        Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $guiTest,
+                                                  '-SalamanderExe', $testedExe,
+                                                  '-ShortUnicodeRecycleOnly', '-VerifyRecycleRestore')
                     }
-                    $missingPictView = @(
-                        Get-MissingPictViewRuntimeFiles -BuildDirectory $pluginBuild -WicViewerVerified:$verifiedWic
-                    )
-                    if ($missingPictView.Count -gt 0) {
-                        throw ("The optional PictView runtime is incomplete: " +
-                               ($missingPictView -join '; ') +
-                               ". Do not load unknown converter binaries. Test target plugins individually.")
+                    $longPathRunner = Join-Path $repository 'tools\release\tests\Invoke-IsolatedLongPaths.ps1'
+                    foreach ($recycleCase in @('RecycleFile','RecycleDirectory')) {
+                        Invoke-TestCase -Name "Recycle restore $optMode $recycleCase" -RequiresGuiSafety -Action {
+                            Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $longPathRunner,
+                                '-Configuration', $optMode, '-Scenario', $recycleCase)
+                        }
                     }
-                    $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
-                    $pluginLoadArgs = @('-Sta', '-NoProfile', '-File', $guiTest,
-                                        '-SalamanderExe', $testedExe, '-PluginLoadSmokeOnly')
-                    if ($verifiedWic) { $pluginLoadArgs += '-WicViewerVerified' }
-                    Invoke-Native 'pwsh.exe' $pluginLoadArgs
+                    $legacySpecial = Join-Path $repository 'tools\release\tests\Invoke-IsolatedLegacyFind.ps1'
+                    Invoke-TestCase -Name "Legacy Find $optMode RecycleRestore" -RequiresGuiSafety -Action {
+                        Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $legacySpecial,
+                            '-Configuration', $optMode, '-SpecialScenario', 'RecycleRestore')
+                    }
                 }
             }
-        }
-        if ($requestedSet.Contains('--test-pictview') -or
-            $requestedSet.Contains('--test-pictview-window')) {
-            $pictviewRunner = Join-Path $repository 'tools\release\tests\Invoke-PictViewTests.ps1'
-            $pictviewArgs = @('-NoProfile', '-File', $pictviewRunner,
-                              '-Repository', $repository)
-            if ($requestedSet.Contains('--test-pictview-window')) {
-                $pictviewArgs += '-InteractiveWindowTests'
-            }
-            if ($requestedSet.Contains('--test-all')) {
-                Invoke-TestCase -Name 'PictView WIC headless' -Action {
-                    Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $pictviewRunner,
-                                               '-Repository', $repository)
+            # Explicit opt-in: the Salamander plug-in manager's Test All action
+            # initializes every installed plug-in, including third-party modules.
+            # This must never run implicitly as part of --test-all.
+            if ($requestedSet.Contains('--test-plugin-load')) {
+                if (-not $script:PlanningTestRun) { Write-Host '=== OPT-IN: ECHTE PLUGIN-MANAGER-INITIALISIERUNG ===' }
+                foreach ($optMode in @(Get-AutomatedGuiModes -RequestedSet $requestedSet)) {
+                    Invoke-TestCase -Name "Plugin initialization $optMode" -RequiresGuiSafety -Action {
+                        . (Join-Path $repository 'tools\release\Plugin-Runtime-Prerequisites.ps1')
+                        $pluginBuild = Get-VariantDirectory $optMode
+                        Assert-UnrarRuntime -Directory $pluginBuild
+                        $testedExe = Join-Path $pluginBuild 'salamand.exe'
+                        $pictviewFile = Join-Path $pluginBuild 'plugins\pictview\pictview.spl'
+                        $verifiedWic = $false
+                        if (Test-Path -LiteralPath $pictviewFile -PathType Leaf) {
+                            # PR #8 previously refused global Test All because the old
+                            # PVW32 converter sidecars were absent. The new WIC viewer
+                            # needs neither file, but only a *successful real-host smoke*
+                            # permits bypassing that conservative legacy prerequisite.
+                            $hostGui = Join-Path $repository 'tools\release\tests\Test-PictView-Host.ps1'
+                            Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $hostGui,
+                                                       '-SalamanderExe', $testedExe)
+                            $verifiedWic = $true
+                        }
+                        $missingPictView = @(
+                            Get-MissingPictViewRuntimeFiles -BuildDirectory $pluginBuild -WicViewerVerified:$verifiedWic
+                        )
+                        if ($missingPictView.Count -gt 0) {
+                            throw ("The optional PictView runtime is incomplete: " +
+                                   ($missingPictView -join '; ') +
+                                   ". Do not load unknown converter binaries. Test target plugins individually.")
+                        }
+                        $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
+                        $pluginLoadArgs = @('-Sta', '-NoProfile', '-File', $guiTest,
+                                            '-SalamanderExe', $testedExe, '-PluginLoadSmokeOnly')
+                        if ($verifiedWic) { $pluginLoadArgs += '-WicViewerVerified' }
+                        Invoke-Native 'pwsh.exe' $pluginLoadArgs
+                    }
                 }
+            }
+            if ($requestedSet.Contains('--test-pictview') -or
+                $requestedSet.Contains('--test-pictview-window')) {
+                $pictviewRunner = Join-Path $repository 'tools\release\tests\Invoke-PictViewTests.ps1'
+                $pictviewArgs = @('-NoProfile', '-File', $pictviewRunner,
+                                  '-Repository', $repository)
                 if ($requestedSet.Contains('--test-pictview-window')) {
-                    Invoke-TestCase -Name 'PictView interactive window' -RequiresGuiSafety -Action {
+                    $pictviewArgs += '-InteractiveWindowTests'
+                }
+                if ($requestedSet.Contains('--test-all')) {
+                    Invoke-TestCase -Name 'PictView WIC headless' -Action {
+                        Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $pictviewRunner,
+                                                   '-Repository', $repository)
+                    }
+                    if ($requestedSet.Contains('--test-pictview-window')) {
+                        Invoke-TestCase -Name 'PictView interactive window' -RequiresGuiSafety -Action {
+                            Invoke-Native 'pwsh.exe' $pictviewArgs
+                        }
+                    }
+                }
+                else {
+                    $pictviewCase = if ($requestedSet.Contains('--test-pictview-window')) {
+                        'PictView interactive window'
+                    } else { 'PictView WIC headless' }
+                    # Preserve the standalone runner's existing direct fail-fast behavior.
+                    if (Enter-TestCase -Name $pictviewCase) {
                         Invoke-Native 'pwsh.exe' $pictviewArgs
                     }
                 }
             }
-            else {
-                Invoke-Native 'pwsh.exe' $pictviewArgs
+            if ($requestedSet.Contains('--test-pictview-host')) {
+                # Explicit interactive opt-in, never part of --test-all.
+                # Each supported format gets a fresh verified child process.
+                $hostGui = Join-Path $repository 'tools\release\tests\Test-PictView-Host.ps1'
+                foreach ($optMode in @(Get-AutomatedGuiModes -RequestedSet $requestedSet)) {
+                    $targetExe = Join-Path (Get-VariantDirectory $optMode) 'salamand.exe'
+                    foreach ($imageFormat in @('Bmp','Png','Jpeg','Gif','Tiff','Ico')) {
+                        Invoke-TestCase -Name "PictView F3 $optMode $imageFormat" -RequiresGuiSafety -Action {
+                            Write-Host "=== PICTVIEW HOST F3: $imageFormat ==="
+                            Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $hostGui,
+                                                       '-SalamanderExe', $targetExe,
+                                                       '-ImageFormat', $imageFormat)
+                        }
+                    }
+                }
             }
-        }
-        if ($requestedSet.Contains('--test-pictview-host')) {
-            # Explicit interactive opt-in, never part of --test-all.
-            # Each supported format gets a fresh verified child process.
-            $hostGui = Join-Path $repository 'tools\release\tests\Test-PictView-Host.ps1'
-            foreach ($optMode in @(Get-AutomatedGuiModes -RequestedSet $requestedSet)) {
-                $targetExe = Join-Path (Get-VariantDirectory $optMode) 'salamand.exe'
-                foreach ($imageFormat in @('Bmp','Png','Jpeg','Gif','Tiff','Ico')) {
-                    Invoke-TestCase -Name "PictView F3 $optMode $imageFormat" -RequiresGuiSafety -Action {
-                        Write-Host "=== PICTVIEW HOST F3: $imageFormat ==="
+            if ($requestedSet.Contains('--test-plugin-pictview-unicode')) {
+                $hostGui = Join-Path $repository 'tools\release\tests\Test-PictView-Host.ps1'
+                foreach ($optMode in @(Get-AutomatedGuiModes -RequestedSet $requestedSet)) {
+                    $targetExe = Join-Path (Get-VariantDirectory $optMode) 'salamand.exe'
+                    Invoke-TestCase -Name "PictView F3 $optMode UnicodeLongPath" -RequiresGuiSafety -Action {
                         Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $hostGui,
                                                    '-SalamanderExe', $targetExe,
-                                                   '-ImageFormat', $imageFormat)
+                                                   '-ImageFormat', 'Png', '-UnicodeLongPath')
                     }
                 }
             }
-        }
-        if ($requestedSet.Contains('--test-plugin-pictview-unicode')) {
-            $hostGui = Join-Path $repository 'tools\release\tests\Test-PictView-Host.ps1'
-            foreach ($optMode in @(Get-AutomatedGuiModes -RequestedSet $requestedSet)) {
-                $targetExe = Join-Path (Get-VariantDirectory $optMode) 'salamand.exe'
-                Invoke-TestCase -Name "PictView F3 $optMode UnicodeLongPath" -RequiresGuiSafety -Action {
-                    Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $hostGui,
-                                               '-SalamanderExe', $targetExe,
-                                               '-ImageFormat', 'Png', '-UnicodeLongPath')
-                }
-            }
-        }
-        $automatedGuiModes = @(Get-AutomatedGuiModes -RequestedSet $requestedSet)
-        foreach ($guiMode in $automatedGuiModes) {
-            if ($requestedSet.Contains('--test-gui-large-unicode-parent-copy')) {
-                $largeCopyTest = Join-Path $repository 'tools\release\tests\Invoke-IsolatedUnicodeCopy.ps1'
-                Invoke-TestCase -Name "GUI $guiMode --test-gui-large-unicode-parent-copy" -RequiresGuiSafety -Action {
-                    Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $largeCopyTest,
-                                              '-Configuration', $guiMode, '-UnicodeParentDirectories')
-                }
-            }
-            if ($requestedSet.Contains('--test-gui-long-history')) {
-                $longPathRunner = Join-Path $repository 'tools\release\tests\Invoke-IsolatedLongPaths.ps1'
-                Invoke-TestCase -Name "GUI $guiMode --test-gui-long-history" -RequiresGuiSafety -Action {
-                    Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $longPathRunner,
-                                              '-Configuration', $guiMode, '-Scenario', 'History')
-                }
-            }
-            if ($requestedSet.Contains('--test-gui-long-clipboard')) {
-                $longPathRunner = Join-Path $repository 'tools\release\tests\Invoke-IsolatedLongPaths.ps1'
-                Invoke-TestCase -Name "GUI $guiMode --test-gui-long-clipboard" -RequiresGuiSafety -Action {
-                    Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $longPathRunner,
-                                              '-Configuration', $guiMode, '-Scenario', 'Clipboard')
-                }
-            }
-            if ($requestedSet.Contains('--test-gui-viewer-reliability')) {
-                $viewerReliability = Join-Path $repository 'tools\release\tests\Invoke-LegacyViewerReliability.ps1'
-                Invoke-TestCase -Name "GUI $guiMode --test-gui-viewer-reliability (5 iterations)" -RequiresGuiSafety -Action {
-                    Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $viewerReliability,
-                                              '-Configuration', $guiMode, '-Iterations', '5',
-                                              '-OutputDirectory', (Join-Path $logDirectory 'legacy-viewer-reliability'))
-                }
-            }
-            if ($requestedSet.Contains('--test-legacy-find-efs')) {
-                $legacySpecial = Join-Path $repository 'tools\release\tests\Invoke-IsolatedLegacyFind.ps1'
-                Invoke-TestCase -Name "Legacy Find $guiMode EncryptedFixture" -RequiresGuiSafety -Action {
-                    if ([string]::IsNullOrWhiteSpace($env:OPENSAL_EFS_TEST_FILE)) {
-                        throw 'Explicit EFS test requires OPENSAL_EFS_TEST_FILE pointing to a disposable encrypted file.'
+            $automatedGuiModes = @(Get-AutomatedGuiModes -RequestedSet $requestedSet)
+            foreach ($guiMode in $automatedGuiModes) {
+                if ($requestedSet.Contains('--test-gui-large-unicode-parent-copy')) {
+                    $largeCopyTest = Join-Path $repository 'tools\release\tests\Invoke-IsolatedUnicodeCopy.ps1'
+                    Invoke-TestCase -Name "GUI $guiMode --test-gui-large-unicode-parent-copy" -RequiresGuiSafety -Action {
+                        Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $largeCopyTest,
+                                                  '-Configuration', $guiMode, '-UnicodeParentDirectories')
                     }
-                    Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $legacySpecial,
-                        '-Configuration', $guiMode, '-SpecialScenario', 'EncryptedFixture',
-                        '-EncryptedFixture', $env:OPENSAL_EFS_TEST_FILE)
                 }
-            }
-            if ($requestedSet.Contains('--test-legacy-find-near-limit')) {
-                $legacySpecial = Join-Path $repository 'tools\release\tests\Invoke-IsolatedLegacyFind.ps1'
-                Invoke-TestCase -Name "Legacy Find $guiMode NearLimit" -RequiresGuiSafety -Action {
-                    Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $legacySpecial,
-                        '-Configuration', $guiMode, '-SpecialScenario', 'NearLimit')
+                if ($requestedSet.Contains('--test-gui-long-history')) {
+                    $longPathRunner = Join-Path $repository 'tools\release\tests\Invoke-IsolatedLongPaths.ps1'
+                    Invoke-TestCase -Name "GUI $guiMode --test-gui-long-history" -RequiresGuiSafety -Action {
+                        Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $longPathRunner,
+                                                  '-Configuration', $guiMode, '-Scenario', 'History')
+                    }
                 }
-            }
+                if ($requestedSet.Contains('--test-gui-long-clipboard')) {
+                    $longPathRunner = Join-Path $repository 'tools\release\tests\Invoke-IsolatedLongPaths.ps1'
+                    Invoke-TestCase -Name "GUI $guiMode --test-gui-long-clipboard" -RequiresGuiSafety -Action {
+                        Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $longPathRunner,
+                                                  '-Configuration', $guiMode, '-Scenario', 'Clipboard')
+                    }
+                }
+                if ($requestedSet.Contains('--test-gui-viewer-reliability')) {
+                    $viewerReliability = Join-Path $repository 'tools\release\tests\Invoke-LegacyViewerReliability.ps1'
+                    Invoke-TestCase -Name "GUI $guiMode --test-gui-viewer-reliability (5 iterations)" -RequiresGuiSafety -Action {
+                        Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $viewerReliability,
+                                                  '-Configuration', $guiMode, '-Iterations', '5',
+                                                  '-OutputDirectory', (Join-Path $logDirectory 'legacy-viewer-reliability'))
+                    }
+                }
+                if ($requestedSet.Contains('--test-legacy-find-efs')) {
+                    $legacySpecial = Join-Path $repository 'tools\release\tests\Invoke-IsolatedLegacyFind.ps1'
+                    Invoke-TestCase -Name "Legacy Find $guiMode EncryptedFixture" -RequiresGuiSafety -Action {
+                        if ([string]::IsNullOrWhiteSpace($env:OPENSAL_EFS_TEST_FILE)) {
+                            throw 'Explicit EFS test requires OPENSAL_EFS_TEST_FILE pointing to a disposable encrypted file.'
+                        }
+                        Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $legacySpecial,
+                            '-Configuration', $guiMode, '-SpecialScenario', 'EncryptedFixture',
+                            '-EncryptedFixture', $env:OPENSAL_EFS_TEST_FILE)
+                    }
+                }
+                if ($requestedSet.Contains('--test-legacy-find-near-limit')) {
+                    $legacySpecial = Join-Path $repository 'tools\release\tests\Invoke-IsolatedLegacyFind.ps1'
+                    Invoke-TestCase -Name "Legacy Find $guiMode NearLimit" -RequiresGuiSafety -Action {
+                        Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $legacySpecial,
+                            '-Configuration', $guiMode, '-SpecialScenario', 'NearLimit')
+                    }
+                }
 
-            if ($requestedSet.Contains('--test-gui-legacy-find')) {
-                $legacyFindTest = Join-Path $repository 'tools\release\tests\Invoke-IsolatedLegacyFind.ps1'
-                Invoke-TestCase -Name "GUI $guiMode --test-gui-legacy-find" -RequiresGuiSafety -Action {
-                    Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $legacyFindTest,
-                                              '-Configuration', $guiMode)
+                if ($requestedSet.Contains('--test-gui-legacy-find')) {
+                    $legacyFindTest = Join-Path $repository 'tools\release\tests\Invoke-IsolatedLegacyFind.ps1'
+                    Invoke-TestCase -Name "GUI $guiMode --test-gui-legacy-find" -RequiresGuiSafety -Action {
+                        Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $legacyFindTest,
+                                                  '-Configuration', $guiMode)
+                    }
                 }
-            }
-            if ($requestedSet.Contains('--test-gui-large-unicode-copy')) {
-                $largeCopyTest = Join-Path $repository 'tools\release\tests\Invoke-IsolatedUnicodeCopy.ps1'
-                Invoke-TestCase -Name "GUI $guiMode --test-gui-large-unicode-copy" -RequiresGuiSafety -Action {
-                    Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $largeCopyTest,
-                                              '-Configuration', $guiMode)
+                if ($requestedSet.Contains('--test-gui-large-unicode-copy')) {
+                    $largeCopyTest = Join-Path $repository 'tools\release\tests\Invoke-IsolatedUnicodeCopy.ps1'
+                    Invoke-TestCase -Name "GUI $guiMode --test-gui-large-unicode-copy" -RequiresGuiSafety -Action {
+                        Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $largeCopyTest,
+                                                  '-Configuration', $guiMode)
+                    }
                 }
-            }
-            if ($requestedSet.Contains('--test-gui-temp-delete')) {
-                Write-Host '=== GUI F8 DELETE HANDLER (FOREGROUND-INDEPENDENT CM_DELETEFILES) ==='
-                $longPathRunner = Join-Path $repository 'tools\release\tests\Invoke-IsolatedLongPaths.ps1'
-                Invoke-TestCase -Name "GUI $guiMode --test-gui-temp-delete" -RequiresGuiSafety -Action {
-                    Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $longPathRunner,
-                                              '-Configuration', $guiMode, '-Scenario', 'PermanentDirectoryDelete')
+                if ($requestedSet.Contains('--test-gui-temp-delete')) {
+                    if (-not $script:PlanningTestRun) { Write-Host '=== GUI F8 DELETE HANDLER (FOREGROUND-INDEPENDENT CM_DELETEFILES) ===' }
+                    $longPathRunner = Join-Path $repository 'tools\release\tests\Invoke-IsolatedLongPaths.ps1'
+                    Invoke-TestCase -Name "GUI $guiMode --test-gui-temp-delete" -RequiresGuiSafety -Action {
+                        Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $longPathRunner,
+                                                  '-Configuration', $guiMode, '-Scenario', 'PermanentDirectoryDelete')
+                    }
                 }
-            }
-            if ($requestedSet.Contains('--test-gui-baseline')) {
-                Write-Host '=== SALAMANDER-GUI-TESTTREIBER, KURZPFAD-BASIS ==='
-                $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
-                $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
-                Invoke-TestCase -Name "GUI $guiMode --test-gui-baseline" -RequiresGuiSafety -Action {
-                    Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $guiTest,
-                                              '-SalamanderExe', $testedExe, '-BaselineOnly')
+                if ($requestedSet.Contains('--test-gui-baseline')) {
+                    if (-not $script:PlanningTestRun) { Write-Host '=== SALAMANDER-GUI-TESTTREIBER, KURZPFAD-BASIS ===' }
+                    $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
+                    $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
+                    Invoke-TestCase -Name "GUI $guiMode --test-gui-baseline" -RequiresGuiSafety -Action {
+                        Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $guiTest,
+                                                  '-SalamanderExe', $testedExe, '-BaselineOnly')
+                    }
                 }
-            }
-            if ($requestedSet.Contains('--test-gui-zip-host')) {
-                $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
-                $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
-                foreach ($zipHostEncryption in @('None','ZipCrypto')) {
-                    Invoke-TestCase -Name "ZIP plugin host $guiMode Deflate $zipHostEncryption" -RequiresGuiSafety -Action {
-                        $sevenZip = Find-Executable '7z.exe' @(
-                            (Join-Path ([Environment]::GetFolderPath('ProgramFiles')) '7-Zip\7z.exe'),
-                            (Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) '7-Zip\7z.exe'))
-                        Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-NonInteractive', '-File', $guiTest,
-                            '-SalamanderExe', $testedExe, '-ZipHostEncryption', $zipHostEncryption,
-                            '-ZipHostSevenZip', $sevenZip)
+                if ($requestedSet.Contains('--test-gui-zip-host')) {
+                    $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
+                    $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
+                    foreach ($zipHostEncryption in @('None','ZipCrypto')) {
+                        Invoke-TestCase -Name "ZIP plugin host $guiMode Deflate $zipHostEncryption" -RequiresGuiSafety -Action {
+                            $sevenZip = Find-Executable '7z.exe' @(
+                                (Join-Path ([Environment]::GetFolderPath('ProgramFiles')) '7-Zip\7z.exe'),
+                                (Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) '7-Zip\7z.exe'))
+                            Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-NonInteractive', '-File', $guiTest,
+                                '-SalamanderExe', $testedExe, '-ZipHostEncryption', $zipHostEncryption,
+                                '-ZipHostSevenZip', $sevenZip)
+                        }
+                    }
+                }
+                if ($requestedSet.Contains('--test-gui-renamer')) {
+                    $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
+                    $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
+                    foreach ($renamerCase in @('UnicodeRegex','UnicodeRegexUndo','UnicodeLiteralUndo','UnicodeCancel','Prefix','Suffix','Extension','LiteralDollar','LowerName','UpperExtension','CaseSensitive','CaseInsensitive','ReplaceOnce','ReplaceAll','WholeWords','ExcludeExtension','RegexCapture','RegexLower','RegexUpper','RegexUpperCapital','RegexUpperMixed','RegexBrace','Counter','CounterDescending','CounterFraction','CounterMalformed','CounterMultipleDots','CounterDotOnly','InvalidVariable','InvalidRegex','InvalidReference','InvalidModifier','DuplicateCancel','CollisionCancel','Cancel','Undo','SingleSelection','MaskFilter','Manual','VariableLower','VariableUpper','VariableMixed','VariableCaseInsensitive','SubstringLeft','SubstringRight','SubstringMiddle','SubstringClamp','SubstringCase','MultipleDots','NoExtension','DotfileExtension','DeleteSubstring','ReplaceExtensionToo','RegexWholeMatch','RegexCaseInsensitive','RegexAll','RegexAnchored','RegexEscapedDollar','RegexEmptyReplacement','CounterDefault','CounterHexLower','CounterHexUpper','CounterLeftAlign','CounterZeroStep','CounterNegativeFraction','CounterTrailingPoint','CounterInvalidStart','CounterInvalidBase','CounterInvalidFill','TrailingDollar','UnclosedVariable','EmptyVariable','WrongRegexBracket','ManualSwap','ManualSwapUndo','ManualChainUndo','TreeDirectory','TreeDirectoryUndo','TreeEmptyDirectory','TreeRecursiveMask','TreeRecursiveUndo','TreeRelativeMove','TreeRelativeUndo','TreeFullPathMove','TreeFullPathUndo','TreeUnicodeNames','TreeUnicodeRoot','TreeNormalization','TreeLongRoot','TreeLongLeaf','TreeAds','TreeAdsUndo','TreeMetadataVariables','AdvancedValidateOnly','AdvancedNoOp','AdvancedManualFew','AdvancedManualMany','AdvancedManualTrailingBlank','AdvancedManualInteriorBlank','AdvancedReservedName','AdvancedInvalidCharacter','AdvancedClipboardExportOriginal','AdvancedClipboardExportEdited','AdvancedClipboardImport','AdvancedClipboardRoundTrip','AdvancedClipboardUndo','AdvancedClipboardMalformed','AdvancedClipboardUnicode','AdvancedSortSize','AdvancedSortTime','AdvancedSortSizeTie','AdvancedReadOnly','AdvancedLockCancel','AdvancedLockSkipAll','AdvancedLockOneSkip','AdvancedLockRetry','AdvancedUndoLockCancel','AdvancedUndoLockRetry','AdvancedUndoDecline','AdvancedOverwriteCancel','AdvancedOverwriteSuccess','AdvancedOverwriteLockedSource','AdvancedOverwriteLockedTarget','AdvancedOverwriteReadOnlyTarget')) {
+                        Invoke-TestCase -Name "Renamer plugin host $guiMode $renamerCase" -RequiresGuiSafety -Action {
+                            Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-NonInteractive', '-File', $guiTest,
+                                '-SalamanderExe', $testedExe, '-RenamerHostCase', $renamerCase)
+                        }
+                    }
+                }
+                if ($requestedSet.Contains('--test-gui-7zip-host')) {
+                    $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
+                    $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
+                    foreach ($archiveCase in @('Extract','Cancel','LongPath','UnicodePath','UnicodeLongPath')) {
+                        Invoke-TestCase -Name "7-Zip plugin host $guiMode $archiveCase" -RequiresGuiSafety -Action {
+                            $sevenZip = Find-Executable '7z.exe' @(
+                                (Join-Path ([Environment]::GetFolderPath('ProgramFiles')) '7-Zip\7z.exe'),
+                                (Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) '7-Zip\7z.exe'))
+                            Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-NonInteractive', '-File', $guiTest,
+                                '-SalamanderExe', $testedExe, '-ZipHostEncryption', 'None',
+                                '-ZipHostSevenZip', $sevenZip, '-SevenZipHostCase', $archiveCase)
+                        }
+                    }
+                }
+                if ($requestedSet.Contains('--test-gui-zip-mutation')) {
+                    $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
+                    $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
+                    foreach ($zipMutation in @('Create','Add','Replace','Delete')) {
+                        Invoke-TestCase -Name "ZIP plugin host $guiMode $zipMutation" -RequiresGuiSafety -Action {
+                            $sevenZip = Find-Executable '7z.exe' @(
+                                (Join-Path ([Environment]::GetFolderPath('ProgramFiles')) '7-Zip\7z.exe'),
+                                (Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) '7-Zip\7z.exe'))
+                            Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-NonInteractive', '-File', $guiTest,
+                                '-SalamanderExe', $testedExe, '-ZipHostEncryption', 'None',
+                                '-ZipHostSevenZip', $sevenZip, '-ZipHostMutation', $zipMutation)
+                        }
+                    }
+                }
+                if ($requestedSet.Contains('--test-gui-operations-baseline')) {
+                    if (-not $script:PlanningTestRun) { Write-Host '=== SALAMANDER-GUI-OPERATIONEN, ASCII-BASIS ===' }
+                    $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
+                    $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
+                    Invoke-TestCase -Name "GUI $guiMode --test-gui-operations-baseline" -RequiresGuiSafety -Action {
+                        Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $guiTest,
+                                                  '-SalamanderExe', $testedExe, '-ShortOperationsOnly')
+                    }
+                }
+                if ($requestedSet.Contains('--test-gui-unsafe-unicode-operations')) {
+                    if (-not $script:PlanningTestRun) { Write-Host '=== SALAMANDER-GUI-SCHUTZ F2/F5/F6/F8 BEI UNICODE ===' }
+                    $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
+                    $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
+                    Invoke-TestCase -Name "GUI $guiMode --test-gui-unsafe-unicode-operations" -RequiresGuiSafety -Action {
+                        Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $guiTest,
+                                                  '-SalamanderExe', $testedExe, '-ShortUnicodeUnsafeOperationsOnly')
+                    }
+                }
+                if ($requestedSet.Contains('--test-gui-unicode-transfer-collision')) {
+                    if (-not $script:PlanningTestRun) { Write-Host '=== SALAMANDER-GUI-UNICODE F5/F6 OVERWRITE PROTECTION ===' }
+                    $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
+                    $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
+                    Invoke-TestCase -Name "GUI $guiMode --test-gui-unicode-transfer-collision" -RequiresGuiSafety -Action {
+                        Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $guiTest,
+                                                  '-SalamanderExe', $testedExe, '-ShortUnicodeTransferCollisionOnly')
+                    }
+                }
+                if ($requestedSet.Contains('--test-gui-unicode-recycle')) {
+                    if (-not $script:PlanningTestRun) { Write-Host '=== SALAMANDER-GUI-UNICODE F8 RECYCLE BIN ===' }
+                    $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
+                    $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
+                    Invoke-TestCase -Name "GUI $guiMode --test-gui-unicode-recycle" -RequiresGuiSafety -Action {
+                        Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $guiTest,
+                                                  '-SalamanderExe', $testedExe, '-ShortUnicodeRecycleOnly')
+                    }
+                }
+                if ($requestedSet.Contains('--test-gui-unicode-permanent-delete')) {
+                    if (-not $script:PlanningTestRun) { Write-Host '=== SALAMANDER-GUI-UNICODE F8 PERMANENT DELETE ===' }
+                    $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
+                    $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
+                    Invoke-TestCase -Name "GUI $guiMode --test-gui-unicode-permanent-delete" -RequiresGuiSafety -Action {
+                        Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $guiTest,
+                                                  '-SalamanderExe', $testedExe, '-ShortUnicodePermanentDeleteOnly')
+                    }
+                }
+                if ($requestedSet.Contains('--test-gui-unicode-parent')) {
+                    if (-not $script:PlanningTestRun) { Write-Host '=== SALAMANDER-GUI-UNICODE PARENT F5/F6 ===' }
+                    $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
+                    $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
+                    Invoke-TestCase -Name "GUI $guiMode --test-gui-unicode-parent" -RequiresGuiSafety -Action {
+                        Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $guiTest,
+                                                  '-SalamanderExe', $testedExe, '-ShortUnicodeParentOnly')
+                    }
+                }
+                if ($requestedSet.Contains('--test-gui-unicode-transfer')) {
+                    if (-not $script:PlanningTestRun) { Write-Host '=== SALAMANDER-GUI-UNICODE F5/F6 TRANSFER ===' }
+                    $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
+                    $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
+                    Invoke-TestCase -Name "GUI $guiMode --test-gui-unicode-transfer" -RequiresGuiSafety -Action {
+                        Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $guiTest,
+                                                  '-SalamanderExe', $testedExe, '-ShortUnicodeTransferOnly')
+                    }
+                }
+                if ($requestedSet.Contains('--test-gui-unicode-rename')) {
+                    if (-not $script:PlanningTestRun) { Write-Host '=== SALAMANDER-GUI-UNICODE F2 RENAME ===' }
+                    $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
+                    $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
+                    Invoke-TestCase -Name "GUI $guiMode --test-gui-unicode-rename" -RequiresGuiSafety -Action {
+                        Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $guiTest,
+                                                  '-SalamanderExe', $testedExe, '-ShortUnicodeRenameOnly')
+                    }
+                }
+                if ($requestedSet.Contains('--test-gui-bestfit')) {
+                    if (-not $script:PlanningTestRun) { Write-Host '=== SALAMANDER-GUI-UNICODE-ANSI-BEST-FIT ===' }
+                    $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
+                    $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
+                    Invoke-TestCase -Name "GUI $guiMode --test-gui-bestfit" -RequiresGuiSafety -Action {
+                        Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $guiTest,
+                                                  '-SalamanderExe', $testedExe, '-ShortUnicodeBestFitOnly')
+                    }
+                }
+                if ($requestedSet.Contains('--test-gui-unicode-directory-rename')) {
+                    if (-not $script:PlanningTestRun) { Write-Host '=== SALAMANDER-GUI-UNICODE DIRECTORY F2 ===' }
+                    $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
+                    $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
+                    Invoke-TestCase -Name "GUI $guiMode --test-gui-unicode-directory-rename" -RequiresGuiSafety -Action {
+                        Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $guiTest,
+                                                  '-SalamanderExe', $testedExe, '-ShortUnicodeDirectoryRenameOnly')
+                    }
+                }
+                if ($requestedSet.Contains('--test-gui-unicode-multiselect')) {
+                    if (-not $script:PlanningTestRun) { Write-Host '=== SALAMANDER-GUI-UNICODE MULTI-SELECTION ===' }
+                    $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
+                    $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
+                    Invoke-TestCase -Name "GUI $guiMode --test-gui-unicode-multiselect" -RequiresGuiSafety -Action {
+                        Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $guiTest,
+                                                  '-SalamanderExe', $testedExe, '-ShortUnicodeMultiSelectOnly')
+                    }
+                }
+                if ($requestedSet.Contains('--test-gui-row-identities')) {
+                    if (-not $script:PlanningTestRun) { Write-Host '=== SALAMANDER-GUI-WIDE ROW IDENTITIES ===' }
+                    $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
+                    $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
+                    Invoke-TestCase -Name "GUI $guiMode --test-gui-row-identities" -RequiresGuiSafety -Action {
+                        Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $guiTest,
+                                                  '-SalamanderExe', $testedExe, '-ShortUnicodeRowIdentityOnly')
+                    }
+                }
+                if ($requestedSet.Contains('--test-gui-name-collisions')) {
+                    if (-not $script:PlanningTestRun) { Write-Host '=== SALAMANDER-GUI-UNICODE-NAMENSKOLLISIONEN ===' }
+                    $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
+                    $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
+                    Invoke-TestCase -Name "GUI $guiMode --test-gui-name-collisions" -RequiresGuiSafety -Action {
+                        Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $guiTest,
+                                                  '-SalamanderExe', $testedExe, '-ShortUnicodeCollisionOnly')
+                    }
+                }
+                if ($requestedSet.Contains('--test-gui-names')) {
+                    if (-not $script:PlanningTestRun) { Write-Host '=== SALAMANDER-GUI-UNICODE-NAMEN, KURZER PFAD ===' }
+                    $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
+                    $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
+                    Invoke-TestCase -Name "GUI $guiMode --test-gui-names" -RequiresGuiSafety -Action {
+                        Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $guiTest,
+                                                  '-SalamanderExe', $testedExe, '-ShortUnicodeOnly')
+                    }
+                }
+                if ($requestedSet.Contains('--test-gui-unicode-find')) {
+                    if (-not $script:PlanningTestRun) { Write-Host '=== SALAMANDER-GUI-UNICODE FIND F2 ===' }
+                    $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
+                    $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
+                    Invoke-TestCase -Name "GUI $guiMode --test-gui-unicode-find" -RequiresGuiSafety -Action {
+                        Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $guiTest,
+                                                  '-SalamanderExe', $testedExe, '-UnicodeFindOnly')
+                    }
+                }
+                if ($requestedSet.Contains('--test-gui-max-path')) {
+                    if (-not $script:PlanningTestRun) { Write-Host '=== SALAMANDER-GUI-GRENZWERTTEST, 32700 UTF-16-PFADE ===' }
+                    $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
+                    $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
+                    Invoke-TestCase -Name "GUI $guiMode --test-gui-max-path" -RequiresGuiSafety -Action {
+                        Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $guiTest,
+                                                  '-SalamanderExe', $testedExe, '-MaximumPathOnly')
+                    }
+                }
+                if ($requestedSet.Contains('--test-gui')) {
+                    if (-not $script:PlanningTestRun) { Write-Host '=== AUTOMATISIERTER SALAMANDER-GUI-LANGPFADTEST ===' }
+                    $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
+                    $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
+                    Invoke-TestCase -Name "GUI $guiMode --test-gui" -RequiresGuiSafety -Action {
+                        Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $guiTest,
+                                                  '-SalamanderExe', $testedExe)
                     }
                 }
             }
-            if ($requestedSet.Contains('--test-gui-renamer')) {
-                $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
-                $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
-                foreach ($renamerCase in @('UnicodeRegex','UnicodeRegexUndo','UnicodeLiteralUndo','UnicodeCancel','Prefix','Suffix','Extension','LiteralDollar','LowerName','UpperExtension','CaseSensitive','CaseInsensitive','ReplaceOnce','ReplaceAll','WholeWords','ExcludeExtension','RegexCapture','RegexLower','RegexUpper','RegexUpperCapital','RegexUpperMixed','RegexBrace','Counter','CounterDescending','CounterFraction','CounterMalformed','CounterMultipleDots','CounterDotOnly','InvalidVariable','InvalidRegex','InvalidReference','InvalidModifier','DuplicateCancel','CollisionCancel','Cancel','Undo','SingleSelection','MaskFilter','Manual','VariableLower','VariableUpper','VariableMixed','VariableCaseInsensitive','SubstringLeft','SubstringRight','SubstringMiddle','SubstringClamp','SubstringCase','MultipleDots','NoExtension','DotfileExtension','DeleteSubstring','ReplaceExtensionToo','RegexWholeMatch','RegexCaseInsensitive','RegexAll','RegexAnchored','RegexEscapedDollar','RegexEmptyReplacement','CounterDefault','CounterHexLower','CounterHexUpper','CounterLeftAlign','CounterZeroStep','CounterNegativeFraction','CounterTrailingPoint','CounterInvalidStart','CounterInvalidBase','CounterInvalidFill','TrailingDollar','UnclosedVariable','EmptyVariable','WrongRegexBracket','ManualSwap','ManualSwapUndo','ManualChainUndo','TreeDirectory','TreeDirectoryUndo','TreeEmptyDirectory','TreeRecursiveMask','TreeRecursiveUndo','TreeRelativeMove','TreeRelativeUndo','TreeFullPathMove','TreeFullPathUndo','TreeUnicodeNames','TreeUnicodeRoot','TreeNormalization','TreeLongRoot','TreeLongLeaf','TreeAds','TreeAdsUndo','TreeMetadataVariables','AdvancedValidateOnly','AdvancedNoOp','AdvancedManualFew','AdvancedManualMany','AdvancedManualTrailingBlank','AdvancedManualInteriorBlank','AdvancedReservedName','AdvancedInvalidCharacter','AdvancedClipboardExportOriginal','AdvancedClipboardExportEdited','AdvancedClipboardImport','AdvancedClipboardRoundTrip','AdvancedClipboardUndo','AdvancedClipboardMalformed','AdvancedClipboardUnicode','AdvancedSortSize','AdvancedSortTime','AdvancedSortSizeTie','AdvancedReadOnly','AdvancedLockCancel','AdvancedLockSkipAll','AdvancedLockOneSkip','AdvancedLockRetry','AdvancedUndoLockCancel','AdvancedUndoLockRetry','AdvancedUndoDecline','AdvancedOverwriteCancel','AdvancedOverwriteSuccess','AdvancedOverwriteLockedSource','AdvancedOverwriteLockedTarget','AdvancedOverwriteReadOnlyTarget')) {
-                    Invoke-TestCase -Name "Renamer plugin host $guiMode $renamerCase" -RequiresGuiSafety -Action {
-                        Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-NonInteractive', '-File', $guiTest,
-                            '-SalamanderExe', $testedExe, '-RenamerHostCase', $renamerCase)
+            if ($requestedSet.Contains('--test-all')) {
+                try {
+                    $registry = Get-Content -LiteralPath (Join-Path $repository 'tools\release\Test-Registry.json') -Raw | ConvertFrom-Json
+                    foreach ($excluded in $registry.ScopeExclusions) {
+                        if (-not $excluded.Option -or -not $requestedSet.Contains([string]$excluded.Option)) {
+                            if ($excluded.PerVariant) {
+                                foreach ($excludedMode in @(Get-AutomatedGuiModes -RequestedSet $requestedSet)) {
+                                    Skip-TestCase -Name "$($excluded.Name) $excludedMode x64" -Reason $excluded.Reason -Planned
+                                }
+                            }
+                            else {
+                                Skip-TestCase -Name $excluded.Name -Reason $excluded.Reason -Planned
+                            }
+                        }
                     }
                 }
-            }
-            if ($requestedSet.Contains('--test-gui-7zip-host')) {
-                $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
-                $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
-                foreach ($archiveCase in @('Extract','Cancel','LongPath','UnicodePath','UnicodeLongPath')) {
-                    Invoke-TestCase -Name "7-Zip plugin host $guiMode $archiveCase" -RequiresGuiSafety -Action {
-                        $sevenZip = Find-Executable '7z.exe' @(
-                            (Join-Path ([Environment]::GetFolderPath('ProgramFiles')) '7-Zip\7z.exe'),
-                            (Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) '7-Zip\7z.exe'))
-                        Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-NonInteractive', '-File', $guiTest,
-                            '-SalamanderExe', $testedExe, '-ZipHostEncryption', 'None',
-                            '-ZipHostSevenZip', $sevenZip, '-SevenZipHostCase', $archiveCase)
-                    }
+                catch {
+                    if ($_.Exception -is [System.Management.Automation.PipelineStoppedException] -or
+                        $_.Exception -is [OperationCanceledException]) { throw }
+                    $registryError = $_.Exception.Message
+                    Invoke-TestCase -Name 'Test registry scope reporting' -Action { throw $registryError }
                 }
             }
-            if ($requestedSet.Contains('--test-gui-zip-mutation')) {
-                $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
-                $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
-                foreach ($zipMutation in @('Create','Add','Replace','Delete')) {
-                    Invoke-TestCase -Name "ZIP plugin host $guiMode $zipMutation" -RequiresGuiSafety -Action {
-                        $sevenZip = Find-Executable '7z.exe' @(
-                            (Join-Path ([Environment]::GetFolderPath('ProgramFiles')) '7-Zip\7z.exe'),
-                            (Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) '7-Zip\7z.exe'))
-                        Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-NonInteractive', '-File', $guiTest,
-                            '-SalamanderExe', $testedExe, '-ZipHostEncryption', 'None',
-                            '-ZipHostSevenZip', $sevenZip, '-ZipHostMutation', $zipMutation)
-                    }
-                }
-            }
-            if ($requestedSet.Contains('--test-gui-operations-baseline')) {
-                Write-Host '=== SALAMANDER-GUI-OPERATIONEN, ASCII-BASIS ==='
-                $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
-                $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
-                Invoke-TestCase -Name "GUI $guiMode --test-gui-operations-baseline" -RequiresGuiSafety -Action {
-                    Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $guiTest,
-                                              '-SalamanderExe', $testedExe, '-ShortOperationsOnly')
-                }
-            }
-            if ($requestedSet.Contains('--test-gui-unsafe-unicode-operations')) {
-                Write-Host '=== SALAMANDER-GUI-SCHUTZ F2/F5/F6/F8 BEI UNICODE ==='
-                $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
-                $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
-                Invoke-TestCase -Name "GUI $guiMode --test-gui-unsafe-unicode-operations" -RequiresGuiSafety -Action {
-                    Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $guiTest,
-                                              '-SalamanderExe', $testedExe, '-ShortUnicodeUnsafeOperationsOnly')
-                }
-            }
-            if ($requestedSet.Contains('--test-gui-unicode-transfer-collision')) {
-                Write-Host '=== SALAMANDER-GUI-UNICODE F5/F6 OVERWRITE PROTECTION ==='
-                $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
-                $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
-                Invoke-TestCase -Name "GUI $guiMode --test-gui-unicode-transfer-collision" -RequiresGuiSafety -Action {
-                    Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $guiTest,
-                                              '-SalamanderExe', $testedExe, '-ShortUnicodeTransferCollisionOnly')
-                }
-            }
-            if ($requestedSet.Contains('--test-gui-unicode-recycle')) {
-                Write-Host '=== SALAMANDER-GUI-UNICODE F8 RECYCLE BIN ==='
-                $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
-                $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
-                Invoke-TestCase -Name "GUI $guiMode --test-gui-unicode-recycle" -RequiresGuiSafety -Action {
-                    Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $guiTest,
-                                              '-SalamanderExe', $testedExe, '-ShortUnicodeRecycleOnly')
-                }
-            }
-            if ($requestedSet.Contains('--test-gui-unicode-permanent-delete')) {
-                Write-Host '=== SALAMANDER-GUI-UNICODE F8 PERMANENT DELETE ==='
-                $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
-                $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
-                Invoke-TestCase -Name "GUI $guiMode --test-gui-unicode-permanent-delete" -RequiresGuiSafety -Action {
-                    Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $guiTest,
-                                              '-SalamanderExe', $testedExe, '-ShortUnicodePermanentDeleteOnly')
-                }
-            }
-            if ($requestedSet.Contains('--test-gui-unicode-parent')) {
-                Write-Host '=== SALAMANDER-GUI-UNICODE PARENT F5/F6 ==='
-                $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
-                $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
-                Invoke-TestCase -Name "GUI $guiMode --test-gui-unicode-parent" -RequiresGuiSafety -Action {
-                    Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $guiTest,
-                                              '-SalamanderExe', $testedExe, '-ShortUnicodeParentOnly')
-                }
-            }
-            if ($requestedSet.Contains('--test-gui-unicode-transfer')) {
-                Write-Host '=== SALAMANDER-GUI-UNICODE F5/F6 TRANSFER ==='
-                $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
-                $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
-                Invoke-TestCase -Name "GUI $guiMode --test-gui-unicode-transfer" -RequiresGuiSafety -Action {
-                    Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $guiTest,
-                                              '-SalamanderExe', $testedExe, '-ShortUnicodeTransferOnly')
-                }
-            }
-            if ($requestedSet.Contains('--test-gui-unicode-rename')) {
-                Write-Host '=== SALAMANDER-GUI-UNICODE F2 RENAME ==='
-                $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
-                $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
-                Invoke-TestCase -Name "GUI $guiMode --test-gui-unicode-rename" -RequiresGuiSafety -Action {
-                    Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $guiTest,
-                                              '-SalamanderExe', $testedExe, '-ShortUnicodeRenameOnly')
-                }
-            }
-            if ($requestedSet.Contains('--test-gui-bestfit')) {
-                Write-Host '=== SALAMANDER-GUI-UNICODE-ANSI-BEST-FIT ==='
-                $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
-                $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
-                Invoke-TestCase -Name "GUI $guiMode --test-gui-bestfit" -RequiresGuiSafety -Action {
-                    Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $guiTest,
-                                              '-SalamanderExe', $testedExe, '-ShortUnicodeBestFitOnly')
-                }
-            }
-            if ($requestedSet.Contains('--test-gui-unicode-directory-rename')) {
-                Write-Host '=== SALAMANDER-GUI-UNICODE DIRECTORY F2 ==='
-                $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
-                $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
-                Invoke-TestCase -Name "GUI $guiMode --test-gui-unicode-directory-rename" -RequiresGuiSafety -Action {
-                    Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $guiTest,
-                                              '-SalamanderExe', $testedExe, '-ShortUnicodeDirectoryRenameOnly')
-                }
-            }
-            if ($requestedSet.Contains('--test-gui-unicode-multiselect')) {
-                Write-Host '=== SALAMANDER-GUI-UNICODE MULTI-SELECTION ==='
-                $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
-                $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
-                Invoke-TestCase -Name "GUI $guiMode --test-gui-unicode-multiselect" -RequiresGuiSafety -Action {
-                    Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $guiTest,
-                                              '-SalamanderExe', $testedExe, '-ShortUnicodeMultiSelectOnly')
-                }
-            }
-            if ($requestedSet.Contains('--test-gui-row-identities')) {
-                Write-Host '=== SALAMANDER-GUI-WIDE ROW IDENTITIES ==='
-                $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
-                $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
-                Invoke-TestCase -Name "GUI $guiMode --test-gui-row-identities" -RequiresGuiSafety -Action {
-                    Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $guiTest,
-                                              '-SalamanderExe', $testedExe, '-ShortUnicodeRowIdentityOnly')
-                }
-            }
-            if ($requestedSet.Contains('--test-gui-name-collisions')) {
-                Write-Host '=== SALAMANDER-GUI-UNICODE-NAMENSKOLLISIONEN ==='
-                $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
-                $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
-                Invoke-TestCase -Name "GUI $guiMode --test-gui-name-collisions" -RequiresGuiSafety -Action {
-                    Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $guiTest,
-                                              '-SalamanderExe', $testedExe, '-ShortUnicodeCollisionOnly')
-                }
-            }
-            if ($requestedSet.Contains('--test-gui-names')) {
-                Write-Host '=== SALAMANDER-GUI-UNICODE-NAMEN, KURZER PFAD ==='
-                $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
-                $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
-                Invoke-TestCase -Name "GUI $guiMode --test-gui-names" -RequiresGuiSafety -Action {
-                    Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $guiTest,
-                                              '-SalamanderExe', $testedExe, '-ShortUnicodeOnly')
-                }
-            }
-            if ($requestedSet.Contains('--test-gui-unicode-find')) {
-                Write-Host '=== SALAMANDER-GUI-UNICODE FIND F2 ==='
-                $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
-                $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
-                Invoke-TestCase -Name "GUI $guiMode --test-gui-unicode-find" -RequiresGuiSafety -Action {
-                    Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $guiTest,
-                                              '-SalamanderExe', $testedExe, '-UnicodeFindOnly')
-                }
-            }
-            if ($requestedSet.Contains('--test-gui-max-path')) {
-                Write-Host '=== SALAMANDER-GUI-GRENZWERTTEST, 32700 UTF-16-PFADE ==='
-                $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
-                $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
-                Invoke-TestCase -Name "GUI $guiMode --test-gui-max-path" -RequiresGuiSafety -Action {
-                    Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $guiTest,
-                                              '-SalamanderExe', $testedExe, '-MaximumPathOnly')
-                }
-            }
-            if ($requestedSet.Contains('--test-gui')) {
-                Write-Host '=== AUTOMATISIERTER SALAMANDER-GUI-LANGPFADTEST ==='
-                $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
-                $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
-                Invoke-TestCase -Name "GUI $guiMode --test-gui" -RequiresGuiSafety -Action {
-                    Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-File', $guiTest,
-                                              '-SalamanderExe', $testedExe)
-                }
-            }
+        }
+
+        if ($hasManagedTests) {
+            Start-TestPlanning
+            Invoke-ManagedTestCases
+            Start-TestPlanExecution
+            Invoke-ManagedTestCases
+            Assert-TestPlanCompleted
         }
         if ($requestedSet.Contains('--test-gui-manual')) {
             Write-Host '=== MANUELLER SALAMANDER-GUI-LANGPFADTEST ==='
@@ -1236,26 +1283,6 @@ try {
         # Always publish every independent outcome before packaging or starting the app.
         # A failed/blocked --test-all must never permit later release actions.
         if ($requestedSet.Contains('--test-all')) {
-            try {
-                $registry = Get-Content -LiteralPath (Join-Path $repository 'tools\release\Test-Registry.json') -Raw | ConvertFrom-Json
-                foreach ($excluded in $registry.ScopeExclusions) {
-                    if (-not $excluded.Option -or -not $requestedSet.Contains([string]$excluded.Option)) {
-                        if ($excluded.PerVariant) {
-                            foreach ($excludedMode in @(Get-AutomatedGuiModes -RequestedSet $requestedSet)) {
-                                Skip-TestCase -Name "$($excluded.Name) $excludedMode x64" -Reason $excluded.Reason -Planned
-                            }
-                        }
-                        else {
-                            Skip-TestCase -Name $excluded.Name -Reason $excluded.Reason -Planned
-                        }
-                    }
-                }
-            }
-            catch {
-                if ($_.Exception -is [System.Management.Automation.PipelineStoppedException] -or
-                    $_.Exception -is [OperationCanceledException]) { throw }
-                Add-TestOutcome -Name 'Test registry scope reporting' -Status FAIL -Detail $_.Exception.Message
-            }
             Complete-TestRun -LogPath $logPath
         }
         elseif ($requestedSet.Contains('--test-gui-renamer') -or $requestedSet.Contains('--test-plugin-renamer-native')) {

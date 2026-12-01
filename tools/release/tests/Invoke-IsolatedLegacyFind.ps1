@@ -45,6 +45,7 @@ $binary = & (Join-Path $PSScriptRoot 'Build-IsolatedGuiTest.ps1') -Configuration
 # another case if a previous one left Salamander running.
 . (Join-Path $PSScriptRoot '..\Test-RunCollection.ps1')
 Initialize-TestRun -CollectFailures
+Start-TestPlanExecution -Names @($scenarios | ForEach-Object { "Legacy Find $Configuration x64 $_" })
 $unsafeToContinue = $false
 foreach ($case in $scenarios) {
     $caseName = "Legacy Find $Configuration x64 $case"
@@ -68,5 +69,6 @@ $repository = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
 $logs = Join-Path $repository '.Build\logs'
 [void][IO.Directory]::CreateDirectory($logs)
 $runId = [guid]::NewGuid().ToString('N')
+Assert-TestPlanCompleted
 Complete-TestRun -LogPath (Join-Path $logs "legacy-find-$Configuration-$runId.log")
 Write-Host "PASS: $($scenarios.Count) isolated Legacy Find GUI scenarios on $Configuration x64."
