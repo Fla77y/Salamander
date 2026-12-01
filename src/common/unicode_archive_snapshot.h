@@ -340,7 +340,18 @@ public:
             listing.Size != sizeof(listing) ||
             listing.Version != SalamanderSdk::UnicodeArchiveListingVersion1)
             return ERROR_INVALID_PARAMETER;
+        return LoadWithEnumerator(archivePath, listing.ListMembersW);
+    }
 
+    // Both listing contracts build the same owned tree, atomically. The
+    // caller may wrap the enumerator to collect associated native row data;
+    // no second archive opening is needed to bind identity to metadata.
+    template<class Enumerator>
+    DWORD LoadWithEnumerator(const WCHAR* archivePath, Enumerator&& enumerate)
+    {
+        Clear();
+        if (!archivePath || !*archivePath)
+            return ERROR_INVALID_PARAMETER;
         try
         {
             UnicodeArchiveSnapshot candidate;
@@ -348,7 +359,7 @@ public:
             candidate.directories_.emplace_back();
             SinkContext context{&candidate, ERROR_SUCCESS};
             SetLastError(ERROR_SUCCESS);
-            const BOOL complete = listing.ListMembersW(candidate.archivePath_.c_str(), Collect, &context);
+            const BOOL complete = enumerate(candidate.archivePath_.c_str(), Collect, &context);
             const DWORD diagnostic = GetLastError();
             if (context.Error != ERROR_SUCCESS)
                 return context.Error;

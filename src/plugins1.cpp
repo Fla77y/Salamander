@@ -3959,6 +3959,137 @@ DWORD CPluginData::TryListArchiveMembersW(const WCHAR* archivePath, Salamander::
 
 namespace
 {
+struct CUnicodePanelListingCollector
+{
+    SalamanderSdk::UnicodeArchiveMemberSinkV1 Sink;
+    void* Context;
+    std::vector<CFileData>& Metadata;
+    DWORD Error = ERROR_SUCCESS;
+
+    static BOOL WINAPI Collect(void* opaque, const SalamanderSdk::UnicodeArchiveMemberV1* member,
+                                const CFileData* row)
+    {
+        auto* self = static_cast<CUnicodePanelListingCollector*>(opaque);
+        if (!self || self->Error != ERROR_SUCCESS)
+            return FALSE;
+        if (!member || member->Size != sizeof(*member) ||
+            member->Index != self->Metadata.size() || !row ||
+            row->Name || row->Ext || row->DosName || row->NameLen ||
+            !row->PluginData ||
+            row->Size.Value != (member->IsDirectory ? 0 : member->UnpackedSize) ||
+            (!!(row->Attr & FILE_ATTRIBUTE_DIRECTORY) != !!member->IsDirectory))
+        {
+            self->Error = ERROR_INVALID_DATA;
+            return FALSE;
+        }
+        try
+        {
+            if (!self->Sink(self->Context, member))
+                return FALSE;
+            // The plugin interface owns the opaque native data. This copy
+            // never frees it and is discarded if enumeration fails.
+            self->Metadata.push_back(*row);
+            return TRUE;
+        }
+        catch (const std::bad_alloc&)
+        {
+            self->Error = ERROR_NOT_ENOUGH_MEMORY;
+        }
+        catch (...)
+        {
+            self->Error = ERROR_INVALID_DATA;
+        }
+        return FALSE;
+    }
+};
+} // namespace
+
+DWORD CPluginData::TryListArchivePanelW(const WCHAR* archivePath,
+                                        Salamander::UnicodeArchiveSnapshot& snapshot,
+                                        std::vector<CFileData>& metadata,
+                                        CPluginDataInterfaceAbstract*& pluginData)
+{
+    // Do not discard a caller's live interface or borrowed row metadata.
+    if (pluginData || !metadata.empty())
+        return ERROR_INVALID_PARAMETER;
+    snapshot.Clear();
+    if (!archivePath || !*archivePath)
+        return ERROR_INVALID_PARAMETER;
+    if (!InitDLL(MainWindow->HWindow))
+        return ERROR_DLL_INIT_FAILED;
+    if (!PluginIfaceForArchiver.NotEmpty())
+        return ERROR_NOT_SUPPORTED;
+
+    const auto query = reinterpret_cast<SalamanderSdk::QueryUnicodeArchivePanelListing>(
+        GetProcAddress(DLL, SalamanderSdk::UnicodeArchivePanelListingExportName));
+    if (!query)
+        return ERROR_PROC_NOT_FOUND;
+
+    CPluginDataInterfaceAbstract* candidateInterface = NULL;
+    std::vector<CFileData> candidateMetadata;
+    DWORD result = ERROR_REVISION_MISMATCH;
+    DWORD collectionError = ERROR_SUCCESS;
+    EnterPlugin();
+    try
+    {
+        SalamanderSdk::UnicodeArchivePanelListingV1 extension{};
+        if (SalamanderSdk::NegotiateUnicodeArchivePanelListingV1(query, extension))
+        {
+            result = snapshot.LoadWithEnumerator(archivePath,
+                [&](const WCHAR* path, SalamanderSdk::UnicodeArchiveMemberSinkV1 sink, void* context)
+                {
+                    CUnicodePanelListingCollector collector{sink, context, candidateMetadata};
+                    const BOOL complete = extension.ListPanelW(path, CUnicodePanelListingCollector::Collect,
+                                                                 &collector, &candidateInterface);
+                    collectionError = collector.Error;
+                    return complete;
+                });
+            if (collectionError != ERROR_SUCCESS)
+                result = collectionError;
+            if (result == ERROR_SUCCESS)
+            {
+                if (!candidateInterface || candidateMetadata.size() != snapshot.Members().size())
+                    result = ERROR_INVALID_DATA;
+                else
+                {
+                    CPluginDataInterfaceEncapsulation iface(candidateInterface, DLLName, Version,
+                                                             PluginIface.GetInterface(), BuiltForVersion);
+                    if (iface.CallReleaseForFiles() || iface.CallReleaseForDirs())
+                        result = ERROR_INVALID_DATA;
+                }
+            }
+        }
+    }
+    catch (const std::bad_alloc&)
+    {
+        result = ERROR_NOT_ENOUGH_MEMORY;
+    }
+    catch (...)
+    {
+        result = ERROR_INVALID_DATA;
+    }
+    LeavePlugin();
+
+#ifdef _DEBUG
+    if (candidateInterface)
+        OpenedPDCounter++;
+#endif
+    if (result != ERROR_SUCCESS)
+    {
+        snapshot.Clear();
+        candidateMetadata.clear();
+        if (candidateInterface)
+            PluginIface.ReleasePluginDataInterface(candidateInterface);
+        return result;
+    }
+
+    metadata.swap(candidateMetadata);
+    pluginData = candidateInterface;
+    return ERROR_SUCCESS;
+}
+
+namespace
+{
 // The sink writes ONLY through the caller's already-owned staging handles.
 // In particular, decoder callbacks never resolve a name, reopen a path,
 // prompt the user, publish a destination, or close a borrowed handle.

@@ -4,6 +4,7 @@
 #pragma once
 
 #include "7za/CPP/Common/MyString.h"
+#include "spl_unicode.h"
 
 // Salamander general interface - valid from startup until the plugin is unloaded
 extern CSalamanderGeneralAbstract* SalamanderGeneral;
@@ -124,15 +125,17 @@ class CPluginDataInterface : public CPluginDataInterfaceAbstract
 protected:
     C7zClient* Client;
     UString Password;
+    BOOL OwnsWidePanelItems;
 
     friend class CPluginInterfaceForArchiver; // For acessing Password
 
 public:
-    CPluginDataInterface(C7zClient* client);
+    CPluginDataInterface(C7zClient* client, BOOL ownsWidePanelItems = FALSE);
     ~CPluginDataInterface();
 
-    virtual BOOL WINAPI CallReleaseForFiles() { return TRUE; }
-    virtual BOOL WINAPI CallReleaseForDirs() { return TRUE; }
+    BOOL ListPanelMembersW(const WCHAR* archivePath, SalamanderSdk::UnicodeArchivePanelMemberSinkV1 sink, void* context);
+    virtual BOOL WINAPI CallReleaseForFiles() { return !OwnsWidePanelItems; }
+    virtual BOOL WINAPI CallReleaseForDirs() { return !OwnsWidePanelItems; }
     virtual void WINAPI ReleasePluginData(CFileData& file, BOOL isDir);
 
     virtual void WINAPI GetFileDataForUpDir(const char* archivePath, CFileData& upDir) {}

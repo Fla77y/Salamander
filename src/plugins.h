@@ -2641,6 +2641,17 @@ public:
     // Optional read-only archive listing; snapshot is empty on any failure.
     DWORD TryListArchiveMembersW(const WCHAR* archivePath, Salamander::UnicodeArchiveSnapshot& snapshot);
 
+    // Atomic W panel listing including the native plugin column metadata.
+    // The metadata vector is indexed exactly like snapshot.Members().
+    // Names are deliberately absent. All PluginData pointers borrow from
+    // the returned interface (released through the usual encapsulation).
+    // Pass an empty metadata vector and null interface; on failure no
+    // listing, row or interface is published.
+    DWORD TryListArchivePanelW(const WCHAR* archivePath,
+                               Salamander::UnicodeArchiveSnapshot& snapshot,
+                               std::vector<CFileData>& metadata,
+                               CPluginDataInterfaceAbstract*& pluginData);
+
     // Decode into caller-owned, exclusively opened, empty regular staging
     // files (one handle per expected file record, in the same order).
     // The caller must own the temporary objects, open the progress dialog,

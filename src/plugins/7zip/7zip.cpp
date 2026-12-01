@@ -159,6 +159,67 @@ extern "C" BOOL WINAPI SalamanderPluginQueryUnicodeArchiveListing(
     return TRUE;
 }
 
+static BOOL WINAPI ListSevenZipPanelW(const WCHAR* archivePath,
+                                        SalamanderSdk::UnicodeArchivePanelMemberSinkV1 sink,
+                                        void* context, CPluginDataInterfaceAbstract** pluginData)
+{
+    if (!pluginData)
+    {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    *pluginData = NULL;
+    if (!SalamanderGeneral || !archivePath || !*archivePath || !sink)
+    {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+
+    try
+    {
+        std::unique_ptr<C7zClient> client(new C7zClient);
+        if (!client)
+        {
+            SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+            return FALSE;
+        }
+        std::unique_ptr<CPluginDataInterface> data(new CPluginDataInterface(client.get(), TRUE));
+        if (!data)
+        {
+            SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+            return FALSE;
+        }
+        client.release(); // interface now owns the client and its native metadata
+        if (!data->ListPanelMembersW(archivePath, sink, context))
+            return FALSE;
+        *pluginData = data.release();
+        SetLastError(ERROR_SUCCESS);
+        return TRUE;
+    }
+    catch (const std::bad_alloc&)
+    {
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+        return FALSE;
+    }
+    catch (...)
+    {
+        SetLastError(ERROR_INVALID_DATA);
+        return FALSE;
+    }
+}
+
+extern "C" BOOL WINAPI SalamanderPluginQueryUnicodeArchivePanelListing(
+    DWORD version, DWORD capacity, SalamanderSdk::UnicodeArchivePanelListingV1* output)
+{
+    if (!output || version != SalamanderSdk::UnicodeArchivePanelListingVersion1 ||
+        capacity < sizeof(SalamanderSdk::UnicodeArchivePanelListingV1))
+        return FALSE;
+    *output = {static_cast<DWORD>(sizeof(SalamanderSdk::UnicodeArchivePanelListingV1)),
+               SalamanderSdk::UnicodeArchivePanelListingVersion1,
+               ListSevenZipPanelW};
+    return TRUE;
+}
+
 static BOOL WINAPI ExtractSevenZipFilesW(CSalamanderForOperationsAbstract* operations,
                                           const WCHAR* archivePath,
                                           const SalamanderSdk::UnicodeArchiveMemberV1* expected, DWORD count,
@@ -1584,9 +1645,10 @@ void WINAPI GetMethodText()
     }
 }
 
-CPluginDataInterface::CPluginDataInterface(C7zClient* client)
+CPluginDataInterface::CPluginDataInterface(C7zClient* client, BOOL ownsWidePanelItems)
 {
     Client = client;
+    OwnsWidePanelItems = ownsWidePanelItems;
 }
 
 CPluginDataInterface::~CPluginDataInterface()
@@ -1596,9 +1658,16 @@ CPluginDataInterface::~CPluginDataInterface()
     Client = NULL;
 }
 
+BOOL CPluginDataInterface::ListPanelMembersW(const WCHAR* archivePath,
+                                              SalamanderSdk::UnicodeArchivePanelMemberSinkV1 sink, void* context)
+{
+    return OwnsWidePanelItems && Client && Client->ListPanelMembersW(archivePath, sink, context, Password);
+}
+
 void CPluginDataInterface::ReleasePluginData(CFileData& file, BOOL isDir)
 {
-    delete (C7zClient::CItemData*)file.PluginData;
+    if (!OwnsWidePanelItems)
+        delete (C7zClient::CItemData*)file.PluginData;
 }
 
 void WINAPI

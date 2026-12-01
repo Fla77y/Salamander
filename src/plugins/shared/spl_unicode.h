@@ -10,6 +10,8 @@
 // Older hosts ignore the export; older plugins need not export it.
 struct CSalamanderPluginViewerData;
 class CSalamanderForOperationsAbstract;
+struct CFileData;
+class CPluginDataInterfaceAbstract;
 
 namespace SalamanderSdk
 {
@@ -258,6 +260,50 @@ inline bool NegotiateUnicodeArchiveExtractionV1(QueryUnicodeArchiveExtraction qu
         candidate.Size != sizeof(candidate) ||
         candidate.Version != UnicodeArchiveExtractionVersion1 ||
         !candidate.ExtractFilesW)
+        return false;
+    output = candidate;
+    return true;
+}
+
+// Optional panel listing with exact W identities AND the native column data
+// from the SAME open archive handler. This is separate from the SDK-103
+// directory vtable and from the read-only member listing V1.
+constexpr DWORD UnicodeArchivePanelListingVersion1 = 1;
+constexpr char UnicodeArchivePanelListingExportName[] = "SalamanderPluginQueryUnicodeArchivePanelListing";
+
+#pragma pack(push, 4)
+// member and row are call-borrowed. Name, Ext, DosName and NameLen in row
+// MUST be null/zero: the host supplies presentation data from member.Path.
+// The opaque PluginData and all referenced plugin-owned state stay valid
+// until the successfully returned interface is released. The interface
+// MUST return FALSE from CallReleaseForFiles/Dirs and own its row metadata.
+// There is no per-row allocation ownership transfer to the host.
+using UnicodeArchivePanelMemberSinkV1 = BOOL (WINAPI*)(void*, const UnicodeArchiveMemberV1*, const CFileData*);
+struct UnicodeArchivePanelListingV1
+{
+    DWORD Size;
+    DWORD Version;
+    // Main-thread synchronous call. On success *pluginData is nonnull and
+    // owned by the caller under the usual ReleasePluginDataInterface rule.
+    // On ANY FALSE (including a rejected sink call), *pluginData is null;
+    // the plugin destroys all provisional native data. The host discards
+    // all provisional members/row copies. No legacy ANSI name is supplied.
+    BOOL (WINAPI* ListPanelW)(const WCHAR*, UnicodeArchivePanelMemberSinkV1,
+                              void*, CPluginDataInterfaceAbstract** pluginData);
+};
+#pragma pack(pop)
+using QueryUnicodeArchivePanelListing = BOOL (WINAPI*)(DWORD, DWORD, UnicodeArchivePanelListingV1*);
+inline bool NegotiateUnicodeArchivePanelListingV1(QueryUnicodeArchivePanelListing query,
+                                                  UnicodeArchivePanelListingV1& output)
+{
+    output = {};
+    if (!query)
+        return false;
+    UnicodeArchivePanelListingV1 candidate{};
+    if (!query(UnicodeArchivePanelListingVersion1, static_cast<DWORD>(sizeof(candidate)), &candidate) ||
+        candidate.Size != sizeof(candidate) ||
+        candidate.Version != UnicodeArchivePanelListingVersion1 ||
+        !candidate.ListPanelW)
         return false;
     output = candidate;
     return true;

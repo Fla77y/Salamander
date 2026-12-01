@@ -86,6 +86,9 @@ public:
     };
 
 protected:
+    // Only the optional W panel listing owns metadata here. The old
+    // directory vtable still transfers each CItemData as before.
+    std::vector<std::unique_ptr<CItemData>> WidePanelItems;
     BOOL CreateObject(const GUID* interfaceID, void** object);
 
 public:
@@ -98,6 +101,8 @@ public:
                      BOOL requireComplete = FALSE, BOOL allowExtendedPanelPaths = FALSE);
 
     BOOL ListMembersW(const WCHAR* archivePath, SalamanderSdk::UnicodeArchiveMemberSinkV1 sink, void* context);
+    BOOL ListPanelMembersW(const WCHAR* archivePath, SalamanderSdk::UnicodeArchivePanelMemberSinkV1 sink,
+                           void* context, UString& password);
     BOOL ExtractFilesW(CSalamanderForOperationsAbstract* operations, const WCHAR* archivePath,
                        const SalamanderSdk::UnicodeArchiveMemberV1* expected, DWORD count,
                        const SalamanderSdk::UnicodeArchiveOutputV1* output);

@@ -63,6 +63,9 @@ char *C7zClient::CItemData::GetMethodStr() {
 
 C7zClient::CItemData::CItemData()
 {
+    Idx = 0;
+    Encrypted = FALSE;
+    PackedSize = 0;
     Method = NULL;
     LegacyPathExact = FALSE;
 }
@@ -74,11 +77,14 @@ C7zClient::CItemData::~CItemData()
 
 void C7zClient::CItemData::SetMethod(const char* method)
 {
+    // Allocate before releasing the previous value. A throwing new must
+    // not leave Method dangling for the destructor.
+    char* replacement = new char[strlen(method) + 1];
+    if (replacement == NULL)
+        throw std::bad_alloc();
+    strcpy(replacement, method);
     delete[] Method;
-    Method = new char[strlen(method) + 1];
-    if (Method == NULL)
-        return;
-    strcpy(Method, method);
+    Method = replacement;
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -713,6 +719,84 @@ BOOL C7zClient::ListMembersW(const WCHAR* archivePath, SalamanderSdk::UnicodeArc
     }
 }
 
+BOOL C7zClient::ListPanelMembersW(const WCHAR* archivePath,
+                                    SalamanderSdk::UnicodeArchivePanelMemberSinkV1 sink,
+                                    void* context, UString& password)
+{
+    SetLastError(ERROR_INVALID_PARAMETER);
+    if (!archivePath || !*archivePath || !sink || !WidePanelItems.empty())
+        return FALSE;
+
+    try
+    {
+        CMyComPtr<IInArchive> archive;
+        if (!OpenArchiveW(archivePath, &archive, password))
+            return FALSE;
+
+        UINT32 count = 0;
+        if (archive->GetNumberOfItems(&count) != S_OK)
+            return Error(IDS_ERROR);
+        const WCHAR* archiveName = wcsrchr(archivePath, L'\\');
+        archiveName = archiveName ? archiveName + 1 : archivePath;
+        for (UINT32 i = 0; i < count; ++i)
+        {
+            UString path;
+            SalamanderSdk::UnicodeArchiveMemberV1 member{};
+            if (!ReadWideArchiveMember(archive, archiveName, i, path, member))
+                return Error(IDS_ERROR);
+
+            std::unique_ptr<CItemData> native(new CItemData);
+            if (!native || !FillItemData(archive, i, native.get()))
+                return Error(IDS_ERROR);
+            native->OriginalPath = path;
+            // Never authorize legacy extraction/mutation on a row whose
+            // presentation name will be supplied by the W host.
+            native->LegacyPathExact = FALSE;
+
+            CFileData row{};
+            row.Size.SetUI64(member.IsDirectory ? 0 : member.UnpackedSize);
+            row.LastWrite = member.LastWrite;
+            row.Attr = member.AttributesDefined ? member.Attributes : 0;
+            if (row.Attr & FILE_ATTRIBUTE_UNIX_EXTENSION)
+            {
+                const unsigned short mode = static_cast<unsigned short>(row.Attr >> 16);
+                row.IsLink = S_ISLNK(mode) ? 1 : 0;
+                row.Attr &= 0xFFFF;
+            }
+            if (member.IsEncrypted)
+                row.Attr |= FILE_ATTRIBUTE_ENCRYPTED;
+            if (member.IsDirectory)
+            {
+                row.Attr |= FILE_ATTRIBUTE_DIRECTORY;
+                row.IsLink = 0;
+            }
+            row.Hidden = (row.Attr & FILE_ATTRIBUTE_HIDDEN) ? 1 : 0;
+            row.IconOverlayIndex = ICONOVERLAYINDEX_NOTUSED;
+            row.PluginData = reinterpret_cast<DWORD_PTR>(native.get());
+            // The interface owns these objects even when the host copies
+            // rows or sorts them. No CFileData name allocation or ACP alias.
+            WidePanelItems.push_back(std::move(native));
+            if (!sink(context, &member, &row))
+            {
+                SetLastError(ERROR_CANCELLED);
+                return FALSE;
+            }
+        }
+        SetLastError(ERROR_SUCCESS);
+        return TRUE;
+    }
+    catch (const std::bad_alloc&)
+    {
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+        return FALSE;
+    }
+    catch (...)
+    {
+        SetLastError(ERROR_INVALID_DATA);
+        return FALSE;
+    }
+}
+
 BOOL C7zClient::ExtractFilesW(CSalamanderForOperationsAbstract* operations, const WCHAR* archivePath,
                                const SalamanderSdk::UnicodeArchiveMemberV1* expected, DWORD count,
                                const SalamanderSdk::UnicodeArchiveOutputV1* output)
@@ -816,16 +900,18 @@ BOOL C7zClient::FillItemData(IInArchive* archive, UINT32 index, C7zClient::CItem
         itemData->PackedSize = 0;
     else if (propVariant.vt == VT_EMPTY)
         itemData->PackedSize = 0;
-    else
-        ConvertPropVariantToUInt64(propVariant, itemData->PackedSize);
+    else if (!ConvertPropVariantToUInt64(propVariant, itemData->PackedSize))
+        itemData->PackedSize = 0;
 
     // method
     if (archive->GetProperty(index, kpidMethod, &propVariant) != S_OK)
         itemData->SetMethod("Unknown");
     else if (propVariant.vt == VT_EMPTY)
         itemData->SetMethod("None");
-    else
+    else if (propVariant.vt == VT_BSTR && propVariant.bstrVal != NULL)
         itemData->SetMethod(GetAnsiString(propVariant.bstrVal));
+    else
+        itemData->SetMethod("Unknown");
 
     /*  // 06F10701 is the ID for 7zAES, i.e. encryption
 //  if (strstr(itemData->Method, "06F10701") != NULL)
