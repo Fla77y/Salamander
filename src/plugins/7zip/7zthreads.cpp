@@ -17,7 +17,7 @@ WNDPROC OldProgressDlgProc;
 
 CSalamanderForOperationsAbstract* Salamander;
 
-BOOL CALLBACK SubClassedProgressDlgProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+LRESULT CALLBACK SubClassedProgressDlgProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
     if (WM_7ZIP == uMsg)
     {
@@ -82,7 +82,7 @@ BOOL CALLBACK SubClassedProgressDlgProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPA
         return 0;
     }
 
-    return (BOOL)CallWindowProc(OldProgressDlgProc, hWnd, uMsg, wParam, lParam);
+    return CallWindowProc(OldProgressDlgProc, hWnd, uMsg, wParam, lParam);
 }
 
 //
@@ -105,17 +105,59 @@ DWORD WINAPI DecompressThreadProc(LPVOID lpParameter)
 
 HRESULT LaunchAndDo7ZipTask(LPTHREAD_START_ROUTINE threadProc, LPVOID args)
 {
+    if (OldProgressDlgProc)
+        return HRESULT_FROM_WIN32(ERROR_BUSY);
+    HWND progressWindow = Salamander ? Salamander->ProgressGetHWND() : NULL;
+    if (!progressWindow)
+        return E_INVALIDARG;
+
+    OldProgressDlgProc = reinterpret_cast<WNDPROC>(GetWindowLongPtr(progressWindow, GWLP_WNDPROC));
+    if (!OldProgressDlgProc)
+        return HRESULT_FROM_WIN32(ERROR_INVALID_WINDOW_HANDLE);
+
+    SetLastError(ERROR_SUCCESS);
+    if (!SetWindowLongPtr(progressWindow, GWLP_WNDPROC,
+                          reinterpret_cast<LONG_PTR>(SubClassedProgressDlgProc)))
+    {
+        const DWORD error = GetLastError();
+        if (error != ERROR_SUCCESS)
+        {
+            OldProgressDlgProc = NULL;
+            return HRESULT_FROM_WIN32(error);
+        }
+    }
+
+    // Always undo the subclass, including CreateThread failure. Otherwise
+    // a later operation can capture our own procedure as its predecessor.
+    struct ProgressSubclass
+    {
+        HWND Window;
+        ~ProgressSubclass()
+        {
+            if (IsWindow(Window) &&
+                GetWindowLongPtr(Window, GWLP_WNDPROC) ==
+                    reinterpret_cast<LONG_PTR>(SubClassedProgressDlgProc))
+            {
+                SetLastError(ERROR_SUCCESS);
+                if (!SetWindowLongPtr(Window, GWLP_WNDPROC,
+                                      reinterpret_cast<LONG_PTR>(OldProgressDlgProc)) &&
+                    GetLastError() != ERROR_SUCCESS)
+                {
+                    TRACE_E("Cannot restore 7-Zip progress window procedure");
+                    return; // retain the forwarding procedure; refuse another task
+                }
+            }
+            OldProgressDlgProc = NULL;
+        }
+    } subclass{progressWindow};
+
     DWORD threadId;
-    HANDLE hThread;
-
-    OldProgressDlgProc = (WNDPROC)GetWindowLongPtr(Salamander->ProgressGetHWND(), GWLP_WNDPROC);
-    SetWindowLongPtr(Salamander->ProgressGetHWND(), GWLP_WNDPROC, (LONG_PTR)SubClassedProgressDlgProc);
-
-    hThread = ::CreateThread(NULL, 0, threadProc, args, 0, &threadId);
+    HANDLE hThread = ::CreateThread(NULL, 0, threadProc, args, 0, &threadId);
 
     if (!hThread)
     {
-        return GetLastError();
+        const DWORD error = GetLastError();
+        return HRESULT_FROM_WIN32(error ? error : ERROR_GEN_FAILURE);
     }
 
     for (;;)
@@ -123,11 +165,12 @@ HRESULT LaunchAndDo7ZipTask(LPTHREAD_START_ROUTINE threadProc, LPVOID args)
         if (WAIT_OBJECT_0 == MsgWaitForMultipleObjects(1, &hThread, FALSE, INFINITE, QS_ALLEVENTS | QS_SENDMESSAGE))
         {
             // Thread exited
-            DWORD exitCode;
-
-            GetExitCodeThread(hThread, &exitCode);
+            DWORD exitCode = 0;
+            const BOOL received = GetExitCodeThread(hThread, &exitCode);
+            const DWORD error = received ? ERROR_SUCCESS : GetLastError();
             CloseHandle(hThread);
-            return exitCode; // Our thread body function returns HRESULT
+            return received ? static_cast<HRESULT>(exitCode) :
+                              HRESULT_FROM_WIN32(error ? error : ERROR_GEN_FAILURE);
         }
 
         MSG msg;
@@ -143,6 +186,8 @@ HRESULT LaunchAndDo7ZipTask(LPTHREAD_START_ROUTINE threadProc, LPVOID args)
 
 HRESULT DoDecompress(CSalamanderForOperationsAbstract* salamander, CDecompressParamObject* dpo)
 {
+    if (OldProgressDlgProc)
+        return HRESULT_FROM_WIN32(ERROR_BUSY);
     Salamander = salamander;
     HRESULT result = LaunchAndDo7ZipTask(DecompressThreadProc, dpo);
 
@@ -186,6 +231,8 @@ DWORD WINAPI UpdateThreadProc(LPVOID lpParameter)
 
 HRESULT DoUpdate(CSalamanderForOperationsAbstract* salamander, CUpdateParamObject* upo)
 {
+    if (OldProgressDlgProc)
+        return HRESULT_FROM_WIN32(ERROR_BUSY);
     Salamander = salamander;
 
     return LaunchAndDo7ZipTask(UpdateThreadProc, upo);

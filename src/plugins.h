@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include <vector>
+
 // when changing this header search for "BuiltForVersion" - tests for older plugin versions will no longer make sense and should be removed
 #define PLUGIN_REQVER 103 // ("5.0") load only plugins that return at least this required Salamander version
 
@@ -18,7 +20,7 @@
 // call-stack messages are handled in CPluginData where all interface methods are invoked,
 // with the exception of CloseFS and ReleasePluginDataInterface
 
-namespace Salamander { class UnicodeArchiveSnapshot; }
+namespace Salamander { class UnicodeArchiveSnapshot; struct UnicodeArchivePanelRow; }
 namespace SalamanderSdk { struct UnicodeArchiveMemberV1; }
 
 // functions called before and after invoking any plugin method
@@ -2659,6 +2661,17 @@ public:
                                               const SalamanderSdk::UnicodeArchiveMemberV1* expected,
                                               const WCHAR* const* targets, DWORD count,
                                               DWORD& publishedCount, DWORD& cleanupError);
+
+    // Bridge selected snapshot file rows to the existing staging transport.
+    // Requires an already-open progress dialog and an existing destination.
+    // The panel must supply rows belonging to its current live snapshot.
+    // Directory selections and overwrites remain outside this primitive.
+    DWORD TryExtractArchiveSelectionW(CSalamanderForOperationsAbstract* operations,
+                                      const Salamander::UnicodeArchiveSnapshot& snapshot,
+                                      std::size_t directory,
+                                      const std::vector<Salamander::UnicodeArchivePanelRow>& selected,
+                                      const WCHAR* targetDirectory,
+                                      DWORD& publishedCount, DWORD& cleanupError);
 
     // Optional Unicode viewer extension; legacy SDK interface stays unchanged.
     DWORD TryCanViewFileW(const WCHAR* name, BOOL& canView, DWORD* callbackDiagnostic = NULL);

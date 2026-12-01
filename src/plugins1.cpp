@@ -4449,6 +4449,80 @@ DWORD CPluginData::TryExtractArchiveFilesToNewTargetsW(CSalamanderForOperationsA
     return result != ERROR_SUCCESS ? result : cleanupError;
 }
 
+DWORD CPluginData::TryExtractArchiveSelectionW(CSalamanderForOperationsAbstract* operations,
+                                               const Salamander::UnicodeArchiveSnapshot& snapshot,
+                                               std::size_t directory,
+                                               const std::vector<Salamander::UnicodeArchivePanelRow>& selected,
+                                               const WCHAR* targetDirectory,
+                                               DWORD& publishedCount, DWORD& cleanupError)
+{
+    publishedCount = 0;
+    cleanupError = ERROR_SUCCESS;
+    if (!operations || !operations->ProgressGetHWND() || !targetDirectory ||
+        !*targetDirectory || snapshot.ArchivePath().empty())
+        return ERROR_INVALID_PARAMETER;
+
+    try
+    {
+        const std::wstring root(targetDirectory);
+        std::vector<Salamander::UnicodeArchiveExtractionEntry> plan;
+        DWORD error = snapshot.BuildExtractionPlan(directory, selected, root, plan);
+        if (error != ERROR_SUCCESS)
+            return error;
+        if (plan.empty() || plan.size() > INT_MAX)
+            return ERROR_INVALID_DATA;
+
+        // Do not silently flatten a selected directory or skip its metadata.
+        // This bridge is deliberately for file selections only, until the
+        // directory creation and overwrite policy is integrated.
+        for (const auto& entry : plan)
+        {
+            if (entry.IsDirectory)
+                return ERROR_NOT_SUPPORTED;
+            if (!entry.HasMember || entry.RelativePath.empty() ||
+                entry.RelativePath.find(L'\\') != std::wstring::npos)
+                return ERROR_INVALID_DATA;
+        }
+
+        // All strings are owned until the synchronous decoder returns.
+        // Restore borrowed Metadata.Path from the original record, never
+        // from the display name or the destination filename.
+        std::vector<SalamanderSdk::UnicodeArchiveMemberV1> expected;
+        std::vector<std::wstring> targetPaths;
+        std::vector<const WCHAR*> targets;
+        expected.reserve(plan.size());
+        targetPaths.reserve(plan.size());
+        targets.reserve(plan.size());
+        for (const auto& entry : plan)
+        {
+            auto member = entry.Member.Metadata;
+            member.Path = entry.Member.Path.c_str();
+            expected.push_back(member);
+
+            std::wstring path(root);
+            if (path.back() != L'\\')
+                path += L'\\';
+            path += entry.RelativePath;
+            targetPaths.push_back(std::move(path));
+        }
+        for (const auto& path : targetPaths)
+            targets.push_back(path.c_str());
+
+        return TryExtractArchiveFilesToNewTargetsW(operations, snapshot.ArchivePath().c_str(),
+                                                   expected.data(), targets.data(),
+                                                   static_cast<DWORD>(expected.size()),
+                                                   publishedCount, cleanupError);
+    }
+    catch (const std::bad_alloc&)
+    {
+        return ERROR_NOT_ENOUGH_MEMORY;
+    }
+    catch (...)
+    {
+        return ERROR_INVALID_DATA;
+    }
+}
+
 DWORD CPluginData::TryCanViewFileW(const WCHAR* name, BOOL& canView, DWORD* callbackDiagnostic)
 {
     canView = FALSE;
