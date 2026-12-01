@@ -4459,11 +4459,14 @@ DWORD CPluginData::TryExtractArchiveFilesW(CSalamanderForOperationsAbstract* ope
 
 namespace
 {
-// Keep every existing parent directory open without write/delete sharing
-// while creating and publishing staging files. Reject junctions and links.
+// Keep every existing parent directory open without delete sharing
+// while creating and publishing staging files. Reject reparse points on open.
+// Allow write sharing: a Win32 rename can open the destination directory
+// internally with FILE_ADD_FILE (FILE_WRITE_DATA). Denying that access here
+// can cause ERROR_SHARING_VIOLATION against our own directory handle.
 // This is an ordinary Win32 path-based operation, not a handle-relative
-// filesystem sandbox (e.g. changes to external drive/share mappings are
-// outside this primitive's guarantees). No directories are created here.
+// filesystem sandbox; in-place metadata changes and external drive/share
+// mappings are outside its guarantees. No directories are created here.
 class CUnicodeArchiveStagingBatch
 {
     struct OrdinalNameLess
@@ -4497,7 +4500,7 @@ class CUnicodeArchiveStagingBatch
             return error;
         auto& handle = Parents.emplace(path, INVALID_HANDLE_VALUE).first->second;
         handle = CreateFileW(extended.c_str(), FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES,
-                             FILE_SHARE_READ, NULL, OPEN_EXISTING,
+                             FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,
                              FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
         if (handle == INVALID_HANDLE_VALUE)
             return GetLastError();
