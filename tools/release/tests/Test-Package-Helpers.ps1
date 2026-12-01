@@ -1062,7 +1062,7 @@ $statusHotTrack = [regex]::Match($statusHeader,
     '(?s)struct CHotTrackItem\s*\{(.*?)\};').Groups[1].Value
 $buildHotTrack = [regex]::Match($statusImpl,
     '(?s)void CStatusWindow::BuildHotTrackItems\(\)\s*\{(.*?)void CStatusWindow::DestroyWindow\(').Groups[1].Value
-$longPathGuard = 'if\s*\(FilesWindow->Is\(ptDisk\)\s*&&\s*FilesWindow->HasLongDiskPath\(\)\)'
+$longPathGuard = 'if\s*\(\s*!WideText\.empty\(\)\s*\|\|\s*\(\s*FilesWindow->Is\(ptDisk\)\s*&&\s*FilesWindow->HasLongDiskPath\(\)\s*\)\s*\)'
 if ([string]::IsNullOrEmpty($statusHotTrack) -or
     [string]::IsNullOrEmpty($buildHotTrack) -or
     $statusHotTrack -notmatch 'int\s+PixelsOffset\s*;' -or
