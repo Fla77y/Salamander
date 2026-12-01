@@ -35,6 +35,7 @@ protected:
     char *Title,
         *Path;
     CTruncatedString* Subject;
+    const std::wstring* WideSubject; // optional exact subject, borrowed for the dialog lifetime
     int PathBufSize;
     char** History;
     int HistoryCount;
@@ -47,7 +48,8 @@ public:
     // 'selectionEnd' specifies up to which character the name is selected (used for quick rename), -1 == all
     CCopyMoveDialog(HWND parent, char* path, int pathBufSize, char* title,
                     CTruncatedString* subject, DWORD helpID,
-                    char* history[], int historyCount, BOOL directoryHelper);
+                    char* history[], int historyCount, BOOL directoryHelper,
+                    const std::wstring* wideSubject = nullptr);
 
     void SetSelectionEnd(int selectionEnd);
     virtual void Transfer(CTransferInfo& ti);

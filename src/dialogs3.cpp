@@ -387,7 +387,8 @@ CFilterDialog::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
 
 CCopyMoveDialog::CCopyMoveDialog(HWND parent, char* path, int pathBufSize, char* title,
                                  CTruncatedString* subject, DWORD helpID,
-                                 char* history[], int historyCount, BOOL directoryHelper)
+                                 char* history[], int historyCount, BOOL directoryHelper,
+                                 const std::wstring* wideSubject)
     : CCommonDialog(HLanguage, history ? IDD_COPYMOVEDIALOG_CB : IDD_COPYMOVEDIALOG, parent)
 {
     DirectoryHelper = FALSE;
@@ -403,6 +404,9 @@ CCopyMoveDialog::CCopyMoveDialog(HWND parent, char* path, int pathBufSize, char*
     }
     Title = title;
     Subject = subject;
+    WideSubject = wideSubject;
+    if (WideSubject)
+        UnicodeWnd = TRUE; // preserve the exact UTF-16 subject in the native dialog
     Path = path;
     PathBufSize = pathBufSize;
     History = history;
@@ -461,7 +465,9 @@ CCopyMoveDialog::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
 
         SetWindowText(HWindow, Title);
         HWND hSubject = GetDlgItem(HWindow, IDS_SUBJECT);
-        if (Subject->TruncateText(hSubject))
+        if (WideSubject)
+            SetWindowTextW(hSubject, WideSubject->c_str());
+        else if (Subject->TruncateText(hSubject))
             SetWindowText(hSubject, Subject->Get());
 
         INT_PTR ret = CCommonDialog::DialogProc(uMsg, wParam, lParam);

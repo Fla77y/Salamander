@@ -119,6 +119,24 @@ if ($SevenZipHostCase -and ($ZipHostEncryption -ne 'None' -or $ZipHostMutation))
 if ($ZipHostEncryption -and (-not $ZipHostSevenZip -or $IsolatedConfiguration -or $ShortOperationsOnly -or $BaselineOnly -or $LegacyFindScenario)) {
     throw 'ZIP host scenario requires a standalone ordinary host run and 7-Zip fixture tool.'
 }
+# Calibrate only equivalent scenario/variant runs on this local checkout.
+# Paths and arbitrary parameter values are hashed, never persisted in clear text.
+. (Join-Path $PSScriptRoot '..\Gui-WaitTiming.ps1')
+$timingRoot = Join-Path (Join-Path $PSScriptRoot '..\..\..') '.Build\logs\gui-timings'
+$timingLabels = foreach ($key in @($PSBoundParameters.Keys | Sort-Object)) {
+    if ($key -in @('SevenZipHostCase','ZipHostEncryption','ZipHostMutation','RenamerHostCase','LegacyFindScenario','LargeUnicodeCopyCase')) {
+        "$key=$($PSBoundParameters[$key])"
+    }
+    elseif ($key -ne 'KeepFixture' -and $PSBoundParameters[$key] -is [switch] -and $PSBoundParameters[$key]) { $key }
+}
+$timingScenario = @($timingLabels) -join ';'
+$timingIdentity = 'driver-v1|' + [IO.Path]::GetFullPath($SalamanderExe).ToUpperInvariant() + '|' + $timingScenario
+$timingDir = Get-GuiTimingDirectory -Root $timingRoot -Identity $timingIdentity
+if (-not $PSBoundParameters.ContainsKey('TimeoutSeconds')) {
+    try { $TimeoutSeconds = Get-GuiWaitBudgetSeconds -Directory $timingDir -FallbackSeconds $TimeoutSeconds }
+    catch { Write-Warning "GUI timing history unavailable; using $TimeoutSeconds seconds." }
+}
+Write-Host "GUI default wait budget: $TimeoutSeconds s (explicit operation/startup budgets unchanged)."
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
@@ -2245,6 +2263,10 @@ $largeCopySourceFile = $null
 $largeCopyTargetFile = $null
 $mainWindowHandle = [IntPtr]::Zero
 $passed = $false
+# Only successful observations are calibration input. Keep per-run files
+# separate so concurrent invocations cannot corrupt the timing history.
+$script:guiWaitSamples = [Collections.Generic.List[object]]::new()
+$script:guiTimingWatch = [Diagnostics.Stopwatch]::StartNew()
 $script:findCancelProbePath = $null
 $utfName = 'Größe_東京_😀.txt'
 $utfCollisionName = 'Größe_大阪_😀.txt'
@@ -2433,11 +2455,52 @@ function Wait-Until {
         [ValidateRange(0,120)][int]$TimeoutSecondsOverride = 0
     )
     $seconds = if ($TimeoutSecondsOverride -gt 0) { $TimeoutSecondsOverride } else { $TimeoutSeconds }
-    $deadline = [DateTime]::UtcNow.AddSeconds($seconds)
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    $hungSince = $null
+    $nextProbeMs = 0
     do {
-        if (& $Condition) { return }
+        if (& $Condition) {
+            $script:guiWaitSamples.Add([pscustomobject]@{
+                Kind = $(if ($TimeoutSecondsOverride -gt 0) { 'ExplicitWait' } else { 'DefaultWait' })
+                DurationMs = $watch.ElapsedMilliseconds
+                BudgetMs = $seconds * 1000
+            })
+            return
+        }
+        # A missing dialog is not a hang. Only shorten a wait when Windows
+        # reports a hung, verified test window AND repeated WM_NULL probes
+        # fail. Never shorten explicit long-operation/startup waits.
+        if ($TimeoutSecondsOverride -eq 0 -and $null -ne $process -and
+            $mainWindowHandle -ne [IntPtr]::Zero -and
+            $watch.ElapsedMilliseconds -ge $nextProbeMs) {
+            $nextProbeMs = $watch.ElapsedMilliseconds + 500
+            $process.Refresh()
+            if ($process.HasExited) { throw "Test Salamander exited waiting for $Description" }
+            [uint32]$owner = 0
+            $thread = [SalamanderGuiNative]::GetWindowThreadProcessId($mainWindowHandle, [ref]$owner)
+            if ($thread -eq 0 -or $owner -ne [uint32]$process.Id) {
+                throw "Verified test window disappeared waiting for $Description"
+            }
+            if ([SalamanderGuiNative]::IsWindowEnabled($mainWindowHandle) -and
+                [SalamanderGuiNative]::IsHungAppWindow($mainWindowHandle)) {
+                [IntPtr]$response = [IntPtr]::Zero
+                [SalamanderGuiNative]::SetLastError([uint32]0)
+                $reply = [SalamanderGuiNative]::SendMessageTimeout(
+                    $mainWindowHandle, [uint32]0, [UIntPtr]::Zero, [IntPtr]::Zero,
+                    [uint32]0x0002, [uint32]750, [ref]$response)
+                $probeError = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
+                if ($reply -eq [IntPtr]::Zero -and $probeError -in 0,1460) {
+                    if ($null -eq $hungSince) { $hungSince = $watch.ElapsedMilliseconds }
+                    elseif ($watch.ElapsedMilliseconds - $hungSince -ge 2000) {
+                        throw "Confirmed unresponsive test GUI (WM_NULL, Win32=$probeError, elapsed=$($watch.ElapsedMilliseconds) ms) waiting for $Description"
+                    }
+                }
+                else { $hungSince = $null }
+            }
+            else { $hungSince = $null }
+        }
         Start-Sleep -Milliseconds 200
-    } while ([DateTime]::UtcNow -lt $deadline)
+    } while ($watch.Elapsed.TotalSeconds -lt $seconds)
     throw "Timeout waiting for $Description"
 }
 
@@ -2697,6 +2760,8 @@ function Wait-ForGuiResponsive {
     $genericFailures = 0
     $timeoutFailures = 0
     $lastErrorCode = 0
+    $unresponsiveWatch = [Diagnostics.Stopwatch]::StartNew()
+    $hungSince = $null
     do {
         $process.Refresh()
         if ($process.HasExited) {
@@ -2763,6 +2828,15 @@ function Wait-ForGuiResponsive {
                    $process.Id, $ownerPid, $guiThread, $hung,
                    $foreground, $windows, $waitChain)
         }
+        # Do not shorten initial startup or an explicitly modal operation.
+        # Subsequent readiness probes already failed with 0/ERROR_TIMEOUT.
+        if ($Context -ne 'Startup' -and
+            [SalamanderGuiNative]::IsWindowEnabled($mainWindowHandle) -and
+            [SalamanderGuiNative]::IsHungAppWindow($mainWindowHandle)) {
+            if ($null -eq $hungSince) { $hungSince = $unresponsiveWatch.ElapsedMilliseconds }
+            elseif ($unresponsiveWatch.ElapsedMilliseconds - $hungSince -ge 2000) { break }
+        }
+        else { $hungSince = $null }
         Start-Sleep -Milliseconds 250
     } while ([DateTime]::UtcNow -lt $deadline)
 
@@ -2780,7 +2854,7 @@ function Wait-ForGuiResponsive {
            "windows=[{6}]; wait chain=[{7}]; IsHungAppWindow={8}; " +
            "genericFailures={9}; timeoutFailures={10}; foreground={11}. " +
            "No navigation command sent.") -f
-           $Context, $attempts, $StartupTimeoutSeconds, $lastErrorCode,
+           $Context, $attempts, [Math]::Round($unresponsiveWatch.Elapsed.TotalSeconds, 2), $lastErrorCode,
            $guiThread, $ownerPid, $windowSummary, $waitChain, $hung,
            $genericFailures, $timeoutFailures, $foreground)
 }
@@ -6169,10 +6243,35 @@ finally {
     else {
         Write-Host "Diagnostic fixture retained: $root"
     }
+    try {
+        $script:guiTimingWatch.Stop()
+        [long]$defaultMaximum = 0
+        foreach ($sample in $script:guiWaitSamples) {
+            if ($sample.Kind -eq 'DefaultWait' -and $sample.DurationMs -gt $defaultMaximum) {
+                $defaultMaximum = $sample.DurationMs
+            }
+        }
+        $record = [pscustomobject]@{
+            SchemaVersion = 1
+            Scenario = $timingScenario
+            Passed = [bool]($passed -and $testConfigurationCleanupAllowed -and
+                -not $clipboardRestorationFailed -and -not $clipboardOwnerShutdownFailed -and
+                [string]::IsNullOrEmpty($primaryGuiFailure))
+            DurationMs = $script:guiTimingWatch.ElapsedMilliseconds
+            DefaultWaitMaxMs = $defaultMaximum
+            Waits = $script:guiWaitSamples.ToArray()
+        }
+        $file = Write-GuiTimingRecord -Directory $timingDir -Record $record
+        $nextBudget = Get-GuiWaitBudgetSeconds -Directory $timingDir
+        $maxTotal = Get-GuiTimingMaximumMs -Directory $timingDir -Metric DurationMs
+        Write-Host "GUI timing: $($record.DurationMs) ms; $($record.Waits.Count) successful waits; next default budget=$nextBudget s; longest successful total plus 100%=$([Math]::Ceiling($maxTotal / 500.0)) s; report=$file"
+    }
+    catch { Write-Warning "GUI timing report unavailable: $($_.Exception.Message)" }
     if (($IsolatedConfiguration -or $ZipHostEncryption -or $RenamerHostCase) -and ($clipboardRestorationFailed -or -not $testConfigurationCleanupAllowed)) {
         throw ('Isolated GUI cleanup failed; acceptance cannot be reported as passed. Primary GUI failure: ' + $primaryGuiFailure)
     }
     if ($clipboardOwnerShutdownFailed -and [string]::IsNullOrEmpty($primaryGuiFailure)) {
         throw 'GUI test cleanup failed: clipboard owner STA did not shut down successfully.'
     }
+
 }

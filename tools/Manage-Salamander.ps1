@@ -247,6 +247,7 @@ function Update-Branch {
     if ($before -ne $after) {
         $managedFiles = @('manage.cmd', 'tools/Manage-Salamander.ps1',
                           'tools/release/Test-RunCollection.ps1',
+                          'tools/release/Gui-WaitTiming.ps1',
                           'tools/release/Package-Helpers.ps1',
                           'tools/release/Build-Helpers.ps1',
                           'tools/release/Update-Build-Test-Package.ps1')
@@ -358,6 +359,11 @@ function Run-Tests {
     $testCollector = Join-Path $repository 'tools\release\tests\Test-Manage-TestAggregation.ps1'
     Invoke-TestCase -Name 'Test-Manage-TestAggregation.ps1' -Action {
         Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $testCollector)
+    }
+
+    $guiTimingContract = Join-Path $repository 'tools\release\tests\Test-GuiWaitTiming.ps1'
+    Invoke-TestCase -Name 'Test-GuiWaitTiming.ps1' -Action {
+        Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $guiTimingContract)
     }
 
     $guiWaitContract = Join-Path $repository 'tools\release\tests\Test-Manage-GuiWait.ps1'
@@ -702,7 +708,7 @@ try {
         }
         if (@($requestedSet | Where-Object { $_ -like '--test*' }).Count -gt 0) {
             . (Join-Path $repository 'tools\release\Test-RunCollection.ps1')
-            Initialize-TestRun -CollectFailures:($requestedSet.Contains('--test-all') -or $requestedSet.Contains('--test-gui-renamer') -or $requestedSet.Contains('--test-plugin-renamer-native'))
+            Initialize-TestRun -CollectFailures:($requestedSet.Contains('--test-all') -or $requestedSet.Contains('--test-gui-renamer') -or $requestedSet.Contains('--test-plugin-renamer-native')) -GuiTimingRoot (Join-Path $logDirectory 'gui-timings')
         }
 
         if ($requestedSet.Contains('--test-all') -and $requestedSet.Contains('--test-gui-manual')) {

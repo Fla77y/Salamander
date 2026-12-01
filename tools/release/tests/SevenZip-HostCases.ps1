@@ -208,7 +208,7 @@ function Test-SevenZipPathHost {
     [SalamanderGuiNative]::PostVerifiedLargeCopyCommand($mainWindowHandle, [uint32]$process.Id)
     Wait-Until {
         if ($process.HasExited) { throw 'Salamander exited before 7z path copy confirmation.' }
-        [ZipHostDialogs]::TryConfirm($mainWindowHandle, [uint32]$process.Id, $false, $destination, '')
+        [ZipHostDialogs]::TryConfirm($mainWindowHandle, [uint32]$process.Id, $false, $destination, '', $Fixture.Leaf)
     } 'verified native 7z path copy dialog'
     $target = Join-Path $destination $Fixture.Leaf
     Wait-Until {

@@ -122,6 +122,12 @@
       "Reason": ""
     },
     {
+      "Path": "tools/release/tests/Test-GuiWaitTiming.ps1",
+      "Kind": "Automatic",
+      "Owner": "tools/Manage-Salamander.ps1",
+      "Reason": ""
+    },
+    {
       "Path": "tools/release/tests/Test-GuiDriver-Contract.ps1",
       "Kind": "Automatic",
       "Owner": "tools/Manage-Salamander.ps1",

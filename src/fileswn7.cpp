@@ -564,6 +564,8 @@ void CFilesWindow::UnpackZIPArchive(CFilesWindow* target, BOOL deleteOp, const c
 
     //---  obtain the files and directories to work with
     char subject[MAX_PATH + 100]; // text for the Unpack dialog (which is being unpacked)
+    std::wstring wideName;
+    std::wstring wideSubject;
     char path[MAX_PATH + 200];
     char expanded[200];
     CPanelTmpEnumData data;
@@ -629,13 +631,17 @@ void CFilesWindow::UnpackZIPArchive(CFilesWindow* target, BOOL deleteOp, const c
                 CFileData* f = isDir ? &Dirs->At(index) : &Files->At(index - Dirs->Count);
                 if (HasUnicodeArchivePanel())
                 {
-                    std::wstring name;
-                    std::string exact;
-                    if (TryGetUnicodeArchiveRowName(*f, isDir, name) &&
-                        Salamander::TryMakeExactAnsiPanelPath(name, exact) && exact.size() < MAX_PATH)
-                        strcpy(path, exact.c_str());
-                    else
-                        strcpy(path, "..."); // the ANSI dialog cannot show the exact W subject yet
+                    if (!TryGetUnicodeArchiveRowName(*f, isDir, wideName) || wideName.empty())
+                    {
+                        delete[] data.Indexes;
+                        EndStopRefresh();
+                        SalMessageBox(HWindow, GetErrorText(ERROR_INVALID_DATA), LoadStr(IDS_ERRORCOPY), MB_OK | MB_ICONEXCLAMATION);
+                        return;
+                    }
+                    // Use the existing localized subject template, but substitute
+                    // the native name only after widening its formatted text.
+                    // This control character is internal and must never be shown.
+                    strcpy(path, "\x01");
                 }
                 else
                     AlterFileName(path, f->Name, -1, Configuration.FileNameFormat, 0, index < Dirs->Count);
@@ -645,7 +651,39 @@ void CFilesWindow::UnpackZIPArchive(CFilesWindow* target, BOOL deleteOp, const c
     }
     sprintf(subject, LoadStr(deleteOp ? IDS_CONFIRM_DELETEFROMARCHIVE : IDS_COPYFROMARCHIVETO), expanded);
     CTruncatedString str;
-    str.Set(subject, data.IndexesCount > 1 ? NULL : path);
+    const BOOL subjectReady = str.Set(subject, data.IndexesCount > 1 ? NULL : path);
+    if (!wideName.empty())
+    {
+        DWORD subjectError = subjectReady ? ERROR_INVALID_DATA : ERROR_NOT_ENOUGH_MEMORY;
+        try
+        {
+            if (subjectReady && Salamander::TryGetUnicodePanelDirectory(str.Get(), wideSubject))
+            {
+                const auto marker = wideSubject.find(L'\x01');
+                if (marker != std::wstring::npos &&
+                    wideSubject.find(L'\x01', marker + 1) == std::wstring::npos)
+                {
+                    wideSubject.replace(marker, 1, wideName);
+                    subjectError = ERROR_SUCCESS;
+                }
+            }
+        }
+        catch (const std::bad_alloc&)
+        {
+            subjectError = ERROR_NOT_ENOUGH_MEMORY;
+        }
+        catch (...)
+        {
+            subjectError = ERROR_INVALID_DATA;
+        }
+        if (subjectError != ERROR_SUCCESS)
+        {
+            delete[] data.Indexes;
+            EndStopRefresh();
+            SalMessageBox(HWindow, GetErrorText(subjectError), LoadStr(IDS_ERRORCOPY), MB_OK | MB_ICONEXCLAMATION);
+            return;
+        }
+    }
 
     data.CurrentIndex = 0;
     data.ZIPPath = GetZIPPath();
@@ -671,7 +709,8 @@ void CFilesWindow::UnpackZIPArchive(CFilesWindow* target, BOOL deleteOp, const c
             path[0] = 0;
 
         CCopyMoveDialog dlg(HWindow, path, MAX_PATH, LoadStr(IDS_UNPACKCOPY), &str, IDD_COPYDIALOG,
-                            Configuration.CopyHistory, COPY_HISTORY_SIZE, TRUE);
+                            Configuration.CopyHistory, COPY_HISTORY_SIZE, TRUE,
+                            wideSubject.empty() ? nullptr : &wideSubject);
 
     _DLG_AGAIN:
 

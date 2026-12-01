@@ -137,7 +137,8 @@ public static class ZipHostDialogs
             Owned(hwnd, pid) && IsWindowVisible(hwnd) && IsWindowEnabled(hwnd) &&
             IsClass(hwnd, "#32770") && GetAncestor(hwnd, 3) == main; // GA_ROOTOWNER
     }
-    private static bool Match(IntPtr dlg, IntPtr main, uint pid, bool password, string target)
+    private static bool Match(IntPtr dlg, IntPtr main, uint pid, bool password, string target,
+        string expectedMember = "payload.txt")
     {
         if (!Dialog(dlg, main, pid) || Control(dlg, 1, pid, "Button") == IntPtr.Zero ||
             Control(dlg, 2, pid, "Button") == IntPtr.Zero) return false;
@@ -150,17 +151,23 @@ public static class ZipHostDialogs
                 Control(dlg, 119, pid, "Button") == IntPtr.Zero ||
                 (GetWindowLong(edit, -16) & 0x20) == 0 || !IsWindowEnabled(edit)) return false;
             string member = Text(file);
-            return member == "payload.txt" || member.EndsWith("\\payload.txt", StringComparison.Ordinal);
+            return member == expectedMember || member.EndsWith("\\" + expectedMember, StringComparison.Ordinal);
         }
         var combo = Control(dlg, 210, pid, "ComboBox");
         var subject = Control(dlg, 209, pid, "Static");
         if (combo == IntPtr.Zero || subject == IntPtr.Zero ||
             Control(dlg, 362, pid, "Button") == IntPtr.Zero) return false;
         return String.Equals(Text(combo).TrimEnd('\\'), target.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase) &&
-            Text(subject).Contains("payload.txt", StringComparison.Ordinal);
+            Text(subject).Contains(expectedMember, StringComparison.Ordinal);
     }
     public static bool TryConfirm(IntPtr main, uint pid, bool password, string target, string fixturePassword)
     {
+        return TryConfirm(main, pid, password, target, fixturePassword, "payload.txt");
+    }
+    public static bool TryConfirm(IntPtr main, uint pid, bool password, string target, string fixturePassword,
+        string expectedMember)
+    {
+        if (String.IsNullOrEmpty(expectedMember)) throw new ArgumentException("Expected archive member is required.");
         var candidates = new List<IntPtr>();
         if (!EnumWindows((hwnd, arg) => {
             // Avoid propagating managed exceptions across a native callback.
@@ -170,12 +177,12 @@ public static class ZipHostDialogs
         IntPtr found = IntPtr.Zero;
         foreach (IntPtr hwnd in candidates)
         {
-            if (!Match(hwnd, main, pid, password, target)) continue;
+            if (!Match(hwnd, main, pid, password, target, expectedMember)) continue;
             if (found != IntPtr.Zero) throw new InvalidOperationException("Ambiguous ZIP host dialog.");
             found = hwnd;
         }
         if (found == IntPtr.Zero) return false;
-        if (!Match(found, main, pid, password, target))
+        if (!Match(found, main, pid, password, target, expectedMember))
             throw new InvalidOperationException("ZIP host dialog changed before confirmation.");
         if (password)
         {
@@ -186,7 +193,7 @@ public static class ZipHostDialogs
                 result == UIntPtr.Zero) throw new InvalidOperationException("ZIP host password rejected.");
         }
         var ok = Control(found, 1, pid, "Button");
-        if (!Match(found, main, pid, password, target) || ok == IntPtr.Zero ||
+        if (!Match(found, main, pid, password, target, expectedMember) || ok == IntPtr.Zero ||
             !IsWindowEnabled(ok) || !PostMessage(found, 0x0111, new IntPtr(1), ok))
             throw new InvalidOperationException("ZIP host verified IDOK failed.");
         return true;

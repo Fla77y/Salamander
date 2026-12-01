@@ -1,9 +1,11 @@
 #requires -Version 7.4
 # Collect independent test failures without changing fail-fast behavior of --test.
 Set-StrictMode -Version Latest
+. (Join-Path $PSScriptRoot 'Gui-WaitTiming.ps1')
 
 function Initialize-TestRun {
-    param([switch]$CollectFailures)
+    param([switch]$CollectFailures, [string]$GuiTimingRoot)
+    $script:GuiTimingRoot = $GuiTimingRoot
     $script:CollectTestFailures = [bool]$CollectFailures
     $script:TestOutcomes = [System.Collections.Generic.List[object]]::new()
     $script:GuiTestsBlocked = $false
@@ -53,9 +55,11 @@ function Invoke-TestCase {
     }
 
     $watch = [Diagnostics.Stopwatch]::StartNew()
+    $timingPassed = $false
     $script:CurrentTestSkipReason = $null
     try {
         & $Action
+        $timingPassed = -not $script:CurrentTestSkipReason
         if ($script:CollectTestFailures) {
             if ($script:CurrentTestSkipReason) {
                 Skip-TestCase -Name $Name -Reason $script:CurrentTestSkipReason
@@ -78,6 +82,18 @@ function Invoke-TestCase {
     }
     finally {
         $watch.Stop()
+        if ($RequiresGuiSafety -and $script:GuiTimingRoot) {
+            try {
+                $dir = Get-GuiTimingDirectory -Root $script:GuiTimingRoot -Identity ('manager-v1|' + $Name)
+                $null = Write-GuiTimingRecord -Directory $dir -Record @{
+                    SchemaVersion=1; Scenario=$Name; Passed=[bool]$timingPassed
+                    DurationMs=$watch.ElapsedMilliseconds
+                }
+                $max = Get-GuiTimingMaximumMs -Directory $dir -Metric DurationMs
+                Write-Host "GUI case timing: $Name; $($watch.ElapsedMilliseconds) ms; longest successful total plus 100%=$([Math]::Ceiling($max / 500.0)) s"
+            }
+            catch { Write-Warning "GUI case timing unavailable: $($_.Exception.Message)" }
+        }
         $script:CurrentTestSkipReason = $null
     }
 }
