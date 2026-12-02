@@ -220,8 +220,21 @@ widersprechen. Die einfachste korrekt funktionierende Lösung ist vorzuziehen.
   kontrollieren. Nutze vorzugsweise den aktiven separaten Git-Worktree.
 - Fremde, unversionierte und uncommittete Änderungen niemals verwerfen, ersetzen
   oder ungefragt bereinigen; bei Überschneidung behutsam integrieren oder klären.
-- Ohne ausdrücklichen Auftrag: **kein** Commit, Tag, Push, Merge, Rebase,
-  Branch-Löschen, Staging, Stash, Reset, Clean oder automatisches Update.
+- **Direktes Einchecken (Anforderung 9):** Autorisierte Salamander-Aufgaben
+  einschließlich Dokumentations- und Testnachweisänderungen direkt im aktiven
+  Entwicklungsbranch committen und nach GitHub übertragen. Dafür gilt die
+  dauerhafte ausdrückliche Genehmigung des Auftraggebers; keine erneute
+  Commit-/Push-Bestätigung einholen. Keine Patch-Dateien als Ersatz für
+  Repository-Änderungen erzeugen oder dem Auftraggeber zum Anwenden übergeben.
+  Vorher Branch und HEAD prüfen, fremde Änderungen schützen, danach Commit-SHA
+  und GitHub-HEAD verifizieren und berichten. Bei fehlendem Schreibzugriff
+  Blockade konkret melden, nicht eigenmächtig auf Patch-Übergabe ausweichen.
+  Ein eingefrorener Release-Branch bleibt unverändert, sofern nicht ausdrücklich
+  anders beauftragt.
+- Ohne ausdrücklichen Auftrag: **kein** Tag, Merge, Rebase, Branch-Löschen,
+  Stash, Reset, Clean oder automatisches Update; keine fremden oder sachfremden
+  Änderungen stagen, committen oder pushen. Die obige Genehmigung gilt nur für
+  auftragsbezogene Änderungen im aktiven Entwicklungsbranch.
 - `.git` darf eine Worktree-Verweisdatei sein. Weder gemeinsame Git-Metadaten
   noch Hooks, Konfiguration oder andere Worktrees beiläufig ändern.
 - Früher beobachtet: `core.ignorecase=true`, `core.filemode=false`,
