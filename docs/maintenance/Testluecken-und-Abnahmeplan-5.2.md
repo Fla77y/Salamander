@@ -968,6 +968,8 @@ und das echte zweite Volume sind noch ausstehend.**
 
 ### [ ] UP-04 – Kopieren/Bewegen über Volume- und Worker-Grenzen (**P0**, TEILBELEGT)
 
+**02.12.2026 – ADS-F6-Matrix NTFS→exFAT auf `5ef89a96` GREEN:** 6 PASS / 0 FAIL / 0 SKIP, beide x64-Varianten, vier korrekte Ablehnungen einschließlich Dialogabschluss und unveränderter Haupt-/Nebenströme, zwei bytegleiche Moves ohne ADS; J-20261202-18. Gesamtparität und native Rekursion offen, keine Schließung.
+
 **02.12.2026 – ADS-F6-Matrix auf `2e237837`:** 2 PASS (NoStream), 4 FAIL (Testtreiber nach korrekter Win32-50-Ablehnung, erhaltene ADS/Bytes, leeres Ziel). Gezielte WM_CLOSE-Testtreiberkorrektur, Gegenlauf offen; J-20261202-17. Keine Schließung.
 
 **02.12.2026 – physische ADS-F6-Matrix automatisiert:** drei getrennte Opt-in-GUI-Fälle je Variante, Parser-/Windows-GREEN offen; J-20261202-16, keine Schließung.
@@ -1877,6 +1879,8 @@ Technische Maßnahmen: [AUD-TEST-PICTVIEW-0001](Code-Audit-und-Massnahmenkatalog
 ## 10. Weitere übergreifende Nachweise
 
 ### [ ] QA-01 – Fehler-/Abbruch- und Sicherheitsmatrix (**P0**, OFFEN)
+
+**02.12.2026 – ADS-F6-Matrix NTFS→exFAT auf `5ef89a96` GREEN:** 6 PASS / 0 FAIL / 0 SKIP, beide x64-Varianten, vier korrekte Ablehnungen einschließlich Dialogabschluss und unveränderter Haupt-/Nebenströme, zwei bytegleiche Moves ohne ADS; J-20261202-18. Gesamtparität und native Rekursion offen, keine Schließung.
 
 **02.12.2026 – ADS-F6-Matrix auf `2e237837`:** 2 PASS (NoStream), 4 FAIL (Testtreiber nach korrekter Win32-50-Ablehnung, erhaltene ADS/Bytes, leeres Ziel). Gezielte WM_CLOSE-Testtreiberkorrektur, Gegenlauf offen; J-20261202-17. Keine Schließung.
 
