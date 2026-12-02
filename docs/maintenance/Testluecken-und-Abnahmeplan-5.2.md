@@ -2,7 +2,7 @@
 
 > **Verbindlicher Arbeitskatalog für offene Qualitäts- und Release-Nachweise**
 >
-> Stand 2. Dezember 2026. Letzte Vollregression auf `bee38356`: 393 PASS / 0 FAIL / 38 SKIP, feste Testfortschrittsanzeige GREEN (430 Planplätze, 431 Ergebniszeilen). Rebuild GREEN auf `c2d30546`, aktuelles Setup und finale Artefakt-/VM-Abnahme offen. Release NO-GO. Historische Nachweise bleiben bei den jeweiligen Gap-IDs erhalten.
+> Stand 2. Dezember 2026. Letzte Vollregression auf `bee38356`: 393 PASS / 0 FAIL / 38 SKIP, feste Testfortschrittsanzeige GREEN. Rebuild/Setup GREEN auf `e93553b7`, 00:04:34.644; aktuelle lokale Release-Payload-Prüfung PASS, finale Artefakt-/VM-Abnahme offen. Release NO-GO. Historische Nachweise bleiben bei den jeweiligen Gap-IDs erhalten.
 >
 > [Technische Maßnahmen und Abdeckungsverzeichnis](Code-Audit-und-Massnahmenkatalog-5.2.md) ergänzen die folgenden verbindlichen Abnahmebedingungen.
 >
@@ -577,6 +577,8 @@ Nächste Prüfung: PowerShell-AST-Parser, dann isolierter
 **30.11.2026 – J-20261130-05; UP-03 / QA-01 / AUD-ARCHIVER-0001 (A1/A2/A8).** Nutzer meldet beim Öffnen eines intakten 7z-Backups die Meldung `IDS_ERRADDDIR_TOOLONG`. Externes 7-Zip 26.06 x64 `t`: Everything is Ok; 22.988 Verzeichnisse, 117.388 Dateien; `l -slt`: 51 Pfade >255, 50 >260 UTF-16-Einheiten, längster 389, Elternpfad 380. Separates kleines ASCII-Archiv mit vier ca. 87 Zeichen langen Komponenten und Kurzpfadkontrolle reproduziert dieselbe Meldung laut Nutzer; exakte fehlende Einträge und Unicode-RED noch nicht gemessen. Windows-Kurzpfadbaseline Release auf sauberem `94490abd79d7bef069b84fc069a57984b8a8a9b0`, `manage.cmd --test-plugin-7z --release`, Log `manage-20261130-202239-625-d58e05.log`, 10,109 s: Extract/Cancel 2/2 PASS mit geladenem SPL, unverändertem Archiv, SHA-256 bzw. leerem Ziel und Clipboard-Restore. Kein Debug-Protokoll. Remote-Ausgangs-HEAD `a8c499dc2f77a165a39f62b8e7e59429a2b8e04a` enthält nachfolgende Worker-/GUI-Korrekturen; Baseline nicht als Lauf auf diesem HEAD ausgeben. Befund: `src/plugins/7zip/7zclient.cpp` `C7zClient::AddFileDir` konvertiert `kpidPath` per `GetAnsiString`, verwirft bei fehlgeschlagenem `AddDir`/`AddFile` Einträge, meldet >MAX_PATH-5 nur einmal; List-Schleife ignoriert den Rückgabewert. Gemeinsamer Host `src/zip.cpp` `CSalamanderDirectory::AddFile/AddDir` begrenzt auf MAX_PATH-5; `FindDir` hat festes `arcPath[MAX_PATH]`, `src/zip.h` AddCache festen `Path[MAX_PATH]`; `src/fileswn2.cpp` `ChangePathToArchive` hat `backup2[MAX_PATH]` mit truncation. Weitere Legacy-SDK-, Panel-, Clipboard-, Extraktions-, SafeFile- und Mutationspfade nicht vollständig untersucht. Keine Grenzprüfung entfernen oder ANSI-Alias als exakte Identität verwenden. Additive Fälle `LongPath`, `UnicodePath`, `UnicodeLongPath` in `SevenZip-HostCases.ps1`, GUI-Driver/Manager/Registry: unabhängig erzeugte und extrahierte 7z-Fixtures, exakte Verzeichnis-/Dateinamen (CJK/Supplementary), internes Elternverzeichnis >260, Originaldaten und Referenz-SHA-256, echter SPL, keine unerwartete Meldungsbox, Navigation je Ebene und ausgewählte Extraktion mit unverändertem Archiv. Bestehende Extract/Cancel-Assertions unverändert; via bestehender Aktion automatisch in `--test-all`. Nur Quellprüfung, kein Windows-/PowerShell-Lauf der neuen Fälle, keine Produktkorrektur, keine Freigabe. **Nächster Schritt:** `manage.cmd --test`, danach `manage.cmd --test-plugin-7z --debug` und `--release` (pro Variante fünf Fälle; neue REDs separat auswerten), anschließend durchgängige kompatible W-Archividentität/Host-Pfade einschließlich Verbraucher und echte Extraktion implementieren, anschließend dieselben Tests GREEN und Vollregression. UP-03 bleibt offen, Release NO-GO.
 
 ### [ ] UP-01 – Vollständiges Produktions-/Plugin-Inventar (**P0**, TEILBELEGT)
+
+**02.12.2026 – Setup GREEN auf `e93553b7`:** 33 SPLs/40 Sidecars je Variante, Release 279 Payload-Hashes und vier Pakete PASS. Keine pauschale Schließung. Siehe J-20261202-03; vollständige Abnahmebedingungen bleiben bestehen.
 
 **25.11.2026, `5fb5196`, Build/Test/Setup PASS:** 33 Projekt-/34 Quellordner, 408 Funktionsslots; 33 Module pro Paket MATCH, WinSCP NOT_SHIPPED, Funktionen NOT_ASSESSED. Keine Funktionsabnahme. Siehe J-20261125-07. Keine pauschale Schließung.
 
@@ -1231,6 +1233,8 @@ UP-07 bleibt TEILBELEGT.
 
 ### [ ] BUILD-01 – Komplette Vierfach-Buildmatrix (**P0**, TEILBELEGT)
 
+**02.12.2026 – Setup GREEN auf `e93553b7`:** 33 SPLs/40 Sidecars je Variante, Release 279 Payload-Hashes und vier Pakete PASS. Keine pauschale Schließung. Siehe J-20261202-03; vollständige Abnahmebedingungen bleiben bestehen.
+
 **25.11.2026 – Paket-Teilnachweis GREEN:** `manage.cmd --setup` auf `1b803c7d87f1d786ee210f93213ecf41df62a02a` erfolgreich; siehe PKG-02 und Journal J-20261125-34. Keine Schließung dieser ID; verbleibende Abnahmebedingungen unverändert.
 
 **25.11.2026, `ca11354`:** Build/Test/Setup GREEN; 24 Win32-SFX-Builds, elf Pakete je Modus, 33 SPLs und 39 Sidecars je Modus, exakte SFX-Allowlist und SHA-256, vier Distributionsartefakte PASS. Funktions-/VM-Abnahme und kompletter Win32-Solution-Build offen; siehe J-20261125-10. Keine pauschale Schließung.
@@ -1279,6 +1283,8 @@ UP-07 bleibt TEILBELEGT.
 ## 6. A4 – manage.cmd und Teststeuerung
 
 ### [ ] MGMT-01 – Gesamter Update-/Build-/Test-/Setup-Ablauf (**P1**, OFFEN)
+
+**02.12.2026 – Setup GREEN auf `e93553b7`:** 33 SPLs/40 Sidecars je Variante, Release 279 Payload-Hashes und vier Pakete PASS. Keine pauschale Schließung. Siehe J-20261202-03; vollständige Abnahmebedingungen bleiben bestehen.
 
 **25.11.2026, `ca11354`:** Build/Test/Setup GREEN; 24 Win32-SFX-Builds, elf Pakete je Modus, 33 SPLs und 39 Sidecars je Modus, exakte SFX-Allowlist und SHA-256, vier Distributionsartefakte PASS. Funktions-/VM-Abnahme und kompletter Win32-Solution-Build offen; siehe J-20261125-10. Keine pauschale Schließung.
 
@@ -1427,7 +1433,9 @@ Technische Maßnahmen: [AUD-TEST-0001](Code-Audit-und-Massnahmenkatalog-5.2.md#a
 
 ## 7. A5 – Release-7z/Setup/saubere VM
 
-### [ ] PKG-01 – Vollständiges und byteidentisches Plugin-Paket (**P0**, VORBEREITET)
+### [ ] PKG-01 – Vollständiges und byteidentisches Plugin-Paket (**P0**, TEILBELEGT)
+
+**02.12.2026 – Setup GREEN auf `e93553b7`:** 33 SPLs/40 Sidecars je Variante, Release 279 Payload-Hashes und vier Pakete PASS. Realer Stagingnachweis; finale unabhängige Installer-/Artefaktabnahme bleibt offen. Siehe J-20261202-03; vollständige Abnahmebedingungen bleiben bestehen.
 
 **25.11.2026 – Clean-VM-Funktionsabnahme PASS laut Nutzer:** korrigierter Paketstand im unmittelbar vorangegangenen Prüfschritt erfolgreich; siehe PKG-03/04 und J-20261125-35. Kein unabhängiger finaler Artefaktnachweis und keine pauschale Schließung.
 
@@ -1466,6 +1474,8 @@ Technische Maßnahmen: [AUD-TEST-0001](Code-Audit-und-Massnahmenkatalog-5.2.md#a
   Verzeichnis-Fixture; echte Paketabnahme steht aus.
 
 ### [ ] PKG-02 – Allowlist, Abhängigkeiten, Lizenzdateien (**P0**, TEILBELEGT)
+
+**02.12.2026 – Setup GREEN auf `e93553b7`:** 33 SPLs/40 Sidecars je Variante, Release 279 Payload-Hashes und vier Pakete PASS. Keine pauschale Schließung. Siehe J-20261202-03; vollständige Abnahmebedingungen bleiben bestehen.
 
 **25.11.2026 – Clean-VM-Funktionsabnahme PASS laut Nutzer:** korrigierter Paketstand im unmittelbar vorangegangenen Prüfschritt erfolgreich; siehe PKG-03/04 und J-20261125-35. Kein unabhängiger finaler Artefaktnachweis und keine pauschale Schließung.
 
@@ -1516,6 +1526,8 @@ Technische Maßnahmen: [AUD-PKG-0001](Code-Audit-und-Massnahmenkatalog-5.2.md#au
 
 ### [ ] PKG-03 – Saubere Windows-11-VM: portable Variante (**P0**, TEILBELEGT)
 
+**02.12.2026 – Setup GREEN auf `e93553b7`:** 33 SPLs/40 Sidecars je Variante, Release 279 Payload-Hashes und vier Pakete PASS. Keine pauschale Schließung. Siehe J-20261202-03; vollständige Abnahmebedingungen bleiben bestehen.
+
 **25.11.2026 – Clean-VM-Funktionsabnahme PASS (Nutzerbericht):** Nach dem dokumentierten Rebuild/Setup auf `1b803c7d87f1d786ee210f93213ecf41df62a02a` meldet der Nutzer: „Alle Tests waren in einer sauberen VM erfolgreich“. Bezug ist die unmittelbar zuvor angeforderte Prüfliste: portable Version starten, Release-Setup installieren/starten, Plugin Manager Test All, RAR4/RAR5 öffnen und entpacken, PictView und F1-Hilfe prüfen, beenden/deinstallieren. Der frühere UnRAR-Erststartfehler wurde im berichteten Gegenlauf nicht erneut gemeldet. Positiver manueller Funktionsnachweis; keine unabhängig eingesehenen VM-Protokolle oder Screenshots, keine separat bestätigten Artefakt-SHA256, VM-OS-Build, Einzelresultate, Snapshot-Trennung, konkreten Formate/Dateihashes oder Bereinigung von Dateien/Shortcuts. Erwarteter Paketursprung ist der genannte Build, nicht unabhängig attestiert. PKG-03/04 jetzt TEILBELEGT; PKG-02 und AUD-PKG-0001 bleiben wegen der formalen finalen Artefaktabnahme, vollständigen Abhängigkeits-/Lizenzprüfung und weiterer Kriterien offen (Auditstatus IMPLEMENTED_UNVERIFIED). Upgrade/Rollback 5.0→5.2, übrige Plugin-Funktionsfälle, 33 SKIP der Vollregression, finale CI-, Signatur-/Public-Artifact-Gates und Code-Audit nicht pauschal als PASS werten. Keine Produkt-/Teständerung. Release NO-GO. Nächste priorisierte Produktarbeit gemäß Maßnahmenkatalog: AUD-WORKER-0001 (P0), F6-Vorprüfung leerer benannter NTFS-Datenströme und Abfragefehler; RED/GREEN-Regression und tatsächliche Zweivolumen-Abnahme gemäß UP-04/QA-01. Kein erneuter Build oder Test ausschließlich wegen dieses Dokumentationscommits erforderlich.
 
 **25.11.2026 – Paket-Teilnachweis GREEN:** `manage.cmd --setup` auf `1b803c7d87f1d786ee210f93213ecf41df62a02a` erfolgreich; siehe PKG-02 und Journal J-20261125-34. Keine Schließung dieser ID; verbleibende Abnahmebedingungen unverändert.
@@ -1539,6 +1551,8 @@ Neue DLL-Paketierung und Erststartkorrektur siehe PKG-02. Clean-VM-Test mit korr
   Artefakthashes**. Eine CI-Runner-VM mit Entwicklerwerkzeugen zählt nicht.
 
 ### [ ] PKG-04 – Saubere VM: Installer, Deinstallation, Upgrade (**P0**, TEILBELEGT)
+
+**02.12.2026 – Setup GREEN auf `e93553b7`:** 33 SPLs/40 Sidecars je Variante, Release 279 Payload-Hashes und vier Pakete PASS. Keine pauschale Schließung. Siehe J-20261202-03; vollständige Abnahmebedingungen bleiben bestehen.
 
 **25.11.2026 – Clean-VM-Funktionsabnahme PASS laut Nutzer:** korrigierter Paketstand im unmittelbar vorangegangenen Prüfschritt erfolgreich; siehe PKG-03/04 und J-20261125-35. Kein unabhängiger finaler Artefaktnachweis und keine pauschale Schließung.
 
