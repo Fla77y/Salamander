@@ -2,7 +2,7 @@
 
 > **Verbindlicher Arbeitskatalog für offene Qualitäts- und Release-Nachweise**
 >
-> Stand 2. Dezember 2026. Letzte Vollregression auf `bee38356`: 393 PASS / 0 FAIL / 38 SKIP, feste Testfortschrittsanzeige GREEN. Rebuild/Setup GREEN auf `e93553b7`, 00:04:34.644; aktuelle lokale Release-Payload-Prüfung PASS, finale Artefakt-/VM-Abnahme offen. Release NO-GO. Historische Nachweise bleiben bei den jeweiligen Gap-IDs erhalten.
+> Stand 2. Dezember 2026. Letzte Vollregression auf `bee38356`: 393 PASS / 0 FAIL / 38 SKIP, feste Testfortschrittsanzeige GREEN. Rebuild/Setup GREEN auf `e93553b7`, 00:04:34.644; aktuelle lokale Release-Payload-Prüfung PASS; Clean-VM-Nutzerbericht 6/7 Prüfpunkte PASS, Unicode/Langpfad und formale finale Artefakt-/VM-Abnahme offen (J-20261202-04). Release NO-GO. Historische Nachweise bleiben bei den jeweiligen Gap-IDs erhalten.
 >
 > [Technische Maßnahmen und Abdeckungsverzeichnis](Code-Audit-und-Massnahmenkatalog-5.2.md) ergänzen die folgenden verbindlichen Abnahmebedingungen.
 >
@@ -1435,6 +1435,8 @@ Technische Maßnahmen: [AUD-TEST-0001](Code-Audit-und-Massnahmenkatalog-5.2.md#a
 
 ### [ ] PKG-01 – Vollständiges und byteidentisches Plugin-Paket (**P0**, TEILBELEGT)
 
+**02.12.2026 – Clean-VM-Teilnachweis (Nutzerbericht):** 6/7 Prüfpunkte PASS, Unicode-/Langpfadoperationen nicht bestätigt; Artefakthashes und formale vollständige Abnahme fehlen. Siehe J-20261202-04; keine Schließung.
+
 **02.12.2026 – Setup GREEN auf `e93553b7`:** 33 SPLs/40 Sidecars je Variante, Release 279 Payload-Hashes und vier Pakete PASS. Realer Stagingnachweis; finale unabhängige Installer-/Artefaktabnahme bleibt offen. Siehe J-20261202-03; vollständige Abnahmebedingungen bleiben bestehen.
 
 **25.11.2026 – Clean-VM-Funktionsabnahme PASS laut Nutzer:** korrigierter Paketstand im unmittelbar vorangegangenen Prüfschritt erfolgreich; siehe PKG-03/04 und J-20261125-35. Kein unabhängiger finaler Artefaktnachweis und keine pauschale Schließung.
@@ -1474,6 +1476,8 @@ Technische Maßnahmen: [AUD-TEST-0001](Code-Audit-und-Massnahmenkatalog-5.2.md#a
   Verzeichnis-Fixture; echte Paketabnahme steht aus.
 
 ### [ ] PKG-02 – Allowlist, Abhängigkeiten, Lizenzdateien (**P0**, TEILBELEGT)
+
+**02.12.2026 – Clean-VM-Teilnachweis (Nutzerbericht):** 6/7 Prüfpunkte PASS, Unicode-/Langpfadoperationen nicht bestätigt; Artefakthashes und formale vollständige Abnahme fehlen. Siehe J-20261202-04; keine Schließung.
 
 **02.12.2026 – Setup GREEN auf `e93553b7`:** 33 SPLs/40 Sidecars je Variante, Release 279 Payload-Hashes und vier Pakete PASS. Keine pauschale Schließung. Siehe J-20261202-03; vollständige Abnahmebedingungen bleiben bestehen.
 
@@ -1526,6 +1530,8 @@ Technische Maßnahmen: [AUD-PKG-0001](Code-Audit-und-Massnahmenkatalog-5.2.md#au
 
 ### [ ] PKG-03 – Saubere Windows-11-VM: portable Variante (**P0**, TEILBELEGT)
 
+**02.12.2026 – Clean-VM-Teilnachweis (Nutzerbericht):** 6/7 Prüfpunkte PASS, Unicode-/Langpfadoperationen nicht bestätigt; Artefakthashes und formale vollständige Abnahme fehlen. Siehe J-20261202-04; keine Schließung.
+
 **02.12.2026 – Setup GREEN auf `e93553b7`:** 33 SPLs/40 Sidecars je Variante, Release 279 Payload-Hashes und vier Pakete PASS. Keine pauschale Schließung. Siehe J-20261202-03; vollständige Abnahmebedingungen bleiben bestehen.
 
 **25.11.2026 – Clean-VM-Funktionsabnahme PASS (Nutzerbericht):** Nach dem dokumentierten Rebuild/Setup auf `1b803c7d87f1d786ee210f93213ecf41df62a02a` meldet der Nutzer: „Alle Tests waren in einer sauberen VM erfolgreich“. Bezug ist die unmittelbar zuvor angeforderte Prüfliste: portable Version starten, Release-Setup installieren/starten, Plugin Manager Test All, RAR4/RAR5 öffnen und entpacken, PictView und F1-Hilfe prüfen, beenden/deinstallieren. Der frühere UnRAR-Erststartfehler wurde im berichteten Gegenlauf nicht erneut gemeldet. Positiver manueller Funktionsnachweis; keine unabhängig eingesehenen VM-Protokolle oder Screenshots, keine separat bestätigten Artefakt-SHA256, VM-OS-Build, Einzelresultate, Snapshot-Trennung, konkreten Formate/Dateihashes oder Bereinigung von Dateien/Shortcuts. Erwarteter Paketursprung ist der genannte Build, nicht unabhängig attestiert. PKG-03/04 jetzt TEILBELEGT; PKG-02 und AUD-PKG-0001 bleiben wegen der formalen finalen Artefaktabnahme, vollständigen Abhängigkeits-/Lizenzprüfung und weiterer Kriterien offen (Auditstatus IMPLEMENTED_UNVERIFIED). Upgrade/Rollback 5.0→5.2, übrige Plugin-Funktionsfälle, 33 SKIP der Vollregression, finale CI-, Signatur-/Public-Artifact-Gates und Code-Audit nicht pauschal als PASS werten. Keine Produkt-/Teständerung. Release NO-GO. Nächste priorisierte Produktarbeit gemäß Maßnahmenkatalog: AUD-WORKER-0001 (P0), F6-Vorprüfung leerer benannter NTFS-Datenströme und Abfragefehler; RED/GREEN-Regression und tatsächliche Zweivolumen-Abnahme gemäß UP-04/QA-01. Kein erneuter Build oder Test ausschließlich wegen dieses Dokumentationscommits erforderlich.
@@ -1551,6 +1557,8 @@ Neue DLL-Paketierung und Erststartkorrektur siehe PKG-02. Clean-VM-Test mit korr
   Artefakthashes**. Eine CI-Runner-VM mit Entwicklerwerkzeugen zählt nicht.
 
 ### [ ] PKG-04 – Saubere VM: Installer, Deinstallation, Upgrade (**P0**, TEILBELEGT)
+
+**02.12.2026 – Clean-VM-Teilnachweis (Nutzerbericht):** 6/7 Prüfpunkte PASS, Unicode-/Langpfadoperationen nicht bestätigt; Artefakthashes und formale vollständige Abnahme fehlen. Siehe J-20261202-04; keine Schließung.
 
 **02.12.2026 – Setup GREEN auf `e93553b7`:** 33 SPLs/40 Sidecars je Variante, Release 279 Payload-Hashes und vier Pakete PASS. Keine pauschale Schließung. Siehe J-20261202-03; vollständige Abnahmebedingungen bleiben bestehen.
 
