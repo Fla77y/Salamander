@@ -1499,6 +1499,36 @@ void GetADSStreamsNames(char* listBuf, int bufSize, char* fileName, BOOL isDir)
     }
 }
 
+// The recursive legacy transfer script still stores narrow names. Enumerate
+// with W APIs before projecting them into this structure, and never permit
+// substitution or best-fit conversion to identify a different disk entry.
+static bool TryExactLegacyTransferFindData(const WIN32_FIND_DATAW& wide,
+                                           WIN32_FIND_DATAA& legacy)
+{
+    const auto exactName = [](const wchar_t* name, char* output, int capacity) {
+        wchar_t roundTrip[MAX_PATH];
+        return WideCharToMultiByte(CP_ACP, 0, name, -1, output, capacity,
+                                   NULL, NULL) > 0 &&
+               MultiByteToWideChar(CP_ACP, 0, output, -1, roundTrip,
+                                   _countof(roundTrip)) > 0 &&
+               wcscmp(roundTrip, name) == 0;
+    };
+    if (!exactName(wide.cFileName, legacy.cFileName, _countof(legacy.cFileName)) ||
+        !exactName(wide.cAlternateFileName, legacy.cAlternateFileName,
+                   _countof(legacy.cAlternateFileName)))
+        return false;
+
+    legacy.dwFileAttributes = wide.dwFileAttributes;
+    legacy.ftCreationTime = wide.ftCreationTime;
+    legacy.ftLastAccessTime = wide.ftLastAccessTime;
+    legacy.ftLastWriteTime = wide.ftLastWriteTime;
+    legacy.nFileSizeHigh = wide.nFileSizeHigh;
+    legacy.nFileSizeLow = wide.nFileSizeLow;
+    legacy.dwReserved0 = wide.dwReserved0;
+    legacy.dwReserved1 = wide.dwReserved1;
+    return true;
+}
+
 BOOL CFilesWindow::BuildScriptDir(COperations* script, CActionType type, char* sourcePath,
                                   BOOL sourcePathSupADS, char* targetPath,
                                   CTargetPathState targetPathState, BOOL targetPathSupADS,
@@ -2073,8 +2103,26 @@ MENU_TEMPLATE_ITEM MsgBoxButtons[] =
     if (!copyMoveDirIsLink || !copyMoveSkipLinkContent)
     {
         WIN32_FIND_DATA f;
+        WIN32_FIND_DATAW wideFindData;
+        const bool wideTransferEnumeration = type == atCopy || type == atMove;
         strcpy(st, "\\*");
-        HANDLE search = HANDLES_Q(FindFirstFile(sourcePath, &f));
+        HANDLE search = INVALID_HANDLE_VALUE;
+        if (wideTransferEnumeration)
+        {
+            wchar_t pattern[2 * MAX_PATH + 200];
+            if (!MultiByteToWideChar(CP_ACP, 0, sourcePath, -1, pattern, _countof(pattern)))
+            {
+                *sourceEnd = 0;
+                if (targetEnd != NULL)
+                    *targetEnd = 0;
+                MessageBoxW(HWindow, L"The source directory cannot be addressed safely. No transfer was started.",
+                            L"Unicode directory transfer", MB_OK | MB_ICONWARNING);
+                return FALSE;
+            }
+            search = HANDLES_Q(FindFirstFileW(pattern, &wideFindData));
+        }
+        else
+            search = HANDLES_Q(FindFirstFile(sourcePath, &f));
         *st = 0; // remove "\\*"
         if (search == INVALID_HANDLE_VALUE)
         {
@@ -2151,6 +2199,15 @@ MENU_TEMPLATE_ITEM MsgBoxButtons[] =
             BOOL testFindNextErr = TRUE;
             do
             {
+                if (wideTransferEnumeration && !TryExactLegacyTransferFindData(wideFindData, f))
+                {
+                    wchar_t message[600];
+                    swprintf_s(message, _countof(message),
+                               L"The selected directory contains a name that the legacy transfer engine cannot represent safely:\n\n%s\n\nNo transfer was started. Recursive Unicode transfers require the native worker.",
+                               wideFindData.cFileName);
+                    MessageBoxW(HWindow, message, L"Unicode directory transfer", MB_OK | MB_ICONWARNING);
+                    goto BUILD_ERROR;
+                }
                 if (f.cFileName[0] == '.' &&
                         (f.cFileName[1] == 0 || (f.cFileName[1] == '.' && f.cFileName[2] == 0)) ||
                     f.cFileName[0] == 0)
@@ -2227,7 +2284,7 @@ MENU_TEMPLATE_ITEM MsgBoxButtons[] =
                     else
                         canDelDirAfterMove = FALSE; // not everything is being moved (filter skipped something); the source directory cannot be deleted (it would not be empty)
                 }
-            } while (FindNextFile(search, &f));
+            } while (wideTransferEnumeration ? FindNextFileW(search, &wideFindData) : FindNextFile(search, &f));
             DWORD err = GetLastError();
             HANDLES(FindClose(search));
 
