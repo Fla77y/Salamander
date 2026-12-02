@@ -2672,7 +2672,7 @@ public:
                                       const CFileData* const* rows, const BOOL* isDir,
                                       std::size_t count, const WCHAR* targetDirectory,
                                       DWORD& publishedCount, DWORD& cleanupError,
-                                      DWORD& skippedCount);
+                                      DWORD& skippedCount, const char*& failureDetail);
 
     // Decode into caller-owned, exclusively opened, empty regular staging
     // files (one handle per expected file record, in the same order).
@@ -2702,13 +2702,14 @@ public:
     // replaced after the legacy overwrite decision; unsupported existing
     // directory/multi-file/special-target cases retain no-replace behavior.
     // skippedCount reports deliberate skips separately from publication.
+    // failureDetail is null or a static technical diagnostic label.
     DWORD TryExtractArchiveSelectionW(CSalamanderForOperationsAbstract* operations,
                                       const Salamander::UnicodeArchiveSnapshot& snapshot,
                                       std::size_t directory,
                                       const std::vector<Salamander::UnicodeArchivePanelRow>& selected,
                                       const WCHAR* targetDirectory,
                                       DWORD& publishedCount, DWORD& cleanupError,
-                                      DWORD& skippedCount);
+                                      DWORD& skippedCount, const char*& failureDetail);
 
     // Optional Unicode viewer extension; legacy SDK interface stays unchanged.
     DWORD TryCanViewFileW(const WCHAR* name, BOOL& canView, DWORD* callbackDiagnostic = NULL);

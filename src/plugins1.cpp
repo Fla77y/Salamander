@@ -4242,11 +4242,12 @@ DWORD CPluginData::TryExtractArchivePanelRowsW(CSalamanderForOperationsAbstract*
                                                const CFileData* const* rows, const BOOL* isDir,
                                                std::size_t count, const WCHAR* targetDirectory,
                                                DWORD& publishedCount, DWORD& cleanupError,
-                                               DWORD& skippedCount)
+                                               DWORD& skippedCount, const char*& failureDetail)
 {
     publishedCount = 0;
     cleanupError = ERROR_SUCCESS;
     skippedCount = 0;
+    failureDetail = nullptr;
     const auto* snapshot = tree.GetSnapshot();
     if (!snapshot)
         return ERROR_INVALID_STATE;
@@ -4255,7 +4256,7 @@ DWORD CPluginData::TryExtractArchivePanelRowsW(CSalamanderForOperationsAbstract*
     if (error != ERROR_SUCCESS)
         return error;
     return TryExtractArchiveSelectionW(operations, *snapshot, directory, selected,
-                                      targetDirectory, publishedCount, cleanupError, skippedCount);
+                                      targetDirectory, publishedCount, cleanupError, skippedCount, failureDetail);
 }
 
 namespace
@@ -4505,6 +4506,8 @@ class CUnicodeArchiveStagingBatch
     std::vector<Directory> Directories;
     bool KeepDirectories = false;
     HANDLE ArchiveReadLock = INVALID_HANDLE_VALUE;
+    // Static diagnostic labels, never borrowed paths or mutable buffers.
+    const char* FailureDetail = nullptr;
 
     // Match the existing localized overwrite dialog metadata format. Only
     // path controls need the UTF-16 extension, never an ANSI path lookup.
@@ -4528,19 +4531,30 @@ class CUnicodeArchiveStagingBatch
                     attr[0] ? ", " : "", attr);
     }
 
-    static DWORD CheckOrdinaryTarget(HANDLE handle, BY_HANDLE_FILE_INFORMATION& info)
+    DWORD CheckOrdinaryTarget(HANDLE handle, BY_HANDLE_FILE_INFORMATION& info)
     {
+        FailureDetail = "Overwrite: GetFileInformationByHandle (target)";
         if (!GetFileInformationByHandle(handle, &info))
             return GetLastError();
-        if (!Salamander::UnicodeFileOperationsDetail::HasRegularFileIdentity(info) ||
-            info.nNumberOfLinks != 1 ||
-            (info.dwFileAttributes & ~(FILE_ATTRIBUTE_NORMAL | FILE_ATTRIBUTE_ARCHIVE)))
+        FailureDetail = "Overwrite: target is not an ordinary identifiable file";
+        if (!Salamander::UnicodeFileOperationsDetail::HasRegularFileIdentity(info))
+            return ERROR_NOT_SUPPORTED;
+        FailureDetail = "Overwrite: target hardlink count is not one";
+        if (info.nNumberOfLinks != 1)
+            return ERROR_NOT_SUPPORTED;
+        FailureDetail = "Overwrite: target attributes are outside NORMAL/ARCHIVE";
+        if (info.dwFileAttributes & ~(FILE_ATTRIBUTE_NORMAL | FILE_ATTRIBUTE_ARCHIVE))
             return ERROR_NOT_SUPPORTED;
         Salamander::UnicodeFileOperationsDetail::MoveStreams streams;
         DWORD error = ERROR_SUCCESS;
+        FailureDetail = "Overwrite: FileStreamInfo query or validation failed";
         if (!Salamander::UnicodeFileOperationsDetail::ReadMoveStreams(handle, streams, error))
             return error;
-        return streams.empty() ? ERROR_SUCCESS : ERROR_NOT_SUPPORTED;
+        FailureDetail = "Overwrite: target contains named data streams";
+        if (!streams.empty())
+            return ERROR_NOT_SUPPORTED;
+        FailureDetail = nullptr;
+        return ERROR_SUCCESS;
     }
 
     // Retain the source archive against changes and the approved target
@@ -4551,24 +4565,29 @@ class CUnicodeArchiveStagingBatch
                            CSalamanderForOperationsAbstract* operations,
                            const WCHAR* archivePath, bool& skipped)
     {
+        FailureDetail = "Overwrite: validate archive path";
         std::wstring extendedArchive;
         DWORD error = ERROR_SUCCESS;
         if (!Salamander::TryMakeExtendedLengthPath(archivePath, extendedArchive, error))
             return error;
+        FailureDetail = "Overwrite: open archive read lock";
         ArchiveReadLock = CreateFileW(extendedArchive.c_str(), GENERIC_READ, FILE_SHARE_READ,
                                       nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
         if (ArchiveReadLock == INVALID_HANDLE_VALUE)
             return GetLastError();
+        FailureDetail = "Overwrite: inspect locked archive identity";
         BY_HANDLE_FILE_INFORMATION archiveInfo{};
         if (!GetFileInformationByHandle(ArchiveReadLock, &archiveInfo))
             return GetLastError();
         if (!Salamander::UnicodeFileOperationsDetail::HasRegularFileIdentity(archiveInfo))
             return ERROR_FILE_INVALID;
 
+        FailureDetail = "Overwrite: open existing target";
         file.Original = CreateFileW(file.Target.c_str(), GENERIC_READ | DELETE, FILE_SHARE_READ,
                                     nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
         if (file.Original == INVALID_HANDLE_VALUE)
             return GetLastError();
+        FailureDetail = "Overwrite: inspect existing target identity";
         if (!GetFileInformationByHandle(file.Original, &file.OriginalInfo))
             return GetLastError();
         if (!Salamander::UnicodeFileOperationsDetail::HasRegularFileIdentity(file.OriginalInfo) ||
@@ -4576,6 +4595,7 @@ class CUnicodeArchiveStagingBatch
             return ERROR_FILE_INVALID;
 
         file.DialogParent = operations->ProgressGetHWND();
+        FailureDetail = "Overwrite: legacy confirmation";
         if (Configuration.CnfrmFileOver)
         {
             char oldInfo[500], newInfo[500];
@@ -4650,17 +4670,19 @@ class CUnicodeArchiveStagingBatch
     // with no-replace. If publication fails, restore the old object with
     // no-replace or keep it under its explicitly reported recovery name.
     // Allocate all buffers before moving either object.
-    static DWORD PublishReplacement(File& file, DWORD& published)
+    DWORD PublishReplacement(File& file, DWORD& published)
     {
         BY_HANDLE_FILE_INFORMATION current{};
         DWORD error = CheckOrdinaryTarget(file.Original, current);
         if (error != ERROR_SUCCESS)
             return error;
+        FailureDetail = "Overwrite: original target identity changed";
         if (!Salamander::UnicodeFileOperationsDetail::IsSameRegularFile(file.OriginalInfo, current))
             return ERROR_FILE_INVALID;
 
         // Verify the live name still denotes the locked object. Do not
         // convert to an ANSI path or overwrite a concurrent replacement.
+        FailureDetail = "Overwrite: verify live target name";
         const HANDLE live = CreateFileW(file.Target.c_str(), FILE_READ_ATTRIBUTES,
             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
             OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
@@ -4678,13 +4700,18 @@ class CUnicodeArchiveStagingBatch
         // Do not silently substitute different ownership/access permissions
         // when replacing the original with a freshly created staging file.
         std::vector<BYTE> oldSecurity, newSecurity;
+        FailureDetail = "Overwrite: read original owner/group/DACL";
         error = ReadReplacementSecurity(file.Original, oldSecurity);
-        if (error == ERROR_SUCCESS)
-            error = ReadReplacementSecurity(file.Handle, newSecurity);
         if (error != ERROR_SUCCESS)
             return error;
+        FailureDetail = "Overwrite: read staged owner/group/DACL";
+        error = ReadReplacementSecurity(file.Handle, newSecurity);
+        if (error != ERROR_SUCCESS)
+            return error;
+        FailureDetail = "Overwrite: original and staged security descriptor bytes differ";
         if (oldSecurity != newSecurity)
             return ERROR_NOT_SUPPORTED;
+        FailureDetail = "Overwrite: preserve original creation/access time";
         if (!SetFileTime(file.Handle, &current.ftCreationTime, &current.ftLastAccessTime, nullptr))
             return GetLastError();
 
@@ -4693,14 +4720,17 @@ class CUnicodeArchiveStagingBatch
         const std::wstring recoveryMessage =
             L"The original destination was preserved at this recovery path:\n\n" + file.RecoveryPath;
 
+        FailureDetail = "Overwrite: move original to recovery name";
         if (!RenameWithBuffer(file.Original, backup))
             return GetLastError();
+        FailureDetail = "Overwrite: publish staging file (no replace)";
         if (!RenameWithBuffer(file.Handle, destination))
         {
             const DWORD publicationError = GetLastError();
             if (!RenameWithBuffer(file.Original, destination))
             {
                 const DWORD rollbackError = GetLastError();
+                FailureDetail = "Overwrite: restore original after publication failure";
                 MessageBoxW(file.DialogParent, recoveryMessage.c_str(), L"Copy Error", MB_OK | MB_ICONWARNING);
                 return rollbackError;
             }
@@ -4711,6 +4741,7 @@ class CUnicodeArchiveStagingBatch
         ++published;
         // The new complete file is now visible. Discard only the original
         // approved object, never whatever happens to occupy its old name.
+        FailureDetail = "Overwrite: remove original recovery object after publication";
         FILE_DISPOSITION_INFO remove{TRUE};
         if (!SetFileInformationByHandle(file.Original, FileDispositionInfo, &remove, sizeof(remove)))
         {
@@ -4791,6 +4822,8 @@ public:
     CUnicodeArchiveStagingBatch& operator=(const CUnicodeArchiveStagingBatch&) = delete;
     ~CUnicodeArchiveStagingBatch() { Close(); }
 
+    const char* GetFailureDetail() const { return FailureDetail; }
+
     DWORD PrepareDirectories(const std::vector<Salamander::UnicodeArchiveExtractionEntry>& plan,
                              const std::wstring& prefix, CSalamanderForOperationsAbstract* operations)
     {
@@ -4866,6 +4899,7 @@ public:
                 error = ConfirmOverwrite(Files[i], path, expected[i], operations, archivePath, *skipped);
                 if (error != ERROR_SUCCESS || *skipped)
                     return error;
+                FailureDetail = nullptr;
             }
             else
             {
@@ -4958,6 +4992,7 @@ public:
                 const DWORD error = PublishReplacement(file, published);
                 if (error != ERROR_SUCCESS)
                     return error;
+                FailureDetail = nullptr;
             }
             else
             {
@@ -5102,11 +5137,12 @@ DWORD CPluginData::TryExtractArchiveSelectionW(CSalamanderForOperationsAbstract*
                                                const std::vector<Salamander::UnicodeArchivePanelRow>& selected,
                                                const WCHAR* targetDirectory,
                                                DWORD& publishedCount, DWORD& cleanupError,
-                                               DWORD& skippedCount)
+                                               DWORD& skippedCount, const char*& failureDetail)
 {
     publishedCount = 0;
     cleanupError = ERROR_SUCCESS;
     skippedCount = 0;
+    failureDetail = nullptr;
     if (!operations || !operations->ProgressGetHWND() || !targetDirectory ||
         !*targetDirectory || snapshot.ArchivePath().empty())
         return ERROR_INVALID_PARAMETER;
@@ -5200,16 +5236,21 @@ DWORD CPluginData::TryExtractArchiveSelectionW(CSalamanderForOperationsAbstract*
         {
             CUnicodeArchiveStagingBatch batch;
             bool skipped = false;
+            const char* phase = "Archive: prepare staging/overwrite";
             try
             {
                 std::vector<HANDLE> handles;
                 error = batch.Prepare(expected.data(), targets.data(), 1, handles,
                                       operations, snapshot.ArchivePath().c_str(), &skipped);
                 if (error == ERROR_SUCCESS && !skipped)
+                {
+                    phase = "Archive: decode selected member into staging";
                     error = TryExtractArchiveFilesW(operations, snapshot.ArchivePath().c_str(),
                                                     expected.data(), handles.data(), 1);
+                }
                 if (error == ERROR_SUCCESS && !skipped)
                 {
+                    phase = "Archive: publish verified staging";
                     if (!operations->ProgressAddSize(0, TRUE))
                         error = ERROR_CANCELLED;
                     else
@@ -5225,6 +5266,10 @@ DWORD CPluginData::TryExtractArchiveSelectionW(CSalamanderForOperationsAbstract*
                 error = ERROR_INVALID_DATA;
             }
             cleanupError = batch.Close();
+            if (error != ERROR_SUCCESS)
+                failureDetail = batch.GetFailureDetail() ? batch.GetFailureDetail() : phase;
+            else if (cleanupError != ERROR_SUCCESS)
+                failureDetail = "Archive: close staging/locks";
             if (error == ERROR_SUCCESS && cleanupError == ERROR_SUCCESS && skipped)
                 skippedCount = 1;
             return error != ERROR_SUCCESS ? error : cleanupError;

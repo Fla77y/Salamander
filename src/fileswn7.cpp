@@ -471,6 +471,7 @@ BOOL CFilesWindow::UnpackUnicodeArchiveRows(const char* targetDir, const int* in
     DWORD published = 0;
     DWORD skipped = 0;
     DWORD cleanup = ERROR_SUCCESS;
+    const char* failureDetail = nullptr;
     bool hasDirectories = false;
     try
     {
@@ -516,7 +517,7 @@ BOOL CFilesWindow::UnpackUnicodeArchiveRows(const char* targetDir, const int* in
                 else
                 {
                     error = plugin->TryExtractArchivePanelRowsW(&operations, *tree, directory,
-                        rows.data(), dirs.data(), rows.size(), target.c_str(), published, cleanup, skipped);
+                        rows.data(), dirs.data(), rows.size(), target.c_str(), published, cleanup, skipped, failureDetail);
                     operations.CloseProgressDialog();
                 }
             }
@@ -543,6 +544,11 @@ BOOL CFilesWindow::UnpackUnicodeArchiveRows(const char* targetDir, const int* in
         else
             _snprintf_s(message, _TRUNCATE, "%s (0x%08lX; %lu/%d)", GetErrorText(diagnostic),
                         diagnostic, published, count);
+        if (failureDetail)
+        {
+            const size_t used = strlen(message);
+            _snprintf_s(message + used, _countof(message) - used, _TRUNCATE, "\n\n%s", failureDetail);
+        }
         SalMessageBox(HWindow, message, LoadStr(IDS_ERRORCOPY), MB_OK | MB_ICONEXCLAMATION);
     }
     return FALSE;
