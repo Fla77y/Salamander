@@ -437,6 +437,54 @@ inline bool TryDeleteUnicodeFileWithIdentity(
     return deleted;
 }
 
+// Before deleting a copied source, recheck the capabilities of the actual
+// opened files. The preparation-time ADS enumeration is not a lifetime lock.
+// On a target without named streams, accept only a positively established
+// stream-free source; an unavailable/failed query must retain the original.
+inline bool VerifyMoveToStreamlessTarget(HANDLE source, HANDLE target, DWORD& error)
+{
+    DWORD targetFlags = 0;
+    if (!GetVolumeInformationByHandleW(target, nullptr, 0, nullptr, nullptr,
+                                       &targetFlags, nullptr, 0))
+    {
+        error = GetLastError();
+        return false;
+    }
+    if ((targetFlags & FILE_NAMED_STREAMS) != 0)
+        return true;
+
+    DWORD sourceFlags = 0;
+    if (!GetVolumeInformationByHandleW(source, nullptr, 0, nullptr, nullptr,
+                                       &sourceFlags, nullptr, 0))
+    {
+        error = GetLastError();
+        return false;
+    }
+    if ((sourceFlags & FILE_NAMED_STREAMS) == 0)
+        return true;
+
+    // FileStreamInfo reports the stream names on the pinned source handle.
+    // Only the single unnamed data stream is acceptable, even if a named
+    // stream would have size zero. A too-small buffer fails closed as well.
+    alignas(FILE_STREAM_INFO) BYTE buffer[65536] = {};
+    if (!GetFileInformationByHandleEx(source, FileStreamInfo, buffer, sizeof(buffer)))
+    {
+        error = GetLastError();
+        return false;
+    }
+    const auto* stream = reinterpret_cast<const FILE_STREAM_INFO*>(buffer);
+    constexpr wchar_t defaultStream[] = L"::$DATA";
+    constexpr DWORD defaultNameBytes = sizeof(defaultStream) - sizeof(wchar_t);
+    if (stream->NextEntryOffset != 0 ||
+        stream->StreamNameLength != defaultNameBytes ||
+        std::memcmp(stream->StreamName, defaultStream, defaultNameBytes) != 0)
+    {
+        error = ERROR_NOT_SUPPORTED;
+        return false;
+    }
+    return true;
+}
+
 // Finalize a background Unicode F6 copy only if the original and published
 // target are still the exact files observed by the worker. Lock both regular
 // files against writes/deletion while comparing their complete primary byte
@@ -545,6 +593,13 @@ inline bool TryCompleteUnicodeMoveAfterCopy(
         remaining -= chunk;
     }
 
+    if (cancelRequested != nullptr && *cancelRequested)
+    {
+        error = ERROR_CANCELLED;
+        return false;
+    }
+    if (!VerifyMoveToStreamlessTarget(sourceGuard.handle, targetGuard.handle, error))
+        return false;
     if (cancelRequested != nullptr && *cancelRequested)
     {
         error = ERROR_CANCELLED;

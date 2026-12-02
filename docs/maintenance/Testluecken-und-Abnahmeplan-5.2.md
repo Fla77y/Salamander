@@ -2,7 +2,7 @@
 
 > **Verbindlicher Arbeitskatalog für offene Qualitäts- und Release-Nachweise**
 >
-> Stand 2. Dezember 2026. Letzte Vollregression auf `bee38356`: 393 PASS / 0 FAIL / 38 SKIP, feste Testfortschrittsanzeige GREEN. Rebuild/Setup GREEN auf `e93553b7`, 00:04:34.644; aktuelle lokale Release-Payload-Prüfung PASS; Clean-VM-Nutzerbericht 6/7 Prüfpunkte PASS, Unicode/Langpfad und formale finale Artefakt-/VM-Abnahme offen (J-20261202-04); lokale äußere Referenzhashes dokumentiert, VM-Abgleich ausstehend (J-20261202-05). Release NO-GO. Historische Nachweise bleiben bei den jeweiligen Gap-IDs erhalten.
+> Stand 2. Dezember 2026. RC2 auf `e93553b7` eingefroren: Vollregression 393/0/38 auf produktgleichem `bee38356`, Rebuild/Setup GREEN, Clean-VM vom Nutzer abschließend bestätigt (formale Nachweise offen). Weiterentwicklung: AUD-WORKER-0001 Vorprüfung/Finalisierungs-Teilschritt korrigiert, Windows-Gegenlauf ausstehend (J-20261202-06/07). Release NO-GO. Historische Nachweise bleiben bei den jeweiligen Gap-IDs erhalten.
 >
 > [Technische Maßnahmen und Abdeckungsverzeichnis](Code-Audit-und-Massnahmenkatalog-5.2.md) ergänzen die folgenden verbindlichen Abnahmebedingungen.
 >
@@ -964,6 +964,8 @@ und das echte zweite Volume sind noch ausstehend.**
 
 ### [ ] UP-04 – Kopieren/Bewegen über Volume- und Worker-Grenzen (**P0**, TEILBELEGT)
 
+**02.12.2026 – J-20261202-07; AUD-WORKER-0001 / UP-04 / QA-01 (P0, A1/A2/A8).** Fortsetzungsauftrag nach RC2. Erneuter Quellabgleich auf `39d9861c`: `PrepareUnicodeFileCopy` ignorierte BOOL-Ergebnis von `CheckFileOrDirADS` und `streamError`, prüfte bei streamlosem Ziel nur `adsSize != 0`; leerer benannter Stream oder Abfragefehler konnten damit die Vorprüfung passieren. Produktkorrektur `src/worker.cpp`: Ziel ohne FILE_NAMED_STREAMS nur bei erfolgreich festgestellter Abwesenheit zulassen; vorhandene ADS unabhängig von Größe, fehlender Enumerator und Abfragefehler vor Queueing ablehnen, originalen Win32-Fehler weiterreichen. Bei streamfähigem Ziel bisheriger Retry/Skip/Cancel- und COPY_ADS-Pfad unverändert; Fortschrittsgröße unverändert. `src/common/win32_unicode_file_ops.h`: vor handlebasierter Quelllöschung des Worker-F6 tatsächliche Volume-Fähigkeiten per GetVolumeInformationByHandleW prüfen, bei streamlosem Ziel und ADS-fähiger Quelle nur den einzelnen unbenannten Datenstrom per FileStreamInfo auf dem identitätsgeprüften Quellhandle zulassen; fehlgeschlagene Abfrage, benannte/zusätzliche Streams oder zu kleiner Puffer führen zum sicheren Abbruch unter Erhalt des Originals; erneute Cancel-Prüfung. Kein SDK-/Dialogumbau. Restrisiko: vollständige ADS-Identitäts-/Byteparität bei streamfähigem Ziel, Konkurrenz durch weitere Streamhandles und synchroner Cross-Volume-Pfad nicht durch diese Änderung gelöst; physischer Zweivolumenlauf und Negativ-/Positivnachweise offen. Keine bestehenden Tests geändert (A8); statisch begründeter Korrekturkandidat, kein ausgeführter RED/GREEN-Test und kein Windows-Build in dieser Umgebung. Nächster Schritt `manage.cmd --build-delta --test`, danach `manage.cmd --test-gui-unicode-transfer --test-gui-unicode-multiselect` auf ungestörtem Desktop, anschließend reale NTFS→exFAT/FAT32-Worker-F6 mit leerem und nichtleerem benannten Stream, streamfreier Gegenprobe und NTFS→NTFS-Zweitvolume; Testquelle muss bei Ablehnung inklusive ADS erhalten bleiben, Ziel darf bei Vorprüfung nicht entstehen. Native Cross-Volume-Gegenprobe über `OPENSAL_CROSS_VOLUME_TEST_DIR` auf separatem Testvolume. AUD-WORKER-0001 IMPLEMENTED_UNVERIFIED (Teilschritt), keine Gap-ID geschlossen; Release NO-GO.
+
 **26.11.2026 – Renamer-Erweiterung vorbereitet:** 120 Hostfälle je Variante; zusätzliche Validierungs-, Clipboard-, Sperr-, Überschreib- und Undo-Verträge; siehe UP-03 und J-20261126-04. Kein Laufzeitnachweis, keine Schließung.
 
 **26.11.2026 – Renamer-Erweiterung vorbereitet:** 89 Fälle je Variante, zusätzliche Baum-, Unicode-/Langpfad-, Regel-, ADS- und Undo-Verträge; siehe UP-03 und J-20261126-03. Keine Laufzeitabnahme oder Schließung.
@@ -1534,6 +1536,8 @@ Technische Maßnahmen: [AUD-PKG-0001](Code-Audit-und-Massnahmenkatalog-5.2.md#au
 
 ### [ ] PKG-03 – Saubere Windows-11-VM: portable Variante (**P0**, TEILBELEGT)
 
+**02.12.2026 – RC2:** Nutzer bestätigt abschließend „Alles in Ordnung“; separate VM-Hash-/OS-/Upgrade-Nachweise fehlen; siehe J-20261202-06, keine Schließung.
+
 **02.12.2026 – lokale äußere SHA256-Referenzwerte** für Release-Setup und 7z erfasst (J-20261202-05); Abgleich der VM-Dateien und vollständige Abnahme noch offen.
 
 **02.12.2026 – Clean-VM-Teilnachweis (Nutzerbericht):** 6/7 Prüfpunkte PASS, Unicode-/Langpfadoperationen nicht bestätigt; Artefakthashes und formale vollständige Abnahme fehlen. Siehe J-20261202-04; keine Schließung.
@@ -1563,6 +1567,8 @@ Neue DLL-Paketierung und Erststartkorrektur siehe PKG-02. Clean-VM-Test mit korr
   Artefakthashes**. Eine CI-Runner-VM mit Entwicklerwerkzeugen zählt nicht.
 
 ### [ ] PKG-04 – Saubere VM: Installer, Deinstallation, Upgrade (**P0**, TEILBELEGT)
+
+**02.12.2026 – RC2:** Nutzer bestätigt abschließend „Alles in Ordnung“; separate VM-Hash-/OS-/Upgrade-Nachweise fehlen; siehe J-20261202-06, keine Schließung.
 
 **02.12.2026 – lokale äußere SHA256-Referenzwerte** für Release-Setup und 7z erfasst (J-20261202-05); Abgleich der VM-Dateien und vollständige Abnahme noch offen.
 
@@ -1847,6 +1853,8 @@ Technische Maßnahmen: [AUD-TEST-PICTVIEW-0001](Code-Audit-und-Massnahmenkatalog
 ## 10. Weitere übergreifende Nachweise
 
 ### [ ] QA-01 – Fehler-/Abbruch- und Sicherheitsmatrix (**P0**, OFFEN)
+
+**02.12.2026 – J-20261202-07; AUD-WORKER-0001 / UP-04 / QA-01 (P0, A1/A2/A8).** Fortsetzungsauftrag nach RC2. Erneuter Quellabgleich auf `39d9861c`: `PrepareUnicodeFileCopy` ignorierte BOOL-Ergebnis von `CheckFileOrDirADS` und `streamError`, prüfte bei streamlosem Ziel nur `adsSize != 0`; leerer benannter Stream oder Abfragefehler konnten damit die Vorprüfung passieren. Produktkorrektur `src/worker.cpp`: Ziel ohne FILE_NAMED_STREAMS nur bei erfolgreich festgestellter Abwesenheit zulassen; vorhandene ADS unabhängig von Größe, fehlender Enumerator und Abfragefehler vor Queueing ablehnen, originalen Win32-Fehler weiterreichen. Bei streamfähigem Ziel bisheriger Retry/Skip/Cancel- und COPY_ADS-Pfad unverändert; Fortschrittsgröße unverändert. `src/common/win32_unicode_file_ops.h`: vor handlebasierter Quelllöschung des Worker-F6 tatsächliche Volume-Fähigkeiten per GetVolumeInformationByHandleW prüfen, bei streamlosem Ziel und ADS-fähiger Quelle nur den einzelnen unbenannten Datenstrom per FileStreamInfo auf dem identitätsgeprüften Quellhandle zulassen; fehlgeschlagene Abfrage, benannte/zusätzliche Streams oder zu kleiner Puffer führen zum sicheren Abbruch unter Erhalt des Originals; erneute Cancel-Prüfung. Kein SDK-/Dialogumbau. Restrisiko: vollständige ADS-Identitäts-/Byteparität bei streamfähigem Ziel, Konkurrenz durch weitere Streamhandles und synchroner Cross-Volume-Pfad nicht durch diese Änderung gelöst; physischer Zweivolumenlauf und Negativ-/Positivnachweise offen. Keine bestehenden Tests geändert (A8); statisch begründeter Korrekturkandidat, kein ausgeführter RED/GREEN-Test und kein Windows-Build in dieser Umgebung. Nächster Schritt `manage.cmd --build-delta --test`, danach `manage.cmd --test-gui-unicode-transfer --test-gui-unicode-multiselect` auf ungestörtem Desktop, anschließend reale NTFS→exFAT/FAT32-Worker-F6 mit leerem und nichtleerem benannten Stream, streamfreier Gegenprobe und NTFS→NTFS-Zweitvolume; Testquelle muss bei Ablehnung inklusive ADS erhalten bleiben, Ziel darf bei Vorprüfung nicht entstehen. Native Cross-Volume-Gegenprobe über `OPENSAL_CROSS_VOLUME_TEST_DIR` auf separatem Testvolume. AUD-WORKER-0001 IMPLEMENTED_UNVERIFIED (Teilschritt), keine Gap-ID geschlossen; Release NO-GO.
 
 **29.11.2026 – Renamer:** neue native Prüfungen für genaue Identität, Surrogatgrenzen, Temp-/Datei-I/O, Verzeichnisidentität, W-Fenster-Lifetime und Textcodecs; bestehende Host-Sperr-/Overwrite-/Undo-Verträge bleiben erhalten. Echter zusätzlicher RED: drei übergroße Regex-Capture-Referenzen werden nach Ganzzahlüberlauf akzeptiert (`renamer-capture-overflow-RED.log`: 376 PASS/3 FAIL). Produktkorrektur in ANSI-/W-Validierung und Expansion; betreffende Assertions in allen vier Konfigurationen PASS, vollständige finale W-/I/O-Suite je 414/5 wegen externer Langpfad-Prozesse; neue Auditkarte AUD-PLUGIN-REN-0012. Kein Abschwächen vorhandener Tests; Mehrvolume, Crash-Recovery, Speicherfehler und vollständige GUI-Abnahme offen. [Aktueller Nachweis](Renamer-Unicode-Status.md).
 

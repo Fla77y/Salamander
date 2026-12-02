@@ -8761,17 +8761,22 @@ BOOL PrepareUnicodeFileCopy(COperations* script, const Salamander::Utf16DiskPath
     {
         BOOL lowMemory = FALSE;
         DWORD streamError = ERROR_SUCCESS;
-        CheckFileOrDirADS(paths->SourceToken.c_str(), FALSE, &adsSize, NULL, NULL,
+        const BOOL hasADS = CheckFileOrDirADS(paths->SourceToken.c_str(), FALSE, &adsSize, NULL, NULL,
             &lowMemory, &streamError, 0, NULL, NULL);
         if (lowMemory)
         {
             error = ERROR_NOT_ENOUGH_MEMORY;
             return FALSE;
         }
-        if (!script->TargetPathSupADS && adsSize != CQuadWord(0, 0))
+        if (!script->TargetPathSupADS)
         {
-            error = ERROR_NOT_SUPPORTED; // no silent loss on a filesystem without named streams
-            return FALSE;
+            // Absence of named streams must be known, not inferred from their size.
+            // An empty ADS still has an identity, and a failed enumeration proves nothing.
+            if (streamError != ERROR_SUCCESS || DynNtQueryInformationFile == NULL || hasADS)
+            {
+                error = streamError != ERROR_SUCCESS ? streamError : ERROR_NOT_SUPPORTED;
+                return FALSE;
+            }
         }
         // A locked source is handled by the normal worker Retry/Skip/Cancel
         // path. ADS are still enumerated/copied after retry, never guessed away.

@@ -9,6 +9,14 @@ Status: **not yet approved for public release**. Keep the change set in Draft un
 - **Clean-VM report:** the owner states that testing in a clean VM passed. Details sufficient to check each separate portable, setup, uninstall, 5.0 configuration upgrade and plugin/PictView scenario remain to be attached. This does not by itself close section 3.
 - **Approval:** still **NO-GO** pending every applicable gate in this document. RC branch is only a source checkpoint, not a public release or a substitute for an annotated tag. Do not publish Debug packages.
 
+## RC2 source checkpoint (2026-12-02)
+
+- **Frozen source SHA:** [`e93553b7499bb19519c42d52a43f6632be5ffda8`](https://github.com/Fla77y/Salamander/commit/e93553b7499bb19519c42d52a43f6632be5ffda8), branch [`release/v5.2.0-rc.2`](https://github.com/Fla77y/Salamander/tree/release/v5.2.0-rc.2).
+- Automated regression on product-identical `bee38356`: 393 PASS / 0 FAIL / 38 SKIP; x64 rebuild and setup on the frozen SHA GREEN (J-20261202-02/03).
+- Clean-VM owner report: six explicit PASS, then general confirmation after the requested Unicode/long-path and hash checks. Individual VM hashes, OS build, detailed logs and upgrade/rollback remain unverified (J-20261202-04/05/06).
+- Local SHA-256 reference: Setup.exe `EBC0BCD61167BBB3551374CA3C4DD9D5BA0485685BD31B63C4AF91F297F8198E`; 7z `EB6C47C1650E8FA4B3E5DF7E96E729532D6D8F23C3F143AE93B679ED2B5130FE`.
+- **Approval:** RC source checkpoint only, not a public release or tag; all applicable gates below remain mandatory.
+
 ## 1. Automated checks — exact PR head
 
 - [ ] GitHub Actions **PR Build**: Win32 Debug and x64 Debug using `/warnaserror`.
