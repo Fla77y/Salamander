@@ -469,6 +469,7 @@ BOOL CFilesWindow::UnpackUnicodeArchiveRows(const char* targetDir, const int* in
         return FALSE;
     DWORD error = ERROR_SUCCESS;
     DWORD published = 0;
+    DWORD skipped = 0;
     DWORD cleanup = ERROR_SUCCESS;
     bool hasDirectories = false;
     try
@@ -515,7 +516,7 @@ BOOL CFilesWindow::UnpackUnicodeArchiveRows(const char* targetDir, const int* in
                 else
                 {
                     error = plugin->TryExtractArchivePanelRowsW(&operations, *tree, directory,
-                        rows.data(), dirs.data(), rows.size(), target.c_str(), published, cleanup);
+                        rows.data(), dirs.data(), rows.size(), target.c_str(), published, cleanup, skipped);
                     operations.CloseProgressDialog();
                 }
             }
@@ -529,7 +530,8 @@ BOOL CFilesWindow::UnpackUnicodeArchiveRows(const char* targetDir, const int* in
     {
         error = ERROR_INVALID_DATA;
     }
-    if (error == ERROR_SUCCESS && cleanup == ERROR_SUCCESS && published == static_cast<DWORD>(count))
+    if (error == ERROR_SUCCESS && cleanup == ERROR_SUCCESS &&
+        skipped <= static_cast<DWORD>(count) && published == static_cast<DWORD>(count) - skipped)
         return TRUE;
     if (error != ERROR_CANCELLED || cleanup != ERROR_SUCCESS || published)
     {

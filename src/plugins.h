@@ -2665,13 +2665,14 @@ public:
                                   CPluginDataInterfaceAbstract*& pluginData);
 
     // Selected CFileData copies are resolved by live row allocation identity
-    // before entering the native staging/extraction bridge. File-only and
-    // new-target restrictions of TryExtractArchiveSelectionW still apply.
+    // before entering the native staging/extraction bridge. See the selection
+    // contract for the currently supported destination/overwrite cases.
     DWORD TryExtractArchivePanelRowsW(CSalamanderForOperationsAbstract* operations,
                                       const CUnicodeArchivePanelTree& tree, std::size_t directory,
                                       const CFileData* const* rows, const BOOL* isDir,
                                       std::size_t count, const WCHAR* targetDirectory,
-                                      DWORD& publishedCount, DWORD& cleanupError);
+                                      DWORD& publishedCount, DWORD& cleanupError,
+                                      DWORD& skippedCount);
 
     // Decode into caller-owned, exclusively opened, empty regular staging
     // files (one handle per expected file record, in the same order).
@@ -2697,13 +2698,17 @@ public:
     // Bridge selected snapshot file rows to the existing staging transport.
     // Requires an already-open progress dialog and an existing destination.
     // The panel must supply rows belonging to its current live snapshot.
-    // Directory selections and overwrites remain outside this primitive.
+    // Fresh directories are supported. One regular existing file may be
+    // replaced after the legacy overwrite decision; unsupported existing
+    // directory/multi-file/special-target cases retain no-replace behavior.
+    // skippedCount reports deliberate skips separately from publication.
     DWORD TryExtractArchiveSelectionW(CSalamanderForOperationsAbstract* operations,
                                       const Salamander::UnicodeArchiveSnapshot& snapshot,
                                       std::size_t directory,
                                       const std::vector<Salamander::UnicodeArchivePanelRow>& selected,
                                       const WCHAR* targetDirectory,
-                                      DWORD& publishedCount, DWORD& cleanupError);
+                                      DWORD& publishedCount, DWORD& cleanupError,
+                                      DWORD& skippedCount);
 
     // Optional Unicode viewer extension; legacy SDK interface stays unchanged.
     DWORD TryCanViewFileW(const WCHAR* name, BOOL& canView, DWORD* callbackDiagnostic = NULL);

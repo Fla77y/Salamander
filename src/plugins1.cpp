@@ -4241,10 +4241,12 @@ DWORD CPluginData::TryExtractArchivePanelRowsW(CSalamanderForOperationsAbstract*
                                                std::size_t directory,
                                                const CFileData* const* rows, const BOOL* isDir,
                                                std::size_t count, const WCHAR* targetDirectory,
-                                               DWORD& publishedCount, DWORD& cleanupError)
+                                               DWORD& publishedCount, DWORD& cleanupError,
+                                               DWORD& skippedCount)
 {
     publishedCount = 0;
     cleanupError = ERROR_SUCCESS;
+    skippedCount = 0;
     const auto* snapshot = tree.GetSnapshot();
     if (!snapshot)
         return ERROR_INVALID_STATE;
@@ -4253,7 +4255,7 @@ DWORD CPluginData::TryExtractArchivePanelRowsW(CSalamanderForOperationsAbstract*
     if (error != ERROR_SUCCESS)
         return error;
     return TryExtractArchiveSelectionW(operations, *snapshot, directory, selected,
-                                      targetDirectory, publishedCount, cleanupError);
+                                      targetDirectory, publishedCount, cleanupError, skippedCount);
 }
 
 namespace
@@ -4483,7 +4485,11 @@ class CUnicodeArchiveStagingBatch
     struct File
     {
         std::wstring Target;
+        std::wstring RecoveryPath;
         HANDLE Handle = INVALID_HANDLE_VALUE;
+        HANDLE Original = INVALID_HANDLE_VALUE;
+        BY_HANDLE_FILE_INFORMATION OriginalInfo{};
+        HWND DialogParent = nullptr;
         bool Published = false;
     };
 
@@ -4498,6 +4504,222 @@ class CUnicodeArchiveStagingBatch
     std::map<std::wstring, bool, OrdinalNameLess> TargetNames;
     std::vector<Directory> Directories;
     bool KeepDirectories = false;
+    HANDLE ArchiveReadLock = INVALID_HANDLE_VALUE;
+
+    // Match the existing localized overwrite dialog metadata format. Only
+    // path controls need the UTF-16 extension, never an ANSI path lookup.
+    static void OverwriteInfo(char (&buffer)[500], ULONGLONG size,
+                              const FILETIME* lastWrite, DWORD attrs)
+    {
+        char number[50], date[50]{}, time[50]{}, attr[30]{};
+        NumberToStr(number, CQuadWord(static_cast<DWORD>(size), static_cast<DWORD>(size >> 32)));
+        FILETIME local{};
+        SYSTEMTIME st{};
+        if (lastWrite && FileTimeToLocalFileTime(lastWrite, &local) &&
+            FileTimeToSystemTime(&local, &st))
+        {
+            if (!GetDateFormatA(LOCALE_USER_DEFAULT, DATE_SHORTDATE, &st, nullptr, date, 50))
+                sprintf_s(date, "%u.%u.%u", st.wDay, st.wMonth, st.wYear);
+            if (!GetTimeFormatA(LOCALE_USER_DEFAULT, 0, &st, nullptr, time, 50))
+                sprintf_s(time, "%u:%02u:%02u", st.wHour, st.wMinute, st.wSecond);
+        }
+        GetAttrsString(attr, attrs);
+        _snprintf_s(buffer, _TRUNCATE, "%s, %s, %s%s%s", number, date, time,
+                    attr[0] ? ", " : "", attr);
+    }
+
+    static DWORD CheckOrdinaryTarget(HANDLE handle, BY_HANDLE_FILE_INFORMATION& info)
+    {
+        if (!GetFileInformationByHandle(handle, &info))
+            return GetLastError();
+        if (!Salamander::UnicodeFileOperationsDetail::HasRegularFileIdentity(info) ||
+            info.nNumberOfLinks != 1 ||
+            (info.dwFileAttributes & ~(FILE_ATTRIBUTE_NORMAL | FILE_ATTRIBUTE_ARCHIVE)))
+            return ERROR_NOT_SUPPORTED;
+        Salamander::UnicodeFileOperationsDetail::MoveStreams streams;
+        DWORD error = ERROR_SUCCESS;
+        if (!Salamander::UnicodeFileOperationsDetail::ReadMoveStreams(handle, streams, error))
+            return error;
+        return streams.empty() ? ERROR_SUCCESS : ERROR_NOT_SUPPORTED;
+    }
+
+    // Retain the source archive against changes and the approved target
+    // against ordinary writes and deletion throughout the modal decision,
+    // decoding and publication. This first overwrite path is for one file.
+    DWORD ConfirmOverwrite(File& file, const std::wstring& displayPath,
+                           const SalamanderSdk::UnicodeArchiveMemberV1& member,
+                           CSalamanderForOperationsAbstract* operations,
+                           const WCHAR* archivePath, bool& skipped)
+    {
+        std::wstring extendedArchive;
+        DWORD error = ERROR_SUCCESS;
+        if (!Salamander::TryMakeExtendedLengthPath(archivePath, extendedArchive, error))
+            return error;
+        ArchiveReadLock = CreateFileW(extendedArchive.c_str(), GENERIC_READ, FILE_SHARE_READ,
+                                      nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        if (ArchiveReadLock == INVALID_HANDLE_VALUE)
+            return GetLastError();
+        BY_HANDLE_FILE_INFORMATION archiveInfo{};
+        if (!GetFileInformationByHandle(ArchiveReadLock, &archiveInfo))
+            return GetLastError();
+        if (!Salamander::UnicodeFileOperationsDetail::HasRegularFileIdentity(archiveInfo))
+            return ERROR_FILE_INVALID;
+
+        file.Original = CreateFileW(file.Target.c_str(), GENERIC_READ | DELETE, FILE_SHARE_READ,
+                                    nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        if (file.Original == INVALID_HANDLE_VALUE)
+            return GetLastError();
+        if (!GetFileInformationByHandle(file.Original, &file.OriginalInfo))
+            return GetLastError();
+        if (!Salamander::UnicodeFileOperationsDetail::HasRegularFileIdentity(file.OriginalInfo) ||
+            Salamander::UnicodeFileOperationsDetail::IsSameRegularFile(archiveInfo, file.OriginalInfo))
+            return ERROR_FILE_INVALID;
+
+        file.DialogParent = operations->ProgressGetHWND();
+        if (Configuration.CnfrmFileOver)
+        {
+            char oldInfo[500], newInfo[500];
+            const auto& original = file.OriginalInfo;
+            const ULONGLONG oldSize = (static_cast<ULONGLONG>(original.nFileSizeHigh) << 32) |
+                                      original.nFileSizeLow;
+            OverwriteInfo(oldInfo, oldSize, &original.ftLastWriteTime, original.dwFileAttributes);
+            OverwriteInfo(newInfo, member.UnpackedSize,
+                          member.LastWriteDefined ? &member.LastWrite : nullptr,
+                          member.AttributesDefined ? member.Attributes : 0);
+            COverwriteDlg dialog(file.DialogParent, "", oldInfo, "", newInfo);
+            // SafeFileCreate passes the existing destination as the first
+            // record and the incoming archive member as the second.
+            dialog.SourceNameW = displayPath.c_str();
+            dialog.TargetNameW = member.Path;
+            const INT_PTR decision = dialog.Execute();
+            if (decision == IDB_SKIP || decision == IDB_SKIPALL)
+            {
+                skipped = true;
+                return ERROR_SUCCESS;
+            }
+            if (decision != IDYES && decision != IDB_ALL)
+                return ERROR_CANCELLED;
+        }
+
+        // Special attributes, hardlinks and named streams must not be lost
+        // through a staged replacement. Leave these cases safely unsupported.
+        BY_HANDLE_FILE_INFORMATION checked{};
+        error = CheckOrdinaryTarget(file.Original, checked);
+        if (error != ERROR_SUCCESS)
+            return error;
+        return operations->ProgressAddSize(0, TRUE) ? ERROR_SUCCESS : ERROR_CANCELLED;
+    }
+
+    static DWORD ReadReplacementSecurity(HANDLE handle, std::vector<BYTE>& bytes)
+    {
+        const SECURITY_INFORMATION security = OWNER_SECURITY_INFORMATION |
+            GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION;
+        DWORD needed = 0;
+        if (GetKernelObjectSecurity(handle, security, nullptr, 0, &needed) ||
+            GetLastError() != ERROR_INSUFFICIENT_BUFFER || needed == 0)
+            return ERROR_INVALID_DATA;
+        bytes.resize(needed);
+        if (!GetKernelObjectSecurity(handle, security, bytes.data(),
+                                     static_cast<DWORD>(bytes.size()), &needed))
+            return GetLastError();
+        if (!needed || needed > bytes.size())
+            return ERROR_INVALID_DATA;
+        bytes.resize(needed);
+        return ERROR_SUCCESS;
+    }
+
+    static std::vector<BYTE> MakeNoReplaceRename(const std::wstring& path)
+    {
+        FILE_RENAME_INFO info{};
+        info.FileNameLength = static_cast<DWORD>(path.size() * sizeof(WCHAR));
+        constexpr auto headerBytes = offsetof(FILE_RENAME_INFO, FileName);
+        std::vector<BYTE> buffer(headerBytes + info.FileNameLength + sizeof(WCHAR));
+        memcpy(buffer.data(), &info, headerBytes);
+        memcpy(buffer.data() + headerBytes, path.c_str(), info.FileNameLength + sizeof(WCHAR));
+        return buffer;
+    }
+
+    static BOOL RenameWithBuffer(HANDLE handle, std::vector<BYTE>& buffer)
+    {
+        return SetFileInformationByHandle(handle, FileRenameInfo, buffer.data(),
+                                          static_cast<DWORD>(buffer.size()));
+    }
+
+    // No overwrite-by-name. Rename the exact approved old object aside
+    // using its retained handle; publish the fully decoded staging object
+    // with no-replace. If publication fails, restore the old object with
+    // no-replace or keep it under its explicitly reported recovery name.
+    // Allocate all buffers before moving either object.
+    static DWORD PublishReplacement(File& file, DWORD& published)
+    {
+        BY_HANDLE_FILE_INFORMATION current{};
+        DWORD error = CheckOrdinaryTarget(file.Original, current);
+        if (error != ERROR_SUCCESS)
+            return error;
+        if (!Salamander::UnicodeFileOperationsDetail::IsSameRegularFile(file.OriginalInfo, current))
+            return ERROR_FILE_INVALID;
+
+        // Verify the live name still denotes the locked object. Do not
+        // convert to an ANSI path or overwrite a concurrent replacement.
+        const HANDLE live = CreateFileW(file.Target.c_str(), FILE_READ_ATTRIBUTES,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+            OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        if (live == INVALID_HANDLE_VALUE)
+            return GetLastError();
+        BY_HANDLE_FILE_INFORMATION liveInfo{};
+        const BOOL inspected = GetFileInformationByHandle(live, &liveInfo);
+        const DWORD inspectError = inspected ? ERROR_SUCCESS : GetLastError();
+        CloseHandle(live);
+        if (!inspected)
+            return inspectError;
+        if (!Salamander::UnicodeFileOperationsDetail::IsSameRegularFile(current, liveInfo))
+            return ERROR_FILE_INVALID;
+
+        // Do not silently substitute different ownership/access permissions
+        // when replacing the original with a freshly created staging file.
+        std::vector<BYTE> oldSecurity, newSecurity;
+        error = ReadReplacementSecurity(file.Original, oldSecurity);
+        if (error == ERROR_SUCCESS)
+            error = ReadReplacementSecurity(file.Handle, newSecurity);
+        if (error != ERROR_SUCCESS)
+            return error;
+        if (oldSecurity != newSecurity)
+            return ERROR_NOT_SUPPORTED;
+        if (!SetFileTime(file.Handle, &current.ftCreationTime, &current.ftLastAccessTime, nullptr))
+            return GetLastError();
+
+        auto backup = MakeNoReplaceRename(file.RecoveryPath);
+        auto destination = MakeNoReplaceRename(file.Target);
+        const std::wstring recoveryMessage =
+            L"The original destination was preserved at this recovery path:\n\n" + file.RecoveryPath;
+
+        if (!RenameWithBuffer(file.Original, backup))
+            return GetLastError();
+        if (!RenameWithBuffer(file.Handle, destination))
+        {
+            const DWORD publicationError = GetLastError();
+            if (!RenameWithBuffer(file.Original, destination))
+            {
+                const DWORD rollbackError = GetLastError();
+                MessageBoxW(file.DialogParent, recoveryMessage.c_str(), L"Copy Error", MB_OK | MB_ICONWARNING);
+                return rollbackError;
+            }
+            return publicationError;
+        }
+
+        file.Published = true;
+        ++published;
+        // The new complete file is now visible. Discard only the original
+        // approved object, never whatever happens to occupy its old name.
+        FILE_DISPOSITION_INFO remove{TRUE};
+        if (!SetFileInformationByHandle(file.Original, FileDispositionInfo, &remove, sizeof(remove)))
+        {
+            const DWORD cleanup = GetLastError();
+            MessageBoxW(file.DialogParent, recoveryMessage.c_str(), L"Copy Error", MB_OK | MB_ICONWARNING);
+            return cleanup;
+        }
+        return ERROR_SUCCESS;
+    }
 
     DWORD PinOneDirectory(const std::wstring& path)
     {
@@ -4596,8 +4818,12 @@ public:
     }
 
     DWORD Prepare(const SalamanderSdk::UnicodeArchiveMemberV1* expected,
-                  const WCHAR* const* targets, DWORD count, std::vector<HANDLE>& handles)
+                  const WCHAR* const* targets, DWORD count, std::vector<HANDLE>& handles,
+                  CSalamanderForOperationsAbstract* operations = nullptr,
+                  const WCHAR* archivePath = nullptr, bool* skipped = nullptr)
     {
+        if (skipped)
+            *skipped = false;
         if (!expected || !targets || !count || count > INT_MAX)
             return ERROR_INVALID_PARAMETER;
         Files.resize(count);
@@ -4634,10 +4860,19 @@ public:
                 return error;
 
             if (GetFileAttributesW(target.c_str()) != INVALID_FILE_ATTRIBUTES)
-                return ERROR_FILE_EXISTS;
-            error = GetLastError();
-            if (error != ERROR_FILE_NOT_FOUND)
-                return error;
+            {
+                if (!operations || !archivePath || !skipped || count != 1)
+                    return ERROR_FILE_EXISTS;
+                error = ConfirmOverwrite(Files[i], path, expected[i], operations, archivePath, *skipped);
+                if (error != ERROR_SUCCESS || *skipped)
+                    return error;
+            }
+            else
+            {
+                error = GetLastError();
+                if (error != ERROR_FILE_NOT_FOUND)
+                    return error;
+            }
         }
 
         // CREATE_NEW is the ownership boundary. Never reopen or delete a
@@ -4662,6 +4897,14 @@ public:
                     return ERROR_FILENAME_EXCED_RANGE;
                 if (TargetNames.find(temporary) != TargetNames.end())
                     continue;
+                if (file.Original != INVALID_HANDLE_VALUE)
+                {
+                    file.RecoveryPath = temporary + L".previous";
+                    if (file.RecoveryPath.size() >= 32767)
+                        return ERROR_FILENAME_EXCED_RANGE;
+                    if (TargetNames.find(file.RecoveryPath) != TargetNames.end())
+                        continue;
+                }
 
                 file.Handle = CreateFileW(temporary.c_str(),
                                           GENERIC_WRITE | DELETE | FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES,
@@ -4710,12 +4953,21 @@ public:
         // and never delete a published file during error cleanup.
         for (auto& file : Files)
         {
-            DWORD error = ERROR_SUCCESS;
-            if (!Salamander::UnicodeFileOperationsDetail::TryRenameOpenFileNoOverwrite(
-                    file.Handle, file.Target, error))
-                return error;
-            file.Published = true;
-            ++published;
+            if (file.Original != INVALID_HANDLE_VALUE)
+            {
+                const DWORD error = PublishReplacement(file, published);
+                if (error != ERROR_SUCCESS)
+                    return error;
+            }
+            else
+            {
+                DWORD error = ERROR_SUCCESS;
+                if (!Salamander::UnicodeFileOperationsDetail::TryRenameOpenFileNoOverwrite(
+                        file.Handle, file.Target, error))
+                    return error;
+                file.Published = true;
+                ++published;
+            }
         }
         // Child file publication updates parent timestamps, so directory
         // metadata belongs after the file commits, in reverse tree order.
@@ -4746,6 +4998,14 @@ public:
         DWORD error = ERROR_SUCCESS;
         for (auto& file : Files)
         {
+            if (file.Original != INVALID_HANDLE_VALUE)
+            {
+                // A failed rollback or backup deletion deliberately leaves
+                // the original object at its recovery path.
+                if (!CloseHandle(file.Original))
+                    RecordCleanupError(error, GetLastError());
+                file.Original = INVALID_HANDLE_VALUE;
+            }
             if (file.Handle == INVALID_HANDLE_VALUE)
                 continue;
             if (!file.Published)
@@ -4792,6 +5052,12 @@ public:
                 parent.second = INVALID_HANDLE_VALUE;
             }
         }
+        if (ArchiveReadLock != INVALID_HANDLE_VALUE)
+        {
+            if (!CloseHandle(ArchiveReadLock))
+                RecordCleanupError(error, GetLastError());
+            ArchiveReadLock = INVALID_HANDLE_VALUE;
+        }
         return error;
     }
 };
@@ -4835,10 +5101,12 @@ DWORD CPluginData::TryExtractArchiveSelectionW(CSalamanderForOperationsAbstract*
                                                std::size_t directory,
                                                const std::vector<Salamander::UnicodeArchivePanelRow>& selected,
                                                const WCHAR* targetDirectory,
-                                               DWORD& publishedCount, DWORD& cleanupError)
+                                               DWORD& publishedCount, DWORD& cleanupError,
+                                               DWORD& skippedCount)
 {
     publishedCount = 0;
     cleanupError = ERROR_SUCCESS;
+    skippedCount = 0;
     if (!operations || !operations->ProgressGetHWND() || !targetDirectory ||
         !*targetDirectory || snapshot.ArchivePath().empty())
         return ERROR_INVALID_PARAMETER;
@@ -4927,6 +5195,40 @@ DWORD CPluginData::TryExtractArchiveSelectionW(CSalamanderForOperationsAbstract*
         }
         for (const auto& path : targetPaths)
             targets.push_back(path.c_str());
+
+        if (!hasDirectories && expected.size() == 1)
+        {
+            CUnicodeArchiveStagingBatch batch;
+            bool skipped = false;
+            try
+            {
+                std::vector<HANDLE> handles;
+                error = batch.Prepare(expected.data(), targets.data(), 1, handles,
+                                      operations, snapshot.ArchivePath().c_str(), &skipped);
+                if (error == ERROR_SUCCESS && !skipped)
+                    error = TryExtractArchiveFilesW(operations, snapshot.ArchivePath().c_str(),
+                                                    expected.data(), handles.data(), 1);
+                if (error == ERROR_SUCCESS && !skipped)
+                {
+                    if (!operations->ProgressAddSize(0, TRUE))
+                        error = ERROR_CANCELLED;
+                    else
+                        error = batch.Publish(expected.data(), publishedCount);
+                }
+            }
+            catch (const std::bad_alloc&)
+            {
+                error = ERROR_NOT_ENOUGH_MEMORY;
+            }
+            catch (...)
+            {
+                error = ERROR_INVALID_DATA;
+            }
+            cleanupError = batch.Close();
+            if (error == ERROR_SUCCESS && cleanupError == ERROR_SUCCESS && skipped)
+                skippedCount = 1;
+            return error != ERROR_SUCCESS ? error : cleanupError;
+        }
 
         if (!hasDirectories)
             return TryExtractArchiveFilesToNewTargetsW(operations, snapshot.ArchivePath().c_str(),
