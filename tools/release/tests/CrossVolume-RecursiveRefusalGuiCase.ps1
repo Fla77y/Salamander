@@ -143,9 +143,9 @@ function Invoke-CrossVolumeRecursiveRefusal {
     Assert-RecursiveFixtureUnchanged -Fixture $Fixture
     Send-Keys '{F6}'
     Wait-Until {
-        [SalamanderGuiNative]::FindLegacyModal($mainWindowHandle, $pidOfTest, 'Move') -ne [IntPtr]::Zero
-    } 'owned legacy Move dialog'
-    $confirmation = [SalamanderGuiNative]::FindLegacyModal($mainWindowHandle, $pidOfTest, 'Move')
+        [SalamanderGuiNative]::FindLegacyModal($mainWindowHandle, $pidOfTest, 'Move/Rename') -ne [IntPtr]::Zero
+    } 'owned legacy Move/Rename dialog'
+    $confirmation = [SalamanderGuiNative]::FindLegacyModal($mainWindowHandle, $pidOfTest, 'Move/Rename')
     Assert-RecursiveTargetVolume
     [SalamanderGuiNative]::ConfirmVerifiedRecursiveMove(
         $mainWindowHandle, $pidOfTest, $confirmation, 'tree', ($script:recursiveTargetDir + '\'))

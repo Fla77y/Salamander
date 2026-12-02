@@ -968,6 +968,8 @@ und das echte zweite Volume sind noch ausstehend.**
 
 ### [ ] UP-04 – Kopieren/Bewegen über Volume- und Worker-Grenzen (**P0**, TEILBELEGT)
 
+**02.12.2026 – rekursiver F6: Testtreiber-Titelfehler nachgewiesen:** beide Screenshots zeigen `Move/Rename` statt `Move`; vier exakte Vergleiche korrigiert, alle fachlichen Assertions unverändert. Gegenlauf offen; J-20261202-22. Keine Schließung.
+
 **02.12.2026 – rekursiver F6 auf `4b6c8adc` RED:** 0 PASS / 2 FAIL / 0 SKIP, Timeout vor Transferbestätigung; genaue Ursache offen. Screenshots und erhaltene Inventare auswerten; J-20261202-21. Keine Schließung.
 
 **02.12.2026 – rekursiver NTFS→NTFS-F6-Sicherheitsgegenlauf automatisiert:** `--test-cross-volume-recursive-refusal`, pro Variante echte GUI mit explizitem zweitem NTFS-Volume, bestehendem Zielbaum, exaktem W-Warntext und unverändertem Datei-/Verzeichnis-/ADS-Inventar. Windows-Nachweis offen; J-20261202-20. Keine Schließung.
@@ -1885,6 +1887,8 @@ Technische Maßnahmen: [AUD-TEST-PICTVIEW-0001](Code-Audit-und-Massnahmenkatalog
 ## 10. Weitere übergreifende Nachweise
 
 ### [ ] QA-01 – Fehler-/Abbruch- und Sicherheitsmatrix (**P0**, OFFEN)
+
+**02.12.2026 – rekursiver F6: Testtreiber-Titelfehler nachgewiesen:** beide Screenshots zeigen `Move/Rename` statt `Move`; vier exakte Vergleiche korrigiert, alle fachlichen Assertions unverändert. Gegenlauf offen; J-20261202-22. Keine Schließung.
 
 **02.12.2026 – rekursiver F6 auf `4b6c8adc` RED:** 0 PASS / 2 FAIL / 0 SKIP, Timeout vor Transferbestätigung; genaue Ursache offen. Screenshots und erhaltene Inventare auswerten; J-20261202-21. Keine Schließung.
 

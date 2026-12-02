@@ -1192,7 +1192,7 @@ public static class SalamanderGuiNative
     {
         if (dialog == IntPtr.Zero || FindMainWindow(pid) != main ||
             IsWindowEnabled(main) ||
-            FindLegacyModal(main, pid, "Move") != dialog ||
+            FindLegacyModal(main, pid, "Move/Rename") != dialog ||
             String.IsNullOrEmpty(destination) || destination.Length >= 260 ||
             !destination.EndsWith("\\", StringComparison.Ordinal))
             throw new InvalidOperationException("Unverified legacy recursive F6 confirmation");
@@ -1207,7 +1207,7 @@ public static class SalamanderGuiNative
             result == IntPtr.Zero ||
             !String.Equals(ReadQuickRenameText(edit), destination, StringComparison.Ordinal))
             throw new InvalidOperationException("Recursive F6 destination was not accepted exactly");
-        if (FindLegacyModal(main, pid, "Move") != dialog)
+        if (FindLegacyModal(main, pid, "Move/Rename") != dialog)
             throw new InvalidOperationException("Recursive F6 dialog changed");
         PostOwnedCopyDialogButton(dialog, pid, 1);
     }
