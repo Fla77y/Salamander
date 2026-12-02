@@ -20,6 +20,7 @@
 #include "common/unicode_archive_snapshot.h"
 #include "common/win32_unicode_panel_name.h"
 #include "common/win32_unicode_file_ops.h"
+#include "common/win32_owned_directory.h"
 #include <tuple>
 
 CPlugins Plugins;
@@ -4466,7 +4467,7 @@ namespace
 // can cause ERROR_SHARING_VIOLATION against our own directory handle.
 // This is an ordinary Win32 path-based operation, not a handle-relative
 // filesystem sandbox; in-place metadata changes and external drive/share
-// mappings are outside its guarantees. No directories are created here.
+// mappings are outside its guarantees.
 class CUnicodeArchiveStagingBatch
 {
     struct OrdinalNameLess
@@ -4486,9 +4487,17 @@ class CUnicodeArchiveStagingBatch
         bool Published = false;
     };
 
+    struct Directory
+    {
+        HANDLE* Handle;
+        const SalamanderSdk::UnicodeArchiveMemberV1* Metadata;
+    };
+
     std::vector<File> Files;
     std::map<std::wstring, HANDLE> Parents;
     std::map<std::wstring, bool, OrdinalNameLess> TargetNames;
+    std::vector<Directory> Directories;
+    bool KeepDirectories = false;
 
     DWORD PinOneDirectory(const std::wstring& path)
     {
@@ -4559,6 +4568,32 @@ public:
     CUnicodeArchiveStagingBatch(const CUnicodeArchiveStagingBatch&) = delete;
     CUnicodeArchiveStagingBatch& operator=(const CUnicodeArchiveStagingBatch&) = delete;
     ~CUnicodeArchiveStagingBatch() { Close(); }
+
+    DWORD PrepareDirectories(const std::vector<Salamander::UnicodeArchiveExtractionEntry>& plan,
+                             const std::wstring& prefix, CSalamanderForOperationsAbstract* operations)
+    {
+        Directories.reserve(plan.size());
+        for (const auto& entry : plan)
+        {
+            if (!entry.IsDirectory)
+                continue;
+            if (!operations->ProgressAddSize(0, TRUE))
+                return ERROR_CANCELLED;
+            const auto path = prefix + entry.RelativePath;
+            DWORD error = PinParents(path);
+            if (error != ERROR_SUCCESS)
+                return error;
+            const auto insertion = Parents.emplace(path, INVALID_HANDLE_VALUE);
+            if (!insertion.second)
+                return ERROR_ALREADY_EXISTS;
+            auto& handle = insertion.first->second;
+            error = Salamander::CreateOwnedUnicodeDirectory(path, handle);
+            if (error != ERROR_SUCCESS)
+                return error;
+            Directories.push_back({&handle, entry.HasMember ? &entry.Member.Metadata : nullptr});
+        }
+        return ERROR_SUCCESS;
+    }
 
     DWORD Prepare(const SalamanderSdk::UnicodeArchiveMemberV1* expected,
                   const WCHAR* const* targets, DWORD count, std::vector<HANDLE>& handles)
@@ -4682,6 +4717,27 @@ public:
             file.Published = true;
             ++published;
         }
+        // Child file publication updates parent timestamps, so directory
+        // metadata belongs after the file commits, in reverse tree order.
+        for (auto dir = Directories.rbegin(); dir != Directories.rend(); ++dir)
+        {
+            const auto* member = dir->Metadata;
+            if (member == nullptr)
+                continue;
+            if (member->LastWriteDefined && !SetFileTime(*dir->Handle, nullptr, nullptr, &member->LastWrite))
+                return GetLastError();
+            if (member->AttributesDefined)
+            {
+                FILE_BASIC_INFO info{};
+                info.FileAttributes = member->Attributes &
+                    (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_ARCHIVE);
+                if (!info.FileAttributes)
+                    info.FileAttributes = FILE_ATTRIBUTE_NORMAL;
+                if (!SetFileInformationByHandle(*dir->Handle, FileBasicInfo, &info, sizeof(info)))
+                    return GetLastError();
+            }
+        }
+        KeepDirectories = true;
         return ERROR_SUCCESS;
     }
 
@@ -4707,6 +4763,25 @@ public:
             if (!CloseHandle(file.Handle))
                 RecordCleanupError(error, GetLastError());
             file.Handle = INVALID_HANDLE_VALUE;
+        }
+        if (!KeepDirectories)
+        {
+            for (auto dir = Directories.rbegin(); dir != Directories.rend(); ++dir)
+            {
+                HANDLE& handle = *dir->Handle;
+                if (handle == INVALID_HANDLE_VALUE)
+                    continue;
+                FILE_BASIC_INFO basic{};
+                basic.FileAttributes = FILE_ATTRIBUTE_NORMAL;
+                if (!SetFileInformationByHandle(handle, FileBasicInfo, &basic, sizeof(basic)))
+                    RecordCleanupError(error, GetLastError());
+                FILE_DISPOSITION_INFO remove{TRUE};
+                if (!SetFileInformationByHandle(handle, FileDispositionInfo, &remove, sizeof(remove)))
+                    RecordCleanupError(error, GetLastError());
+                if (!CloseHandle(handle))
+                    RecordCleanupError(error, GetLastError());
+                handle = INVALID_HANDLE_VALUE;
+            }
         }
         for (auto& parent : Parents)
         {
@@ -4770,7 +4845,7 @@ DWORD CPluginData::TryExtractArchiveSelectionW(CSalamanderForOperationsAbstract*
 
     try
     {
-        const std::wstring root(targetDirectory);
+        std::wstring root(targetDirectory);
         std::vector<Salamander::UnicodeArchiveExtractionEntry> plan;
         DWORD error = snapshot.BuildExtractionPlan(directory, selected, root, plan);
         if (error != ERROR_SUCCESS)
@@ -4778,16 +4853,55 @@ DWORD CPluginData::TryExtractArchiveSelectionW(CSalamanderForOperationsAbstract*
         if (plan.empty() || plan.size() > INT_MAX)
             return ERROR_INVALID_DATA;
 
-        // Do not silently flatten a selected directory or skip its metadata.
-        // This bridge is deliberately for file selections only, until the
-        // directory creation and overwrite policy is integrated.
+        bool hasDirectories = false;
         for (const auto& entry : plan)
         {
-            if (entry.IsDirectory)
-                return ERROR_NOT_SUPPORTED;
-            if (!entry.HasMember || entry.RelativePath.empty() ||
-                entry.RelativePath.find(L'\\') != std::wstring::npos)
+            hasDirectories |= entry.IsDirectory;
+            if (entry.RelativePath.empty() || (!entry.IsDirectory && !entry.HasMember))
                 return ERROR_INVALID_DATA;
+        }
+        struct ArchiveLock
+        {
+            HANDLE Handle = INVALID_HANDLE_VALUE;
+            ~ArchiveLock() { if (Handle != INVALID_HANDLE_VALUE) CloseHandle(Handle); }
+        } archive;
+        if (hasDirectories)
+        {
+            std::wstring archivePath;
+            if (!Salamander::TryMakeExtendedLengthPath(snapshot.ArchivePath().c_str(), archivePath, error))
+                return error;
+            archive.Handle = CreateFileW(archivePath.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+            if (archive.Handle == INVALID_HANDLE_VALUE)
+                return GetLastError();
+            BY_HANDLE_FILE_INFORMATION info{};
+            if (!GetFileInformationByHandle(archive.Handle, &info))
+                return GetLastError();
+            if (!Salamander::UnicodeFileOperationsDetail::HasRegularFileIdentity(info))
+                return ERROR_FILE_INVALID;
+
+            // Validate directory-only selections too. Keep this archive
+            // open against writes and replacement until publication ends.
+            Salamander::UnicodeArchiveSnapshot current;
+            error = TryListArchiveMembersW(snapshot.ArchivePath().c_str(), current);
+            if (error != ERROR_SUCCESS)
+                return error;
+            const auto same = [](const auto& lhs, const auto& rhs) {
+                const auto& a = lhs.Metadata;
+                const auto& b = rhs.Metadata;
+                return lhs.Path == rhs.Path && a.Index == b.Index &&
+                    a.UnpackedSize == b.UnpackedSize && a.PackedSize == b.PackedSize &&
+                    a.PackedSizeDefined == b.PackedSizeDefined &&
+                    a.LastWriteDefined == b.LastWriteDefined &&
+                    (!a.LastWriteDefined || CompareFileTime(&a.LastWrite, &b.LastWrite) == 0) &&
+                    a.AttributesDefined == b.AttributesDefined &&
+                    (!a.AttributesDefined || a.Attributes == b.Attributes) &&
+                    a.IsDirectory == b.IsDirectory && a.IsEncrypted == b.IsEncrypted && a.IsAnti == b.IsAnti;
+            };
+            const auto& oldMembers = snapshot.Members();
+            const auto& newMembers = current.Members();
+            if (!std::equal(oldMembers.begin(), oldMembers.end(), newMembers.begin(), newMembers.end(), same))
+                return ERROR_FILE_INVALID;
         }
 
         // All strings are owned until the synchronous decoder returns.
@@ -4799,25 +4913,42 @@ DWORD CPluginData::TryExtractArchiveSelectionW(CSalamanderForOperationsAbstract*
         expected.reserve(plan.size());
         targetPaths.reserve(plan.size());
         targets.reserve(plan.size());
+        if (root.back() != L'\\')
+            root += L'\\';
         for (const auto& entry : plan)
         {
+            if (entry.IsDirectory)
+                continue;
             auto member = entry.Member.Metadata;
             member.Path = entry.Member.Path.c_str();
             expected.push_back(member);
 
-            std::wstring path(root);
-            if (path.back() != L'\\')
-                path += L'\\';
-            path += entry.RelativePath;
-            targetPaths.push_back(std::move(path));
+            targetPaths.push_back(root + entry.RelativePath);
         }
         for (const auto& path : targetPaths)
             targets.push_back(path.c_str());
 
-        return TryExtractArchiveFilesToNewTargetsW(operations, snapshot.ArchivePath().c_str(),
+        if (!hasDirectories)
+            return TryExtractArchiveFilesToNewTargetsW(operations, snapshot.ArchivePath().c_str(),
                                                    expected.data(), targets.data(),
                                                    static_cast<DWORD>(expected.size()),
                                                    publishedCount, cleanupError);
+
+        CUnicodeArchiveStagingBatch batch;
+        std::vector<HANDLE> handles;
+        error = batch.PrepareDirectories(plan, root, operations);
+        const DWORD count = static_cast<DWORD>(expected.size());
+        if (error == ERROR_SUCCESS && count)
+            error = batch.Prepare(expected.data(), targets.data(), count, handles);
+        if (error == ERROR_SUCCESS && count)
+            error = TryExtractArchiveFilesW(operations, snapshot.ArchivePath().c_str(),
+                                            expected.data(), handles.data(), count);
+        if (error == ERROR_SUCCESS)
+            error = batch.Publish(expected.data(), publishedCount);
+        cleanupError = batch.Close();
+        if (error == ERROR_SUCCESS && cleanupError == ERROR_SUCCESS)
+            publishedCount = static_cast<DWORD>(selected.size());
+        return error != ERROR_SUCCESS ? error : cleanupError;
     }
     catch (const std::bad_alloc&)
     {

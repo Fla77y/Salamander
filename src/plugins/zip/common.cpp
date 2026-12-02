@@ -3,6 +3,8 @@
 // CommentsTranslationProject: TRANSLATED
 
 #include "precomp.h"
+#include "zip_utf8.h"
+#include <new>
 #include <crtdbg.h>
 #include <ostream>
 #include <stdio.h>
@@ -175,70 +177,8 @@ CExtInfo::~CExtInfo()
 
 bool IsUTF8Encoded(const char* s, int len)
 {
-    int nUTF8 = 0;
-
-    while (len-- > 0)
-    {
-        if (*s & 0x80)
-        {
-            if ((*s & 0xe0) == 0xc0)
-            {
-                if (!s[1])
-                {
-                    if (len)
-                    { // incomplete 2-byte sequence
-                        return false;
-                    }
-                    break;
-                }
-                else if ((s[1] & 0xc0) != 0x80)
-                {
-                    return false; // not in UCS2
-                }
-                else
-                {
-                    nUTF8++;
-                    s += 2;
-                    len--;
-                }
-            }
-            else if ((*s & 0xf0) == 0xe0)
-            {
-                if (!s[1] || !s[2])
-                {
-                    if (len > 1)
-                    { // incomplete 3-byte sequence
-                        return false;
-                    }
-                    break;
-                }
-                else if ((s[1] & 0xc0) != 0x80 || (s[2] & 0xc0) != 0x80)
-                {
-                    return false; // not in UCS2
-                }
-                else
-                {
-                    nUTF8++;
-                    s += 3;
-                    len -= 2;
-                }
-            }
-            else
-            {
-                return false; // not in UCS2
-            }
-        }
-        else
-        {
-            s++;
-        }
-    }
-
-    if (nUTF8 > 0)
-    { // At least one 2-or-more-bytes UTF8 sequence found and no invalid sequences found
-        return true;
-    }
-    return false;
+    const int units = ZipName::Utf8NameLength(s, len);
+    return units > 0 && units < len; // For unflagged UNIX members, ASCII is ambiguous.
 }
 
 //CZipCommon
@@ -1387,23 +1327,33 @@ bool CZipCommon::IsDirByHeader(CFileHeader* fileHeader)
 }
 
 int CZipCommon::ProcessName(CFileHeader* fileHeader, char* outputName)
+try
 {
     CALL_STACK_MESSAGE_NONE // time-critical method
                             //  CALL_STACK_MESSAGE1("CZipCommon::ProcessName");
-        char* sour;
+    char* sour;
     char* dest;
     sour = (char*)fileHeader + sizeof(CFileHeader);
     size_t len = fileHeader->NameLen;
 
+    std::string exactEncoding;
     char* sourLocEnc = NULL;
-    // If the file is originating on Unix (or Mac), we check if it is a true UTF8 string
-    // if yes, then we convert it to local encoding
-    if (((fileHeader->Version >> 8 == HS_UNIX) || (fileHeader->Flag & GPF_UTF8)))
+    if (fileHeader->Flag & GPF_UTF8)
+    {
+        std::wstring exactName;
+        if (!ZipName::DecodeExplicitUtf8(sour, static_cast<int>(len), exactName) ||
+            !ZipName::ToLegacyNameExact(exactName, exactEncoding) || exactEncoding.size() > len)
+            return -1; // Never publish or match a replacement name in the legacy route.
+        sour = exactEncoding.data();
+        len = exactEncoding.size();
+    }
+    // Keep the historical encoding heuristic for unflagged UNIX members.
+    else if (fileHeader->Version >> 8 == HS_UNIX)
     {
         void* zero = memchr(sour, 0, len);
         if (zero)
         {
-            len = (char*)zero - sour + 1;
+            len = (char*)zero - sour;
         }
         if (IsUTF8Encoded(sour, (int)len))
         {
@@ -1453,9 +1403,9 @@ int CZipCommon::ProcessName(CFileHeader* fileHeader, char* outputName)
             while ((sour < end) && (*sour == '/' || *sour == '\\'))
                 sour++;
             // replace trailing spaces in the last filename component with underscores
-            char* iter = dest - 1;
-            while ((iter >= outputName) && *iter == ' ')
-                *iter-- = '_';
+            char* iter = dest;
+            while (iter > outputName && iter[-1] == ' ')
+                *--iter = '_';
             *dest++ = '\\';
             // replace leading spaces in the current filename component with underscores
             while ((sour < end) && *sour == ' ')
@@ -1482,14 +1432,16 @@ int CZipCommon::ProcessName(CFileHeader* fileHeader, char* outputName)
         fileHeader->ExternAttr |= FILE_ATTRIBUTE_DIRECTORY;
     }
     // replace trailing spaces with underscores
-    char* iter = dest - 1;
-    while ((iter >= outputName) && *iter == ' ')
-        *iter-- = '_';
+    char* iter = dest;
+    while (iter > outputName && iter[-1] == ' ')
+        *--iter = '_';
 
     if (sourLocEnc)
         free(sourLocEnc);
 
     *dest = 0;
+    if (dest == outputName)
+        return -1;
     if (!(fileHeader->Flag & GPF_UTF8) && ((fileHeader->Version >> 8 == HS_FAT /*0*/) ||
                                            (fileHeader->Version >> 8 == HS_HPFS /*6*/) ||
                                            //       ((fileHeader->Version >> 8 == HS_NTFS/*11*/) && ((fileHeader->Version & 0x0F) == 0x50)) // Patera 2010.03.30: This doesn't make sense -> disabled
@@ -1500,6 +1452,10 @@ int CZipCommon::ProcessName(CFileHeader* fileHeader, char* outputName)
         OemToChar(outputName, outputName);
     //  TRACE_I("Processed name " << outputName);
     return (int)(dest - outputName);
+}
+catch (const std::bad_alloc&)
+{
+    return -1;
 }
 
 int CZipCommon::ReadLocalHeader(CLocalFileHeader* fileHeader, QWORD offset)
@@ -1873,6 +1829,11 @@ int CZipCommon::MatchFiles(TIndirectArray2<CFileInfo>& files, TIndirectArray2<CE
             break;
         readSize += s;
         tempNameLen = ProcessName(centralHeader, tempName);
+        if (tempNameLen < 0)
+        {
+            errorID = IDS_ERRFORMAT;
+            break;
+        }
 
         // test the prefix of the name
         if (tempNameLen < RootLen || RootLen && tempName[RootLen] != '\\' ||

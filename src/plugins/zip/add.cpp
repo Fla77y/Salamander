@@ -1115,7 +1115,14 @@ int CZipPack::MatchFiles(int& count)
             Fatal = true;
             break;
         }
-        inZipLen = ProcessName(centralHeader, inZip);
+        const int decodedLength = ProcessName(centralHeader, inZip);
+        if (decodedLength < 0)
+        {
+            errorID = IDS_ERRFORMAT;
+            Fatal = true;
+            break;
+        }
+        inZipLen = static_cast<unsigned>(decodedLength);
         for (j = 0; j < AddFiles.Count; j++)
         {
             next = AddFiles[j];

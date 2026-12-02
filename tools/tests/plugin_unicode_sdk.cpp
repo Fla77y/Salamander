@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Open Salamander Authors
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "../../src/plugins/shared/spl_unicode.h"
+#include "../../src/plugins/zip/zip_utf8.h"
 #include <string>
 #include <cstdio>
 
@@ -39,6 +40,19 @@ static BOOL WINAPI Query(DWORD version, DWORD capacity, UnicodeViewerV1* table)
 
 int main()
 {
+    const char astral[] = "\xF0\x9F\x9A\x80";
+    const char embeddedNull[] = {'a', '\0', 'b'};
+    const char overlong[] = "\xC0\xAF";
+    std::wstring zipName;
+    if (!ZipName::DecodeExplicitUtf8(astral, sizeof(astral) - 1, zipName) || zipName != L"\U0001F680" ||
+        ZipName::DecodeExplicitUtf8(astral, sizeof(astral) - 2, zipName) ||
+        ZipName::DecodeExplicitUtf8(embeddedNull, sizeof(embeddedNull), zipName) ||
+        ZipName::DecodeExplicitUtf8(overlong, sizeof(overlong) - 1, zipName))
+        return 7;
+    std::string archiveAlias;
+    if (!ZipName::ToLegacyNameExact(L"plain.txt", archiveAlias) || archiveAlias != "plain.txt")
+        return 8;
+    std::puts("PASS: explicit ZIP UTF-8 keeps supplementary characters and rejects malformed names");
     UnicodeViewerV1 table{};
     if (NegotiateUnicodeViewerV1(nullptr, table) || table.ViewFileW)
         return 1;

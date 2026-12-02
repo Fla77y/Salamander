@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "../../src/common/win32_worker_copy_io.h"
+#include "../../src/common/win32_owned_directory.h"
+#include "../../src/plugins/renamer/cross_root_move.h"
 #include <objbase.h>
 #include <cassert>
 #include <cstdio>
@@ -288,6 +290,88 @@ void Io_WhenUnicodeMoveRetries_RequiresSameTargetIdentityAndNoRecreation()
         FILE_ATTRIBUTE_HIDDEN) == 0);
 }
 
+void Renamer_WhenCopyingToNewName_PreservesEmptyAndNonemptyStreams()
+{
+    Fixture fixture;
+    const auto source = Extended(fixture.Source);
+    const auto target = Extended(fixture.Target);
+    HANDLE probe = CreateFileW(source.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ,
+                               nullptr, OPEN_EXISTING, 0, nullptr);
+    assert(probe != INVALID_HANDLE_VALUE);
+    DWORD flags;
+    assert(GetVolumeInformationByHandleW(probe, nullptr, 0, nullptr, nullptr, &flags, nullptr, 0));
+    assert(CloseHandle(probe));
+    if ((flags & FILE_NAMED_STREAMS) == 0)
+    {
+        std::puts("Renamer named-stream probe unavailable on this test filesystem.");
+        return;
+    }
+
+    HANDLE empty = CreateFileW((source + L":Empty").c_str(), GENERIC_WRITE, 0,
+                               nullptr, CREATE_ALWAYS, 0, nullptr);
+    assert(empty != INVALID_HANDLE_VALUE && CloseHandle(empty));
+    HANDLE data = CreateFileW((source + L":Payload").c_str(), GENERIC_WRITE, 0,
+                              nullptr, CREATE_ALWAYS, 0, nullptr);
+    const char expected[] = "named";
+    DWORD count;
+    assert(data != INVALID_HANDLE_VALUE);
+    assert(WriteFile(data, expected, sizeof(expected), &count, nullptr) && count == sizeof(expected));
+    assert(CloseHandle(data));
+
+    DWORD error;
+    bool copied;
+    const bool moved = RenamerWide::MoveAcrossRootsToNewFile(
+        fixture.Source.c_str(), fixture.Target.c_str(), copied, error);
+    if (!moved)
+        std::fprintf(stderr, "Renamer verified move failed: Win32 %lu (copy published: %d)\n", error, copied);
+    assert(moved);
+    assert(copied && error == ERROR_SUCCESS);
+    assert(GetFileAttributesW(source.c_str()) == INVALID_FILE_ATTRIBUTES && GetLastError() == ERROR_FILE_NOT_FOUND);
+    WIN32_FIND_STREAM_DATA stream{};
+    HANDLE find = FindFirstStreamW(target.c_str(), FindStreamInfoStandard, &stream, 0);
+    assert(find != INVALID_HANDLE_VALUE);
+    FindClose(find);
+    HANDLE movedEmpty = CreateFileW((target + L":Empty").c_str(), GENERIC_READ, FILE_SHARE_READ,
+                                     nullptr, OPEN_EXISTING, 0, nullptr);
+    LARGE_INTEGER size{};
+    assert(movedEmpty != INVALID_HANDLE_VALUE && GetFileSizeEx(movedEmpty, &size) && size.QuadPart == 0);
+    assert(CloseHandle(movedEmpty));
+    HANDLE movedData = CreateFileW((target + L":Payload").c_str(), GENERIC_READ, FILE_SHARE_READ,
+                                    nullptr, OPEN_EXISTING, 0, nullptr);
+    char actual[sizeof(expected)];
+    assert(movedData != INVALID_HANDLE_VALUE && ReadFile(movedData, actual, sizeof(actual), &count, nullptr));
+    assert(count == sizeof(expected) && std::memcmp(actual, expected, sizeof(expected)) == 0);
+    assert(CloseHandle(movedData));
+    std::puts("PASS: Renamer verified copy-then-delete preserves empty and nonempty ADS");
+}
+
+void Archive_WhenMaterializingDirectory_OwnsOnlyTheNewObject()
+{
+    Fixture fixture;
+    const auto directory = fixture.Directories.back() + L"\\archive-child";
+    const auto emptyChild = directory + L"\\\u6771-empty";
+    HANDLE created;
+    assert(Salamander::CreateOwnedUnicodeDirectory(directory, created) == ERROR_SUCCESS);
+    assert(created != INVALID_HANDLE_VALUE);
+    HANDLE child;
+    assert(Salamander::CreateOwnedUnicodeDirectory(emptyChild, child) == ERROR_SUCCESS);
+    assert(child != INVALID_HANDLE_VALUE);
+    HANDLE duplicate;
+    const DWORD collision = Salamander::CreateOwnedUnicodeDirectory(directory, duplicate);
+    assert((collision == ERROR_ALREADY_EXISTS || collision == ERROR_FILE_EXISTS) &&
+           duplicate == INVALID_HANDLE_VALUE);
+    const DWORD attrs = GetFileAttributesW(Extended(directory).c_str());
+    assert(attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0);
+    FILE_DISPOSITION_INFO removal{TRUE};
+    assert(SetFileInformationByHandle(child, FileDispositionInfo, &removal, sizeof(removal)));
+    assert(CloseHandle(child));
+    assert(SetFileInformationByHandle(created, FileDispositionInfo, &removal, sizeof(removal)));
+    assert(CloseHandle(created));
+    assert(GetFileAttributesW(Extended(directory).c_str()) == INVALID_FILE_ATTRIBUTES &&
+           GetLastError() == ERROR_FILE_NOT_FOUND);
+    std::puts("PASS: Unicode archive staging owns nested directories and refuses occupied names");
+}
+
 } // namespace
 
 int main()
@@ -306,5 +390,7 @@ int main()
     Io_WhenSourceReplacedBetweenRetries_RejectsDifferentFileId();
     Io_WhenUnicodeMoveStarts_RejectsOccupiedTargetAndConcurrentSourceWriter();
     Io_WhenUnicodeMoveRetries_RequiresSameTargetIdentityAndNoRecreation();
+    Renamer_WhenCopyingToNewName_PreservesEmptyAndNonemptyStreams();
+    Archive_WhenMaterializingDirectory_OwnsOnlyTheNewObject();
     return std::puts("PASS: scoped W worker I/O, metadata, hard-link safety, pinned Unicode F6 identity and thread isolation"), 0;
 }

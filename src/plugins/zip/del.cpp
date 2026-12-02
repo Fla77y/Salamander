@@ -59,7 +59,14 @@ int CZipPack::CountFilesInRoot(int* filesInRoot, bool* rootExist)
             Fatal = true;
             break;
         }
-        tempNameLen = ProcessName(centralHeader, tempName);
+        const int decodedLength = ProcessName(centralHeader, tempName);
+        if (decodedLength < 0)
+        {
+            errorID = IDS_ERRFORMAT;
+            Fatal = true;
+            break;
+        }
+        tempNameLen = static_cast<unsigned>(decodedLength);
         if (CompareString(LOCALE_USER_DEFAULT, NORM_IGNORECASE,
                           zipRoot, rootLen, tempName, rootLen) == CSTR_EQUAL)
         {

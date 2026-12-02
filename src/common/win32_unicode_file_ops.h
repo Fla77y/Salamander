@@ -572,7 +572,7 @@ inline bool TryCompleteUnicodeMoveAfterCopy(
     const BY_HANDLE_FILE_INFORMATION& expectedSource,
     const BY_HANDLE_FILE_INFORMATION& expectedTarget, DWORD& error,
     const BOOL* cancelRequested = nullptr, HANDLE resumeEvent = nullptr,
-    bool verifyNamedStreams = false)
+    bool verifyNamedStreams = false, bool ignoreSourceReadonly = false)
 {
     if (!UnicodeFileOperationsDetail::HasRegularFileIdentity(expectedSource) ||
         !UnicodeFileOperationsDetail::HasRegularFileIdentity(expectedTarget))
@@ -720,6 +720,24 @@ inline bool TryCompleteUnicodeMoveAfterCopy(
         error = ERROR_CANCELLED;
         return false;
     }
+#ifdef FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE
+    if (ignoreSourceReadonly && (actualSource.dwFileAttributes & FILE_ATTRIBUTE_READONLY) != 0)
+    {
+        FILE_DISPOSITION_INFO_EX removeReadonly{
+            FILE_DISPOSITION_FLAG_DELETE | FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE};
+        constexpr auto dispositionInfoExClass = static_cast<FILE_INFO_BY_HANDLE_CLASS>(21);
+        if (!SetFileInformationByHandle(sourceGuard.handle, dispositionInfoExClass,
+                                        &removeReadonly, sizeof(removeReadonly)))
+        {
+            error = GetLastError();
+            return false;
+        }
+        error = ERROR_SUCCESS;
+        return true;
+    }
+#else
+    (void)ignoreSourceReadonly;
+#endif
     FILE_DISPOSITION_INFO remove{TRUE};
     if (!SetFileInformationByHandle(
             sourceGuard.handle, FileDispositionInfo, &remove, sizeof(remove)))

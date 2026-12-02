@@ -623,7 +623,7 @@
       "Path": "tools/release/tests/SevenZip-HostCases.ps1",
       "Kind": "Helper",
       "Owner": "tools/release/tests/Test-SalamanderGui-LongPaths.ps1",
-      "Reason": "Independent 7-Zip host extraction, pre-copy cancellation and internal ASCII long-path, Unicode and Unicode long-path scenarios executed by GUI driver."
+      "Reason": "Independent 7-Zip host extraction, pre-copy cancellation, internal long-path and Unicode navigation, and Unicode directory extraction including an empty subdirectory."
     },
     {
       "Path": "tools/release/tests/Zip-HostGuiCase.ps1",
