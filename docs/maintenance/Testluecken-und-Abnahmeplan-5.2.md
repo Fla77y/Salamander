@@ -2,7 +2,7 @@
 
 > **Verbindlicher Arbeitskatalog für offene Qualitäts- und Release-Nachweise**
 >
-> Stand 2. Dezember 2026. RC2 auf `e93553b7` eingefroren: Vollregression 393/0/38 auf produktgleichem `bee38356`, Rebuild/Setup GREEN, Clean-VM vom Nutzer abschließend bestätigt (formale Nachweise offen). Weiterentwicklung: AUD-WORKER-0001 auf `72914546` Build/Standardtest GREEN, GUI F5/F6 Release und Debug je 2/2 PASS (Debug auf produktgleichem `b9ea812a`); native reale Zweivolumenprobe GREEN auf `e5c7d8a` (55/55 ohne FAIL/SKIP), manueller rekursiver Verzeichnis-F6 RED (Win32 123), Sicherheitskorrektur in Legacy-Planung noch nicht Windows-verifiziert; gezielte Einzeldatei-ADS-Abnahme und native rekursive Transfers offen (J-20261202-11). Release NO-GO. Historische Nachweise bleiben bei den jeweiligen Gap-IDs erhalten.
+> Stand 2. Dezember 2026. RC2 auf `e93553b7` eingefroren: Vollregression 393/0/38 auf produktgleichem `bee38356`, Rebuild/Setup GREEN, Clean-VM vom Nutzer abschließend bestätigt (formale Nachweise offen). Weiterentwicklung: AUD-WORKER-0001 auf `72914546` Build/Standardtest GREEN, GUI F5/F6 Release und Debug je 2/2 PASS (Debug auf produktgleichem `b9ea812a`); native reale Zweivolumenprobe GREEN auf `e5c7d8a` (55/55 ohne FAIL/SKIP), manueller rekursiver Verzeichnis-F6 RED (Win32 123), Sicherheitskorrektur in Legacy-Planung auf `2ad11e95` Debug/Release x64 buildverifiziert und Standardtest GREEN; gezielter GUI-Gegenlauf, Einzeldatei-ADS-Abnahme und native rekursive Transfers offen (J-20261202-12). Release NO-GO. Historische Nachweise bleiben bei den jeweiligen Gap-IDs erhalten.
 >
 > [Technische Maßnahmen und Abdeckungsverzeichnis](Code-Audit-und-Massnahmenkatalog-5.2.md) ergänzen die folgenden verbindlichen Abnahmebedingungen.
 >
@@ -469,6 +469,8 @@ und Unicode-/Langpfad-Grenzen klassifizieren.
 ## 3. A0 – Unveränderte Originalfunktionen und Benutzeroberfläche
 
 ### [ ] A0-01 – Vollständiger Legacy-Verhaltenskatalog (**P0**, TEILBELEGT)
+
+**02.12.2026 – `2ad11e95` Delta-Build und Standardtest GREEN:** 55 Planplätze, kein FAIL, ein zusätzlicher Cross-Volume-SKIP; rekursiver GUI-F6-Sicherheitsgegenlauf und ADS-Parität noch nicht ausgeführt. Siehe J-20261202-12; keine Schließung.
 
 **02.12.2026 – rekursiver Verzeichnis-F6 RED:** ANSI-Aufzählung beschädigt Unicode-Kindnamen, Win32 123. Produkt-Teilschritt: exakte W→A-Projektion oder Abbruch vor Workerstart; vollständige rekursive UTF-16-Transferfunktion weiterhin offen. Siehe J-20261202-11, keine Schließung.
 
@@ -965,6 +967,8 @@ kompiliert und ausgeführt werden.
 und das echte zweite Volume sind noch ausstehend.**
 
 ### [ ] UP-04 – Kopieren/Bewegen über Volume- und Worker-Grenzen (**P0**, TEILBELEGT)
+
+**02.12.2026 – `2ad11e95` Delta-Build und Standardtest GREEN:** 55 Planplätze, kein FAIL, ein zusätzlicher Cross-Volume-SKIP; rekursiver GUI-F6-Sicherheitsgegenlauf und ADS-Parität noch nicht ausgeführt. Siehe J-20261202-12; keine Schließung.
 
 **02.12.2026 – rekursiver Verzeichnis-F6 RED:** ANSI-Aufzählung beschädigt Unicode-Kindnamen, Win32 123. Produkt-Teilschritt: exakte W→A-Projektion oder Abbruch vor Workerstart; vollständige rekursive UTF-16-Transferfunktion weiterhin offen. Siehe J-20261202-11, keine Schließung.
 
@@ -1864,6 +1868,8 @@ Technische Maßnahmen: [AUD-TEST-PICTVIEW-0001](Code-Audit-und-Massnahmenkatalog
 
 ### [ ] QA-01 – Fehler-/Abbruch- und Sicherheitsmatrix (**P0**, OFFEN)
 
+**02.12.2026 – `2ad11e95` Delta-Build und Standardtest GREEN:** 55 Planplätze, kein FAIL, ein zusätzlicher Cross-Volume-SKIP; rekursiver GUI-F6-Sicherheitsgegenlauf und ADS-Parität noch nicht ausgeführt. Siehe J-20261202-12; keine Schließung.
+
 **02.12.2026 – rekursiver Verzeichnis-F6 RED:** ANSI-Aufzählung beschädigt Unicode-Kindnamen, Win32 123. Produkt-Teilschritt: exakte W→A-Projektion oder Abbruch vor Workerstart; vollständige rekursive UTF-16-Transferfunktion weiterhin offen. Siehe J-20261202-11, keine Schließung.
 
 **02.12.2026 – native reale Zweivolumenprobe GREEN auf `e5c7d8a`:** Standardtest 55/55 ohne FAIL/SKIP, Einzel-/Mehrfachmove bytegenau, Kollisionsschutz PASS; großer GUI-Worker-F6 und gezielte ADS-Parität/streamlose Ablehnung bleiben offen. Siehe J-20261202-10.
@@ -1925,6 +1931,8 @@ Technische Maßnahmen: [AUD-TEST-PLUGIN-0001](Code-Audit-und-Massnahmenkatalog-5
   Ausschlüsse (WinAPI-/GUI-Boundaries).
 
 ### [ ] QA-03 – Wiederholbarkeit, GUI-Flakiness und Ressourcen (**P1**, TEILBELEGT)
+
+**02.12.2026 – `2ad11e95` Delta-Build und Standardtest GREEN:** 55 Planplätze, kein FAIL, ein zusätzlicher Cross-Volume-SKIP; rekursiver GUI-F6-Sicherheitsgegenlauf und ADS-Parität noch nicht ausgeführt. Siehe J-20261202-12; keine Schließung.
 
 **02.12.2026 – native reale Zweivolumenprobe GREEN auf `e5c7d8a`:** Standardtest 55/55 ohne FAIL/SKIP, Einzel-/Mehrfachmove bytegenau, Kollisionsschutz PASS; großer GUI-Worker-F6 und gezielte ADS-Parität/streamlose Ablehnung bleiben offen. Siehe J-20261202-10.
 
