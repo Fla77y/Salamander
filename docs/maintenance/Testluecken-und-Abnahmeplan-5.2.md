@@ -2,7 +2,7 @@
 
 > **Verbindlicher Arbeitskatalog für offene Qualitäts- und Release-Nachweise**
 >
-> Stand 2. Dezember 2026, J-20261202-27. Der F6-Kandidat auf Basis von `2cf84a6a` ist für den GUI-Gegenlauf über `bugfix/v5.2` vorgesehen. Die letzten Benutzer-GUI-Läufe auf dem sauberen Ausgangscommit ergaben 0/2 für den rekursiven F6-Positivfall und 2/2 für die Sicherheitsablehnung.
+> Stand 2. Dezember 2026, J-20261202-28. Auf `fdab56a3` ist der rekursive F6-Positivfall in Release x64 und die Sicherheitsablehnung in Release und Debug x64 GREEN. Der Debug-Positivfall ist RED (Win32 998 vor Mutation). Der gebaute Produktfix für die Pufferausrichtung wartet auf den Debug-GUI-Gegenlauf.
 > Frühere Nachweise vom 2. Dezember 2026. Standardtests auf `74447f7d` 55/55 ohne FAIL/SKIP, echte native Zweivolumenprobe PASS; positiver rekursiver F6-RED-Test ergänzt, Lauf noch offen (J-20261202-24). Rekursiver NTFS→NTFS-F6-Sicherheitsgegenlauf auf `1458f1ec` 2/2 GREEN, Standardtests GREEN (55 Planplätze, 1 nativer Teil-SKIP); vollständige native Rekursion offen (J-20261202-23). RC2 auf `e93553b7` eingefroren: Vollregression 393/0/38 auf produktgleichem `bee38356`, Rebuild/Setup GREEN, Clean-VM vom Nutzer abschließend bestätigt (formale Nachweise offen). Weiterentwicklung: AUD-WORKER-0001 auf `72914546` Build/Standardtest GREEN, GUI F5/F6 Release und Debug je 2/2 PASS (Debug auf produktgleichem `b9ea812a`); native reale Zweivolumenprobe GREEN auf `e5c7d8a` (55/55 ohne FAIL/SKIP), manueller rekursiver Verzeichnis-F6 RED (Win32 123), Sicherheitskorrektur in Legacy-Planung auf `2ad11e95` Debug/Release x64 buildverifiziert und Standardtest GREEN; positiver manueller Einzeldatei-ADS-F6 NTFS→NTFS GREEN auf produktgleichem `a0479f99`; NTFS→exFAT: streamfreier Positivfall GREEN im Release-Gegenlauf, isolierte ADS-Ablehnungsdiagnosen offen (J-20261202-14/15); rekursiver GUI-Sicherheitsgegenlauf und native rekursive Transfers offen. Release NO-GO. Historische Nachweise bleiben bei den jeweiligen Gap-IDs erhalten.
 >
 > [Technische Maßnahmen und Abdeckungsverzeichnis](Code-Audit-und-Massnahmenkatalog-5.2.md) ergänzen die folgenden verbindlichen Abnahmebedingungen.
@@ -968,6 +968,8 @@ kompiliert und ausgeführt werden.
 und das echte zweite Volume sind noch ausstehend.**
 
 ### [ ] UP-04 – Kopieren/Bewegen über Volume- und Worker-Grenzen (**P0**, TEILBELEGT)
+
+**02.12.2026 – J-20261202-28 (UP-04 / QA-01 / QA-03 / MGMT-03 / AUD-WORKER-0001).** Sauberer Windows-HEAD `fdab56a3fb353405472d29c3c8922a9ab5774992`: rekursiver F6-Positivfall Release x64 PASS mit entferntem Quellbaum und exaktem Zielinventar einschließlich leeren Verzeichnissen, Hauptstrom und allen ADS. Debug x64 FAIL mit Win32 998 vor jeder Änderung. Beide Sicherheitsablehnungen bei bestehendem Zielbaum PASS. `--test` erreicht 55/55 Planplätze ohne FAIL, optionale native Zweivolumenprobe SKIP mangels `OPENSAL_CROSS_VOLUME_TEST_DIR`. Die native NTFS-Probe reproduziert Fehler 998 bei vier Byte Pufferausrichtung und bestätigt die erfolgreiche Abfrage mit acht Byte. Der Produktfix in `src/worker.cpp` ist in vier Kernvarianten gebaut. Der Debug-GUI-End-to-End-Nachweis am korrigierten Stand und die übrige Transfermatrix bleiben offen.
 
 **02.12.2026 – J-20261202-27.** Produktkandidat und Nachweise werden im Branch `bugfix/v5.2` übergeben. Build- und native Belege siehe J-20261202-25. Beide rekursiven F6-GUI-Fälle je x64-Variante und der Standardlauf am neuen Stand bleiben offen.
 

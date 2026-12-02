@@ -8210,7 +8210,9 @@ bool CheckMoveDirectoryStreams(HANDLE directory, DWORD& error)
         error = ERROR_NOT_SUPPORTED;
         return false;
     }
-    alignas(FILE_STREAM_INFORMATION) BYTE buffer[65535];
+    // FileStreamInformation requires 8-byte alignment even though the
+    // legacy FILE_STREAM_INFORMATION declaration is packed to 4 bytes.
+    alignas(8) BYTE buffer[65535];
     IO_STATUS_BLOCK status{};
     const NTSTATUS result = DynNtQueryInformationFile(
         directory, &status, buffer, sizeof(buffer), FileStreamInformation);
