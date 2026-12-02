@@ -2,7 +2,7 @@
 
 > **Verbindlicher Arbeitskatalog für offene Qualitäts- und Release-Nachweise**
 >
-> Stand 2. Dezember 2026. RC2 auf `e93553b7` eingefroren: Vollregression 393/0/38 auf produktgleichem `bee38356`, Rebuild/Setup GREEN, Clean-VM vom Nutzer abschließend bestätigt (formale Nachweise offen). Weiterentwicklung: AUD-WORKER-0001 auf `72914546` Build/Standardtest GREEN, GUI F5/F6 Release und Debug je 2/2 PASS (Debug auf produktgleichem `b9ea812a`); native reale Zweivolumenprobe GREEN auf `e5c7d8a` (55/55 ohne FAIL/SKIP), manueller rekursiver Verzeichnis-F6 RED (Win32 123), Sicherheitskorrektur in Legacy-Planung auf `2ad11e95` Debug/Release x64 buildverifiziert und Standardtest GREEN; positiver manueller Einzeldatei-ADS-F6 NTFS→NTFS GREEN auf produktgleichem `a0479f99`; NTFS→exFAT: streamfreier Positivfall GREEN im Release-Gegenlauf, isolierte ADS-Ablehnungsdiagnosen offen (J-20261202-14/15); rekursiver GUI-Sicherheitsgegenlauf und native rekursive Transfers offen. Release NO-GO. Historische Nachweise bleiben bei den jeweiligen Gap-IDs erhalten.
+> Stand 2. Dezember 2026. Rekursiver NTFS→NTFS-F6-Sicherheitsgegenlauf auf `1458f1ec` 2/2 GREEN, Standardtests GREEN (55 Planplätze, 1 nativer Teil-SKIP); vollständige native Rekursion offen (J-20261202-23). RC2 auf `e93553b7` eingefroren: Vollregression 393/0/38 auf produktgleichem `bee38356`, Rebuild/Setup GREEN, Clean-VM vom Nutzer abschließend bestätigt (formale Nachweise offen). Weiterentwicklung: AUD-WORKER-0001 auf `72914546` Build/Standardtest GREEN, GUI F5/F6 Release und Debug je 2/2 PASS (Debug auf produktgleichem `b9ea812a`); native reale Zweivolumenprobe GREEN auf `e5c7d8a` (55/55 ohne FAIL/SKIP), manueller rekursiver Verzeichnis-F6 RED (Win32 123), Sicherheitskorrektur in Legacy-Planung auf `2ad11e95` Debug/Release x64 buildverifiziert und Standardtest GREEN; positiver manueller Einzeldatei-ADS-F6 NTFS→NTFS GREEN auf produktgleichem `a0479f99`; NTFS→exFAT: streamfreier Positivfall GREEN im Release-Gegenlauf, isolierte ADS-Ablehnungsdiagnosen offen (J-20261202-14/15); rekursiver GUI-Sicherheitsgegenlauf und native rekursive Transfers offen. Release NO-GO. Historische Nachweise bleiben bei den jeweiligen Gap-IDs erhalten.
 >
 > [Technische Maßnahmen und Abdeckungsverzeichnis](Code-Audit-und-Massnahmenkatalog-5.2.md) ergänzen die folgenden verbindlichen Abnahmebedingungen.
 >
@@ -967,6 +967,8 @@ kompiliert und ausgeführt werden.
 und das echte zweite Volume sind noch ausstehend.**
 
 ### [ ] UP-04 – Kopieren/Bewegen über Volume- und Worker-Grenzen (**P0**, TEILBELEGT)
+
+**02.12.2026 – rekursiver F6-Sicherheitsgegenlauf auf `1458f1ec` GREEN:** 2 PASS / 0 FAIL / 0 SKIP (Release/Debug x64), exakter Unicode-Warntext und unveränderte vollständige Quell-/Zielinventare einschließlich SHA256/ADS; Standardtests GREEN (55 Planplätze, 1 nativer Teil-SKIP). Dialogtitelkorrektur verifiziert, native rekursive Transferparität weiterhin offen. J-20261202-23; keine Schließung.
 
 **02.12.2026 – rekursiver F6: Testtreiber-Titelfehler nachgewiesen:** beide Screenshots zeigen `Move/Rename` statt `Move`; vier exakte Vergleiche korrigiert, alle fachlichen Assertions unverändert. Gegenlauf offen; J-20261202-22. Keine Schließung.
 
