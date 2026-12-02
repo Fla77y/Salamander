@@ -983,6 +983,26 @@ public static class SalamanderGuiNative
         return string.Join("\n", labels);
     }
 
+    // The ADS preflight is a system MessageBoxW(MB_OK), not a copy
+    // dialog with a guaranteed IDOK child. The initial physical-volume
+    // regression observed Win32 50 and then failed in VerifiedChild(1).
+    // Close only this exact, previously inspected, owned warning window.
+    public static void PostVerifiedAdsRefusalClose(
+        IntPtr dialog, IntPtr owner, uint pid, string expectedText)
+    {
+        if (dialog == IntPtr.Zero || owner == IntPtr.Zero ||
+            !IsWindow(dialog) || FindMainWindow(pid) != owner ||
+            IsWindowEnabled(owner) ||
+            FindLegacyModal(owner, pid, "Unicode copy") != dialog ||
+            !string.Equals(ReadCrossVolumeAdsDialogText(dialog, owner, pid),
+                           expectedText, StringComparison.Ordinal))
+            throw new InvalidOperationException("Refusing to close an unverified ADS warning");
+
+        if (!PostMessageW(dialog, 0x0010, UIntPtr.Zero, IntPtr.Zero)) // WM_CLOSE
+            throw new InvalidOperationException(
+                "Could not close the verified ADS warning: " + Marshal.GetLastWin32Error());
+    }
+
     public static bool HasVerifiedStaticText(IntPtr dialog, uint processId, string expected)
     {
         uint dialogPid;

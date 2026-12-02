@@ -162,8 +162,13 @@ function Invoke-CrossVolumeAdsCase {
         Assert-True ($detail -match '(?m)^\(50\)\s+\S') 'ADS preflight reports ERROR_NOT_SUPPORTED (50)'
         Assert-AdsSourceStreams -Fixture $Fixture
         Assert-True (@(Get-ChildItem -LiteralPath $script:adsTargetDir -Force).Count -eq 0) 'No target created before refusal'
-        [SalamanderGuiNative]::PostOwnedCopyDialogButton($errorDialog, $pidOfTest, 1)
-        Wait-Until { -not (Get-TestDialog) } 'ADS refusal dismissed'
+        [SalamanderGuiNative]::PostVerifiedAdsRefusalClose(
+            $errorDialog, $mainWindowHandle, $pidOfTest, $detail)
+        Wait-Until {
+            -not [SalamanderGuiNative]::IsWindow($errorDialog) -and
+                [SalamanderGuiNative]::IsWindowEnabled($mainWindowHandle) -and
+                -not (Get-TestDialog)
+        } 'ADS refusal window destroyed and main window enabled'
         Assert-AdsSourceStreams -Fixture $Fixture
         $sources = @(Get-ChildItem -LiteralPath $source -Force)
         Assert-True ($sources.Count -eq 1 -and $sources[0].Name -ceq $Fixture.Name) 'Exactly the original Unicode source remains'
