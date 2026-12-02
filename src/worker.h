@@ -205,6 +205,8 @@ enum COperationCode
     ocConvert,
     ocLabelForSkipOfCreateDir, // label to jump to when the script skips on ocCreateDirXXX; WARNING: SourceName and TargetName store the LO- and HI-DWORD of the total file sizes (including ADS) contained in the skipped directory; WARNING: Attr stores the ocCreateDirXXX index in the COperations array for that directory
     ocCopyDirTime,             // Move/Copy: when filterCriteria->PreserveDirTime==TRUE, copy the directory timestamps; WARNING: lastWrite is stored in SourceName and Attr (used regardless of type; just two DWORDs)
+    ocCreateUnicodeMoveDir,
+    ocRemoveUnicodeMoveDir,
 };
 
 #define OPFL_OVERWROLDERALRTESTED 0x00000001 // the "overwrite older, skip other existing" test has already been performed
@@ -235,6 +237,7 @@ class COperations : public TDirectArray<COperation>
 public:
     Salamander::WorkerCopyPathStore UnicodeCopyPaths;
     Salamander::WorkerDeletePaths UnicodeDeletePaths;
+    std::vector<Salamander::WorkerDeleteDetail::Handle> UnicodeMoveBaseLocks;
     bool GetDisplayPath(const char* token, std::wstring& path) const
     {
         return UnicodeDeletePaths.GetDisplayPath(token, path) || UnicodeCopyPaths.GetDisplayPath(token, path);
@@ -431,13 +434,20 @@ BOOL PrepareUnicodeDirectoryDelete(COperations* script, const std::wstring& exte
                                    const BY_HANDLE_FILE_INFORMATION& identity,
                                    bool (*cancel)(), DWORD& error);
 
+enum class UnicodeDirectoryMovePlan { UseLegacy, Ready, Failed };
+UnicodeDirectoryMovePlan PrepareUnicodeDirectoryMove(
+    COperations* script, const std::wstring& sourceRoot, const char* targetParent,
+    const BY_HANDLE_FILE_INFORMATION& expectedSource, bool (*cancel)(), DWORD& error);
+
 // Prepare one regular UTF-16 copy before starting the existing progress/worker
 // threads. Failure leaves ownership with the caller, which must FreeScript().
 BOOL PrepareUnicodeFileCopy(COperations* script, const Salamander::Utf16DiskPath& source,
                             const Salamander::Utf16DiskPath& target,
                             const WIN32_FILE_ATTRIBUTE_DATA& attributes, BOOL ignoreADS, DWORD& error,
                             BOOL moveAfterCopy = FALSE,
-                            const BY_HANDLE_FILE_INFORMATION* expectedSource = nullptr);
+                            const BY_HANDLE_FILE_INFORMATION* expectedSource = nullptr,
+                            Salamander::WorkerCopyPaths* moveParent = nullptr,
+                            const std::wstring* existingTargetParent = nullptr);
 
 //
 // File information classes and Io Status block (see NTDDK.H)

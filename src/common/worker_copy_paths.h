@@ -6,6 +6,7 @@
 #include "utf16_disk_path.h"
 #include "win32_long_path.h"
 
+#include <charconv>
 #include <cstring>
 #include <memory>
 #include <new>
@@ -34,6 +35,8 @@ struct WorkerCopyPaths
     bool CaptureTargetIdentity = false; // only for verified F6 copy-then-delete
     bool HasTargetIdentity = false;
     BY_HANDLE_FILE_INFORMATION TargetIdentity = {};
+    WorkerCopyPaths* DirectoryMoveParent = nullptr; // stable, script-owned pair
+    bool DirectoryMoveHasSkippedFiles = false;
 
     const wchar_t* Resolve(const char* token) const
     {
@@ -111,7 +114,7 @@ public:
                 error = ERROR_INVALID_PARAMETER;
                 return nullptr;
             }
-            const std::string prefix = "UTF16-" + std::string(1, '\x1f') + std::to_string(Pairs.size());
+            const std::string prefix = TokenPrefix + std::to_string(Pairs.size());
             pair->SourceToken = prefix + ":S";
             pair->TargetToken = prefix + ":T";
             Pairs.push_back(std::move(pair));
@@ -127,24 +130,33 @@ public:
 
     WorkerCopyPaths* Find(const char* sourceToken, const char* targetToken) const
     {
-        if (sourceToken == nullptr || targetToken == nullptr)
-            return nullptr;
-        for (const auto& pair : Pairs)
-            if (pair->SourceToken == sourceToken && pair->TargetToken == targetToken)
-                return pair.get();
-        return nullptr;
+        auto* pair = FindByToken(sourceToken);
+        return pair != nullptr && targetToken != nullptr &&
+            pair->SourceToken == sourceToken && pair->TargetToken == targetToken ? pair : nullptr;
     }
 
     bool GetDisplayPath(const char* token, std::wstring& output) const
     {
         output.clear();
-        for (const auto& pair : Pairs)
-            if (pair->GetDisplayPath(token, output))
-                return true;
-        return false;
+        const auto* pair = FindByToken(token);
+        return pair != nullptr && pair->GetDisplayPath(token, output);
     }
 
 private:
+    static constexpr char TokenPrefix[] = "UTF16-\x1f";
     std::vector<std::unique_ptr<WorkerCopyPaths>> Pairs;
+
+    WorkerCopyPaths* FindByToken(const char* token) const
+    {
+        constexpr auto prefixLength = sizeof(TokenPrefix) - 1;
+        if (token == nullptr || std::strncmp(token, TokenPrefix, prefixLength) != 0)
+            return nullptr;
+        const char* end = token + std::strlen(token);
+        std::size_t index;
+        const auto parsed = std::from_chars(token + prefixLength, end, index);
+        if (parsed.ec != std::errc{} || parsed.ptr == end || *parsed.ptr != ':' || index >= Pairs.size())
+            return nullptr;
+        return Pairs[index].get();
+    }
 };
 } // namespace Salamander

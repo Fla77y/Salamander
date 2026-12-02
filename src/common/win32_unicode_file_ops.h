@@ -7,6 +7,8 @@
 #include "win32_long_path.h"
 
 #include <windows.h>
+#include <algorithm>
+#include <new>
 #include <string>
 #include <atomic>
 #include <cstddef>
@@ -485,6 +487,81 @@ inline bool VerifyMoveToStreamlessTarget(HANDLE source, HANDLE target, DWORD& er
     return true;
 }
 
+namespace UnicodeFileOperationsDetail
+{
+using MoveStreams = std::vector<std::pair<std::wstring, ULONGLONG>>;
+
+inline bool ReadMoveStreams(HANDLE file, MoveStreams& streams, DWORD& error)
+{
+    alignas(FILE_STREAM_INFO) BYTE buffer[65536]{};
+    if (!GetFileInformationByHandleEx(file, FileStreamInfo, buffer, sizeof(buffer)))
+    {
+        error = GetLastError();
+        return false;
+    }
+    constexpr auto headerBytes = offsetof(FILE_STREAM_INFO, StreamName);
+    for (std::size_t offset = 0; offset + headerBytes <= sizeof(buffer);)
+    {
+        const auto* stream = reinterpret_cast<const FILE_STREAM_INFO*>(buffer + offset);
+        const auto nameBytes = stream->StreamNameLength;
+        const auto remaining = sizeof(buffer) - offset;
+        if (nameBytes == 0 || nameBytes % sizeof(wchar_t) != 0 ||
+            nameBytes > remaining - headerBytes || stream->StreamSize.QuadPart < 0)
+            break;
+        std::wstring name(stream->StreamName, nameBytes / sizeof(wchar_t));
+        if (name != L"::$DATA")
+            streams.emplace_back(std::move(name), static_cast<ULONGLONG>(stream->StreamSize.QuadPart));
+        if (stream->NextEntryOffset == 0)
+        {
+            std::sort(streams.begin(), streams.end());
+            return true;
+        }
+        if (stream->NextEntryOffset < headerBytes + nameBytes ||
+            stream->NextEntryOffset >= remaining || stream->NextEntryOffset % alignof(FILE_STREAM_INFO) != 0)
+            break;
+        offset += stream->NextEntryOffset;
+    }
+    error = ERROR_INVALID_DATA;
+    return false;
+}
+
+inline bool CompareMoveBytes(HANDLE source, HANDLE target, ULONGLONG remaining,
+                             const BOOL* cancelRequested, HANDLE resumeEvent, DWORD& error)
+{
+    constexpr DWORD BufferBytes = 64U * 1024U;
+    BYTE sourceBytes[BufferBytes], targetBytes[BufferBytes];
+    while (remaining != 0)
+    {
+        if (cancelRequested != nullptr && *cancelRequested)
+        {
+            error = ERROR_CANCELLED;
+            return false;
+        }
+        if (resumeEvent != nullptr && WaitForSingleObject(resumeEvent, INFINITE) != WAIT_OBJECT_0)
+        {
+            error = ERROR_OPERATION_ABORTED;
+            return false;
+        }
+        const DWORD chunk = remaining > BufferBytes ? BufferBytes : static_cast<DWORD>(remaining);
+        DWORD fromSource = 0, fromTarget = 0;
+        if (!ReadFile(source, sourceBytes, chunk, &fromSource, nullptr) ||
+            !ReadFile(target, targetBytes, chunk, &fromTarget, nullptr))
+        {
+            error = GetLastError();
+            return false;
+        }
+        if (fromSource != chunk || fromTarget != chunk ||
+            std::memcmp(sourceBytes, targetBytes, chunk) != 0)
+        {
+            error = ERROR_CRC;
+            return false;
+        }
+        remaining -= chunk;
+    }
+    return true;
+}
+} // namespace UnicodeFileOperationsDetail
+
 // Finalize a background Unicode F6 copy only if the original and published
 // target are still the exact files observed by the worker. Lock both regular
 // files against writes/deletion while comparing their complete primary byte
@@ -494,7 +571,8 @@ inline bool TryCompleteUnicodeMoveAfterCopy(
     const Utf16DiskPath& source, const Utf16DiskPath& destination,
     const BY_HANDLE_FILE_INFORMATION& expectedSource,
     const BY_HANDLE_FILE_INFORMATION& expectedTarget, DWORD& error,
-    const BOOL* cancelRequested = nullptr, HANDLE resumeEvent = nullptr)
+    const BOOL* cancelRequested = nullptr, HANDLE resumeEvent = nullptr,
+    bool verifyNamedStreams = false)
 {
     if (!UnicodeFileOperationsDetail::HasRegularFileIdentity(expectedSource) ||
         !UnicodeFileOperationsDetail::HasRegularFileIdentity(expectedTarget))
@@ -519,6 +597,12 @@ inline bool TryCompleteUnicodeMoveAfterCopy(
     {
         HANDLE handle = INVALID_HANDLE_VALUE;
         ~HandleGuard() { if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle); }
+        explicit HandleGuard(HANDLE value) : handle(value) {}
+        HandleGuard(const HandleGuard&) = delete;
+        HandleGuard(HandleGuard&& other) noexcept : handle(other.handle)
+        {
+            other.handle = INVALID_HANDLE_VALUE;
+        }
     };
     HandleGuard targetGuard{
         CreateFileW(targetPath.c_str(), GENERIC_READ | FILE_READ_ATTRIBUTES,
@@ -557,40 +641,71 @@ inline bool TryCompleteUnicodeMoveAfterCopy(
         return false;
     }
 
-    constexpr DWORD BufferBytes = 64U * 1024U;
-    BYTE sourceBytes[BufferBytes], targetBytes[BufferBytes];
-    ULONGLONG remaining =
+    const ULONGLONG bytes =
         (static_cast<ULONGLONG>(actualSource.nFileSizeHigh) << 32) |
         actualSource.nFileSizeLow;
-    while (remaining != 0)
+    using namespace UnicodeFileOperationsDetail;
+    if (!CompareMoveBytes(sourceGuard.handle, targetGuard.handle, bytes,
+                          cancelRequested, resumeEvent, error))
+        return false;
+
+    // Keep streams locked through disposition and check the manifests
+    // again immediately before marking the original for deletion.
+    std::vector<HandleGuard> streamLocks;
+    if (verifyNamedStreams)
     {
-        if (cancelRequested != nullptr && *cancelRequested)
+        try
         {
-            error = ERROR_CANCELLED;
+            MoveStreams sourceStreams, targetStreams;
+            if (!ReadMoveStreams(sourceGuard.handle, sourceStreams, error) ||
+                !ReadMoveStreams(targetGuard.handle, targetStreams, error))
+                return false;
+            if (sourceStreams != targetStreams)
+            {
+                error = ERROR_CRC;
+                return false;
+            }
+            streamLocks.reserve(sourceStreams.size() * 2);
+            for (const auto& stream : sourceStreams)
+            {
+                const auto open = [&](const std::wstring& base) {
+                    return CreateFileW((base + stream.first).c_str(), GENERIC_READ,
+                        FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                        FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+                };
+                streamLocks.emplace_back(open(sourcePath));
+                const HANDLE from = streamLocks.back().handle;
+                if (from == INVALID_HANDLE_VALUE)
+                {
+                    error = GetLastError();
+                    return false;
+                }
+                streamLocks.emplace_back(open(targetPath));
+                const HANDLE to = streamLocks.back().handle;
+                if (to == INVALID_HANDLE_VALUE)
+                {
+                    error = GetLastError();
+                    return false;
+                }
+                if (!CompareMoveBytes(from, to, stream.second, cancelRequested, resumeEvent, error))
+                    return false;
+            }
+            targetStreams.clear();
+            MoveStreams currentSourceStreams;
+            if (!ReadMoveStreams(sourceGuard.handle, currentSourceStreams, error) ||
+                !ReadMoveStreams(targetGuard.handle, targetStreams, error))
+                return false;
+            if (sourceStreams != currentSourceStreams || sourceStreams != targetStreams)
+            {
+                error = ERROR_CRC;
+                return false;
+            }
+        }
+        catch (const std::bad_alloc&)
+        {
+            error = ERROR_NOT_ENOUGH_MEMORY;
             return false;
         }
-        if (resumeEvent != nullptr &&
-            WaitForSingleObject(resumeEvent, INFINITE) != WAIT_OBJECT_0)
-        {
-            error = ERROR_OPERATION_ABORTED;
-            return false;
-        }
-        const DWORD chunk = remaining > BufferBytes
-            ? BufferBytes : static_cast<DWORD>(remaining);
-        DWORD fromSource = 0, fromTarget = 0;
-        if (!ReadFile(sourceGuard.handle, sourceBytes, chunk, &fromSource, nullptr) ||
-            !ReadFile(targetGuard.handle, targetBytes, chunk, &fromTarget, nullptr))
-        {
-            error = GetLastError();
-            return false;
-        }
-        if (fromSource != chunk || fromTarget != chunk ||
-            std::memcmp(sourceBytes, targetBytes, chunk) != 0)
-        {
-            error = ERROR_CRC;
-            return false;
-        }
-        remaining -= chunk;
     }
 
     if (cancelRequested != nullptr && *cancelRequested)

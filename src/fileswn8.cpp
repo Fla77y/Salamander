@@ -1930,6 +1930,25 @@ void CFilesWindow::FilesAction(CActionType type, CFilesWindow* target, int count
         char nextFocus[MAX_PATH + 200]; // + 200 is a reserve (Windows can create paths longer than MAX_PATH)
         nextFocus[0] = 0;
         char* mask = NULL;
+        std::wstring moveRoot;
+        BY_HANDLE_FILE_INFORMATION moveRootIdentity{};
+        if (type == atMove && count <= 1 && f != NULL && Is(ptDisk) &&
+            (f->Attr & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) == FILE_ATTRIBUTE_DIRECTORY)
+        {
+            std::wstring name;
+            DWORD error;
+            if (UnicodeDiskNames.TryGetRow(f->Name, name) &&
+                Salamander::IsExactAnsiName(f->Name, name.c_str()))
+            {
+                std::wstring absolute = GetDiskPathW();
+                if (!absolute.empty() && absolute.back() != L'\\')
+                    absolute += L'\\';
+                absolute += name;
+                if (!Salamander::TryMakeExtendedLengthPath(absolute.c_str(), moveRoot, error) ||
+                    !Salamander::ReadDirectoryDeleteIdentity(moveRoot, moveRootIdentity, error))
+                    moveRoot.clear();
+            }
+        }
         switch (type)
         {
         case atCopy:
@@ -2505,9 +2524,24 @@ void CFilesWindow::FilesAction(CActionType type, CFilesWindow* target, int count
                     char* auxTargetPath = NULL;
                     if (type == atCopy || type == atMove)
                         auxTargetPath = path;
-                    BOOL res2 = BuildScriptMain(script, type, auxTargetPath, mask, count, indexes,
-                                                f, NULL, &changeCaseData, countSizeMode != 0,
-                                                criteriaPtr);
+                    DWORD moveError = ERROR_SUCCESS;
+                    UnicodeDirectoryMovePlan movePlan = UnicodeDirectoryMovePlan::UseLegacy;
+                    if (!moveRoot.empty() && criteriaPtr == NULL && mask != NULL && strcmp(mask, "*.*") == 0)
+                    {
+                        GetAsyncKeyState(VK_ESCAPE);
+                        movePlan = PrepareUnicodeDirectoryMove(
+                            script, moveRoot, path, moveRootIdentity,
+                            []() -> bool { return UserWantsToCancelSafeWaitWindow() != FALSE; },
+                            moveError);
+                    }
+                    BOOL res2 = movePlan == UnicodeDirectoryMovePlan::Ready;
+                    if (movePlan == UnicodeDirectoryMovePlan::UseLegacy)
+                        res2 = BuildScriptMain(script, type, auxTargetPath, mask, count, indexes,
+                                               f, NULL, &changeCaseData, countSizeMode != 0,
+                                               criteriaPtr);
+                    else if (!res2 && moveError != ERROR_CANCELLED)
+                        MessageBoxW(HWindow, GetErrorTextW(moveError),
+                                    L"Unicode directory transfer", MB_OK | MB_ICONWARNING);
                     // if there's nothing to do, don't show the progress dialog
                     BOOL emptyScript = script->Count == 0 && type != atCountSize;
 

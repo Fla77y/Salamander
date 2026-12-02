@@ -9,6 +9,7 @@
 #include "common/shellfileopnames.h"
 #include "common/win32_worker_copy_io.h"
 #include "common/win32_unicode_file_ops.h"
+#include "common/win32_unicode_panel_name.h"
 #ifdef OPENSAL_ENABLE_ISOLATED_TEST_CONFIG
 #include "common/isolated_test_configuration.h"
 #endif
@@ -8149,6 +8150,132 @@ BOOL DoUnicodeDeleteEntry(HWND hProgressDlg, COperation* op, COperations* script
     return TRUE;
 }
 
+namespace
+{
+using Salamander::WorkerCopyPaths;
+namespace MoveIdentity = Salamander::WorkerDeleteDetail;
+
+bool OpenMoveDirectory(const std::wstring& path, DWORD access, MoveIdentity::Handle& handle,
+                       BY_HANDLE_FILE_INFORMATION& identity, DWORD& error,
+                       const BY_HANDLE_FILE_INFORMATION* expected = nullptr)
+{
+    handle.Value = CreateFileW(path.c_str(), access | FILE_READ_ATTRIBUTES, FILE_SHARE_READ,
+        nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (handle.Value == INVALID_HANDLE_VALUE)
+    {
+        error = GetLastError();
+        return false;
+    }
+    if (!MoveIdentity::ReadIdentity(handle.Value, identity, error))
+        return false;
+    if ((identity.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) !=
+            FILE_ATTRIBUTE_DIRECTORY || (expected != nullptr && !MoveIdentity::SameIdentity(*expected, identity)))
+    {
+        error = ERROR_FILE_INVALID;
+        return false;
+    }
+    return true;
+}
+
+bool LockMoveParents(const WorkerCopyPaths& paths, std::vector<MoveIdentity::Handle>& locks, DWORD& error)
+try
+{
+    std::vector<const WorkerCopyPaths*> parents;
+    for (auto* parent = paths.DirectoryMoveParent; parent != nullptr; parent = parent->DirectoryMoveParent)
+        parents.push_back(parent);
+    for (auto parent = parents.rbegin(); parent != parents.rend(); ++parent)
+    {
+        BY_HANDLE_FILE_INFORMATION identity{};
+        locks.emplace_back();
+        if (!OpenMoveDirectory((*parent)->SourceExtended, 0, locks.back(), identity, error,
+                               &(*parent)->SourceIdentity))
+            return false;
+        locks.emplace_back();
+        if (!OpenMoveDirectory((*parent)->TargetExtended, 0, locks.back(), identity, error,
+                               &(*parent)->TargetIdentity))
+            return false;
+    }
+    return true;
+}
+catch (const std::bad_alloc&)
+{
+    error = ERROR_NOT_ENOUGH_MEMORY;
+    return false;
+}
+
+bool CheckMoveDirectoryStreams(HANDLE directory, DWORD& error)
+{
+    if (DynNtQueryInformationFile == NULL)
+    {
+        error = ERROR_NOT_SUPPORTED;
+        return false;
+    }
+    alignas(FILE_STREAM_INFORMATION) BYTE buffer[65535];
+    IO_STATUS_BLOCK status{};
+    const NTSTATUS result = DynNtQueryInformationFile(
+        directory, &status, buffer, sizeof(buffer), FileStreamInformation);
+    if (result != 0)
+    {
+        error = LsaNtStatusToWinError(result);
+        return false;
+    }
+    // NTFS ordinary directories have no unnamed data stream. A directory
+    // with an ADS needs a stream-aware directory copy before it can move.
+    error = status.Information == 0 ? ERROR_SUCCESS : ERROR_NOT_SUPPORTED;
+    return error == ERROR_SUCCESS;
+}
+
+bool DoUnicodeMoveDirectory(WorkerCopyPaths& paths, bool create, DWORD& error)
+{
+    std::vector<MoveIdentity::Handle> parents;
+    if (!LockMoveParents(paths, parents, error))
+        return false;
+    MoveIdentity::Handle original;
+    BY_HANDLE_FILE_INFORMATION sourceInfo{};
+    if (!OpenMoveDirectory(paths.SourceExtended, create ? 0 : DELETE, original,
+                           sourceInfo, error, &paths.SourceIdentity) ||
+        !CheckMoveDirectoryStreams(original.Value, error))
+        return false;
+    if ((sourceInfo.dwFileAttributes & FILE_ATTRIBUTE_READONLY) != 0)
+    {
+        error = ERROR_ACCESS_DENIED;
+        return false;
+    }
+    if (create && !CreateDirectoryW(paths.TargetExtended.c_str(), nullptr))
+    {
+        error = GetLastError();
+        return false;
+    }
+    MoveIdentity::Handle destination;
+    BY_HANDLE_FILE_INFORMATION targetInfo{};
+    if (!OpenMoveDirectory(paths.TargetExtended, create ? 0 : FILE_WRITE_ATTRIBUTES, destination,
+                           targetInfo, error, create ? nullptr : &paths.TargetIdentity))
+        return false;
+    if (create)
+    {
+        paths.TargetIdentity = targetInfo;
+        return true;
+    }
+
+    FILE_BASIC_INFO metadata{};
+    metadata.FileAttributes = sourceInfo.dwFileAttributes & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM);
+    if (metadata.FileAttributes == 0)
+        metadata.FileAttributes = FILE_ATTRIBUTE_NORMAL;
+    if (!SetFileInformationByHandle(destination.Value, FileBasicInfo, &metadata, sizeof(metadata)))
+    {
+        error = GetLastError();
+        return false;
+    }
+    FILE_DISPOSITION_INFO deletion{TRUE};
+    if (!SetFileInformationByHandle(original.Value, FileDispositionInfo, &deletion, sizeof(deletion)))
+    {
+        error = GetLastError();
+        return false;
+    }
+    return true;
+}
+} // namespace
+
 unsigned ThreadWorkerBody(void* parameter)
 {
     CALL_STACK_MESSAGE1("ThreadWorkerBody()");
@@ -8261,6 +8388,7 @@ unsigned ThreadWorkerBody(void* parameter)
             case ocCopyFile:
             {
                 Salamander::WorkerCopyPaths* widePaths = NULL;
+                std::vector<MoveIdentity::Handle> moveParents;
                 if ((op->OpFlags & OPFL_UTF16_COPY_PATHS) != 0)
                 {
                     widePaths = script->UnicodeCopyPaths.Find(op->SourceName, op->TargetName);
@@ -8269,6 +8397,16 @@ unsigned ThreadWorkerBody(void* parameter)
                         TRACE_E("UTF-16 copy operation lost its owned path identity; refusing ANSI fallback.");
                         Error = TRUE;
                         break;
+                    }
+                    if (widePaths->DirectoryMoveParent != nullptr)
+                    {
+                        DWORD error;
+                        if (!LockMoveParents(*widePaths, moveParents, error))
+                        {
+                            MessageBoxW(hProgressDlg, GetErrorTextW(error), L"Unicode move incomplete", MB_OK | MB_ICONWARNING);
+                            Error = TRUE;
+                            break;
+                        }
                     }
                 }
                 CopyIo::Scope pathScope(widePaths);
@@ -8291,6 +8429,12 @@ unsigned ThreadWorkerBody(void* parameter)
                                     (op->OpFlags & OPFL_COPY_ADS) != 0,
                                     (op->OpFlags & OPFL_AS_ENCRYPTED) != 0,
                                     unicodeMoveAfterCopy ? TRUE : FALSE, asyncPar);
+                if (skipped && widePaths != nullptr)
+                {
+                    for (auto* parent = widePaths->DirectoryMoveParent; parent != nullptr;
+                         parent = parent->DirectoryMoveParent)
+                        parent->DirectoryMoveHasSkippedFiles = true;
+                }
                 if (unicodeMoveAfterCopy && !Error && !skipped && !*dlgData.CancelWorker)
                 {
                     // Copy completion and a matching path are not enough:
@@ -8308,7 +8452,7 @@ unsigned ThreadWorkerBody(void* parameter)
                                 widePaths->TypedSource, widePaths->TypedTarget,
                                 widePaths->SourceIdentity, widePaths->TargetIdentity,
                                 finalizeError, dlgData.CancelWorker,
-                                dlgData.WorkerNotSuspended);
+                                dlgData.WorkerNotSuspended, widePaths->DirectoryMoveParent != nullptr);
                         if (!finished)
                         {
                             Error = TRUE;
@@ -8323,6 +8467,34 @@ unsigned ThreadWorkerBody(void* parameter)
                         }
                     }
                 }
+                break;
+            }
+
+            case ocCreateUnicodeMoveDir:
+            case ocRemoveUnicodeMoveDir:
+            {
+                WorkerCopyPaths* paths = script->UnicodeCopyPaths.Find(op->SourceName, op->TargetName);
+                const bool create = op->Opcode == ocCreateUnicodeMoveDir;
+                pd.Operation = create ? opStrCreatingDir : opStrDeleting;
+                pd.Source = create ? op->TargetName : op->SourceName;
+                pd.Preposition = "";
+                pd.Target = "";
+                SetProgressDialog(hProgressDlg, &pd, dlgData);
+                DWORD error = ERROR_INVALID_DATA;
+                if (paths == nullptr || !DoUnicodeMoveDirectory(*paths, create, error))
+                {
+                    if (paths == nullptr || create || error != ERROR_DIR_NOT_EMPTY ||
+                        !paths->DirectoryMoveHasSkippedFiles)
+                    {
+                        MessageBoxW(hProgressDlg, GetErrorTextW(error), L"Unicode move incomplete", MB_OK | MB_ICONWARNING);
+                        Error = TRUE;
+                        break;
+                    }
+                    // A skipped file keeps its source directories.
+                }
+                totalDone += op->Size;
+                script->SetProgressSize(totalDone);
+                SetProgress(hProgressDlg, 0, CaclProg(totalDone, script->TotalSize), dlgData);
                 break;
             }
 
@@ -8687,11 +8859,210 @@ BOOL PrepareUnicodeDirectoryDelete(COperations* script, const std::wstring& exte
     }
 }
 
+namespace
+{
+bool GetNtfsVolume(const std::wstring& extended, wchar_t (&volume)[MAX_PATH])
+{
+    if (extended.size() < 7 || extended[5] != L':' || extended[6] != L'\\')
+        return false;
+    const std::wstring root = extended.substr(4, 3);
+    wchar_t fileSystem[16];
+    return GetDriveTypeW(root.c_str()) == DRIVE_FIXED &&
+        GetVolumeNameForVolumeMountPointW(root.c_str(), volume, _countof(volume)) &&
+        GetVolumeInformationW(root.c_str(), nullptr, 0, nullptr, nullptr, nullptr,
+                              fileSystem, _countof(fileSystem)) && wcscmp(fileSystem, L"NTFS") == 0;
+}
+
+bool LockMoveBase(const std::wstring& path, std::vector<MoveIdentity::Handle>& locks, DWORD& error)
+{
+    // Verify each component from the volume root, so a junction cannot
+    // redirect either side of the operation after the user confirms it.
+    std::size_t end = 7;
+    for (;;)
+    {
+        BY_HANDLE_FILE_INFORMATION identity{};
+        locks.emplace_back();
+        if (!OpenMoveDirectory(path.substr(0, end), 0, locks.back(), identity, error))
+            return false;
+        if (end == path.size())
+            return true;
+        if (end == 7)
+            end = path.find(L'\\', end);
+        else
+            end = path.find(L'\\', end + 1);
+        if (end == std::wstring::npos)
+            end = path.size();
+    }
+}
+
+std::wstring MoveParentPath(const std::wstring& path)
+{
+    const auto separator = path.find_last_of(L'\\');
+    return path.substr(0, separator == 6 ? 7 : separator);
+}
+
+bool AddUnicodeMoveDir(COperations* script, const WorkerCopyPaths& paths,
+                       COperationCode opcode, const CQuadWord& size, DWORD& error)
+{
+    COperation operation{};
+    operation.Opcode = opcode;
+    operation.Size = size;
+    operation.SourceName = DupStr(paths.SourceToken.c_str());
+    operation.TargetName = DupStr(paths.TargetToken.c_str());
+    if (operation.SourceName != NULL && operation.TargetName != NULL)
+    {
+        script->Add(operation);
+        if (script->IsGood())
+        {
+            script->TotalSize += size;
+            return true;
+        }
+        script->ResetState();
+    }
+    free(operation.SourceName);
+    free(operation.TargetName);
+    error = ERROR_NOT_ENOUGH_MEMORY;
+    return false;
+}
+} // namespace
+
+UnicodeDirectoryMovePlan PrepareUnicodeDirectoryMove(
+    COperations* script, const std::wstring& sourceRoot, const char* targetParent,
+    const BY_HANDLE_FILE_INFORMATION& expectedSource, bool (*cancel)(), DWORD& error)
+try
+{
+    using Plan = UnicodeDirectoryMovePlan;
+    std::wstring targetBase;
+    wchar_t sourceVolume[MAX_PATH], targetVolume[MAX_PATH];
+    if (!Salamander::TryMakeExtendedLengthPathFromAnsi(targetParent, targetBase, error) ||
+        !GetNtfsVolume(sourceRoot, sourceVolume) || !GetNtfsVolume(targetBase, targetVolume) ||
+        _wcsicmp(sourceVolume, targetVolume) == 0)
+        return Plan::UseLegacy;
+    if (targetBase.size() > 7 && targetBase.back() == L'\\')
+        targetBase.pop_back();
+    const std::wstring targetRoot = targetBase + (targetBase.back() == L'\\' ? L"" : L"\\") +
+        sourceRoot.substr(sourceRoot.find_last_of(L'\\') + 1);
+    if (GetFileAttributesW(targetRoot.c_str()) != INVALID_FILE_ATTRIBUTES ||
+        GetLastError() != ERROR_FILE_NOT_FOUND)
+        return Plan::UseLegacy;
+
+    std::vector<MoveIdentity::Handle> bases;
+    if (!LockMoveBase(MoveParentPath(sourceRoot), bases, error) ||
+        !LockMoveBase(targetBase, bases, error))
+        return Plan::UseLegacy;
+    Salamander::WorkerDeletePaths sourceTree;
+    std::vector<std::size_t> order;
+    if (!sourceTree.Build(sourceRoot, expectedSource, order, cancel, error))
+        return error == ERROR_CANCELLED || error == ERROR_FILE_INVALID ? Plan::Failed : Plan::UseLegacy;
+
+    bool needsUnicode = false;
+    for (const std::size_t index : order)
+    {
+        const auto& entry = sourceTree.At(index);
+        std::string exact;
+        if (!Salamander::TryMakeExactAnsiPanelPath(entry.Extended.substr(4), exact))
+        {
+            needsUnicode = true;
+            break;
+        }
+    }
+    if (!needsUnicode)
+        return Plan::UseLegacy;
+
+    std::vector<WorkerCopyPaths*> directories(order.size(), nullptr);
+    for (auto index = order.rbegin(); index != order.rend(); ++index)
+    {
+        if (cancel != nullptr && cancel())
+        {
+            error = ERROR_CANCELLED;
+            return Plan::Failed;
+        }
+        const auto& entry = sourceTree.At(*index);
+        const DWORD attributes = entry.Identity.dwFileAttributes;
+        if ((attributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_OFFLINE |
+                           FILE_ATTRIBUTE_ENCRYPTED)) != 0)
+        {
+            error = ERROR_NOT_SUPPORTED;
+            return Plan::Failed;
+        }
+        const auto target = targetRoot + entry.Extended.substr(sourceRoot.size());
+        Salamander::Utf16DiskPath from, to;
+        Salamander::Utf16PathError pathError;
+        if (!Salamander::Utf16DiskPath::TryCreateAbsolute(
+                std::u16string(entry.Extended.begin() + 4, entry.Extended.end()), from, pathError) ||
+            !Salamander::Utf16DiskPath::TryCreateAbsolute(
+                std::u16string(target.begin() + 4, target.end()), to, pathError))
+        {
+            error = ERROR_INVALID_NAME;
+            return Plan::Failed;
+        }
+        WorkerCopyPaths* parent = entry.Parent == Salamander::WorkerDeletePaths::NoParent
+            ? nullptr : directories[entry.Parent];
+        if ((attributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
+        {
+            if ((attributes & FILE_ATTRIBUTE_READONLY) != 0)
+            {
+                error = ERROR_ACCESS_DENIED;
+                return Plan::Failed;
+            }
+            auto* paths = script->UnicodeCopyPaths.Add(from, to, error);
+            if (paths == nullptr)
+                return Plan::Failed;
+            paths->SourceIdentity = entry.Identity;
+            paths->DirectoryMoveParent = parent;
+            MoveIdentity::Handle original;
+            BY_HANDLE_FILE_INFORMATION identity{};
+            if (!OpenMoveDirectory(paths->SourceExtended, 0, original, identity, error,
+                                   &paths->SourceIdentity) ||
+                !CheckMoveDirectoryStreams(original.Value, error) ||
+                !AddUnicodeMoveDir(script, *paths, ocCreateUnicodeMoveDir, CREATE_DIR_SIZE, error))
+                return Plan::Failed;
+            directories[*index] = paths;
+            ++script->DirsCount;
+        }
+        else
+        {
+            WIN32_FILE_ATTRIBUTE_DATA data{};
+            data.dwFileAttributes = attributes;
+            data.nFileSizeLow = entry.Identity.nFileSizeLow;
+            data.nFileSizeHigh = entry.Identity.nFileSizeHigh;
+            if (!PrepareUnicodeFileCopy(script, from, to, data, FALSE, error, TRUE,
+                                        &entry.Identity, parent, &targetRoot))
+                return Plan::Failed;
+        }
+    }
+    for (const std::size_t index : order)
+    {
+        if (directories[index] != nullptr &&
+            !AddUnicodeMoveDir(script, *directories[index], ocRemoveUnicodeMoveDir, DELETE_DIR_SIZE, error))
+            return Plan::Failed;
+    }
+    script->UnicodeMoveBaseLocks.swap(bases);
+    script->TargetPathSupADS = TRUE;
+    script->ShowStatus = TRUE;
+    DWORD sectors, bytes, free, clusters;
+    ULARGE_INTEGER available{};
+    if (GetDiskFreeSpaceW(targetBase.c_str(), &sectors, &bytes, &free, &clusters) &&
+        GetDiskFreeSpaceExW(targetBase.c_str(), &available, nullptr, nullptr))
+    {
+        script->BytesPerCluster = sectors * bytes;
+        script->FreeSpace = CQuadWord(available.LowPart, available.HighPart);
+    }
+    error = ERROR_SUCCESS;
+    return Plan::Ready;
+}
+catch (const std::bad_alloc&)
+{
+    error = ERROR_NOT_ENOUGH_MEMORY;
+    return UnicodeDirectoryMovePlan::Failed;
+}
+
 BOOL PrepareUnicodeFileCopy(COperations* script, const Salamander::Utf16DiskPath& source,
                             const Salamander::Utf16DiskPath& target,
                             const WIN32_FILE_ATTRIBUTE_DATA& attributes, BOOL ignoreADS, DWORD& error,
                             BOOL moveAfterCopy,
-                            const BY_HANDLE_FILE_INFORMATION* expectedSource)
+                            const BY_HANDLE_FILE_INFORMATION* expectedSource,
+                            WorkerCopyPaths* moveParent, const std::wstring* existingTargetParent)
 {
     if (script == NULL ||
         (attributes.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) != 0)
@@ -8709,6 +9080,7 @@ BOOL PrepareUnicodeFileCopy(COperations* script, const Salamander::Utf16DiskPath
     Salamander::WorkerCopyPaths* paths = script->UnicodeCopyPaths.Add(source, target, error);
     if (paths == NULL)
         return FALSE;
+    paths->DirectoryMoveParent = moveParent;
     if (expectedSource != nullptr)
     {
         if (!Salamander::UnicodeFileOperationsDetail::HasRegularFileIdentity(*expectedSource))
@@ -8746,7 +9118,8 @@ BOOL PrepareUnicodeFileCopy(COperations* script, const Salamander::Utf16DiskPath
     try
     {
         if (!volumeFlags(paths->SourceExtended, sourceFlags, OPFL_SRCPATH_IS_NET, OPFL_SRCPATH_IS_FAST) ||
-            !volumeFlags(paths->TargetExtended, targetFlags, OPFL_TGTPATH_IS_NET, OPFL_TGTPATH_IS_FAST))
+            !volumeFlags(existingTargetParent == nullptr ? paths->TargetExtended : *existingTargetParent,
+                         targetFlags, OPFL_TGTPATH_IS_NET, OPFL_TGTPATH_IS_FAST))
             return FALSE;
     }
     catch (const std::bad_alloc&)

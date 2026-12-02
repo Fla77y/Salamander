@@ -77,6 +77,11 @@ inline bool BeforeTargetMutation(const char* token, const wchar_t* path)
         SetLastError(ERROR_REPARSE_TAG_INVALID);
         return false;
     }
+    if (Current->DirectoryMoveParent != nullptr && !Current->HasTargetIdentity)
+    {
+        SetLastError(ERROR_FILE_EXISTS);
+        return false; // a tree move may mutate only files it has created
+    }
     if (!Current->HasSourceIdentity &&
         !(Current->CaptureTargetIdentity && Current->HasTargetIdentity))
         return true;
