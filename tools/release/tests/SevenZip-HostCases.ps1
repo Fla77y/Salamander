@@ -288,3 +288,116 @@ function Test-SevenZipPathHost {
     }
     Write-Host "PASS: real 7-Zip plugin $SevenZipHostCase with exact archive navigation and extraction."
 }
+
+# Separate real F5 collision cases. The original six cases remain unchanged.
+function Initialize-SevenZipOverwriteFixture {
+    if ($root -match '[^\x20-\x7e]' -or $root.Length -ge 200) { throw '7z overwrite requires a short ASCII temporary root.' }
+    $module = Join-Path (Split-Path -Parent $SalamanderExe) 'plugins\7zip\7zip.spl'
+    if (-not (Test-Path -LiteralPath $module -PathType Leaf)) { throw "Missing built 7-Zip plugin: $module" }
+    if (-not (Test-Path -LiteralPath $ZipHostSevenZip -PathType Leaf)) { throw 'Missing independent 7-Zip fixture tool.' }
+    $null = [IO.Directory]::CreateDirectory($destination)
+    $seed = [IO.Directory]::CreateDirectory((Join-Path $root '7z-overwrite-input')).FullName
+    $reference = [IO.Directory]::CreateDirectory((Join-Path $root '7z-overwrite-reference')).FullName
+    $leaf = [string][char]0x4E2D + [string][char]0x6587 + [char]::ConvertFromUtf32(0x1F680) + '.txt'
+    $incoming = Join-Path $seed $leaf
+    $target = Join-Path $destination $leaf
+    $guard = Join-Path $root 'overwrite-guard.txt'
+    [IO.File]::WriteAllText($incoming, 'Independent archive payload', [Text.Encoding]::ASCII)
+    [IO.File]::WriteAllText($target, 'Original existing destination content', [Text.Encoding]::ASCII)
+    [IO.File]::WriteAllText($guard, 'Independent guard', [Text.Encoding]::ASCII)
+    $archive = Join-Path $source 'fixture.7z'
+    $null = Invoke-ZipHostFixtureTool -Arguments @('a','-t7z','-m0=LZMA2','-bd','-y',$archive,$leaf) -Directory $seed
+    $null = Invoke-ZipHostFixtureTool -Arguments @('t','-bd',$archive) -Directory $seed
+    $null = Invoke-ZipHostFixtureTool -Arguments @('x','-bd','-y',"-o$reference",$archive) -Directory $seed
+    $entries = @(Get-ChildItem -LiteralPath $reference -Force)
+    Assert-True ($entries.Count -eq 1 -and $entries[0].Name -ceq $leaf -and -not $entries[0].PSIsContainer) 'Independent 7z reference member identity'
+    $newHash = (Get-FileHash -LiteralPath $incoming -Algorithm SHA256).Hash
+    $oldHash = (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash
+    Assert-True ($newHash -cne $oldHash -and (Get-FileHash -LiteralPath (Join-Path $reference $leaf) -Algorithm SHA256).Hash -ceq $newHash) 'Independent archive and old target hashes differ'
+    [pscustomobject]@{
+        Archive = $archive; ArchiveHash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
+        Plugin = [IO.Path]::GetFullPath($module); Leaf = $leaf; Incoming = $incoming
+        Target = $target; OldHash = $oldHash; NewHash = $newHash
+        Guard = $guard; GuardHash = (Get-FileHash -LiteralPath $guard -Algorithm SHA256).Hash
+    }
+}
+
+function Write-SevenZipOverwriteEvidence {
+    param([Parameter(Mandatory)]$Fixture, [string]$Phase)
+    Write-Host "7z overwrite evidence: $Phase; expected old=$($Fixture.OldHash); incoming=$($Fixture.NewHash)"
+    try {
+        foreach ($entry in @(Get-ChildItem -LiteralPath $destination -Force)) {
+            Write-Host "  target entry: $($entry.Name); attributes=$($entry.Attributes); link=$($entry.LinkType); length=$($entry.Length)"
+            if (-not $entry.PSIsContainer) {
+                try { Write-Host "  SHA256: $((Get-FileHash -LiteralPath $entry.FullName -Algorithm SHA256).Hash)" }
+                catch { Write-Warning "Hash unavailable: $($_.Exception.Message)" }
+            }
+        }
+        if (Test-Path -LiteralPath $Fixture.Target -PathType Leaf) {
+            try {
+                $streams = @(Get-Item -LiteralPath $Fixture.Target -Stream *)
+                Write-Host ('  Streams: ' + (($streams | ForEach-Object { "$($_.Stream):$($_.Length)" }) -join '; '))
+            } catch { Write-Warning "Stream diagnosis unavailable: $($_.Exception.Message)" }
+            try { Write-Host "  ACL SDDL: $((Get-Acl -LiteralPath $Fixture.Target).Sddl)" }
+            catch { Write-Warning "ACL diagnosis unavailable: $($_.Exception.Message)" }
+        }
+    } catch { Write-Warning "Fixture inventory unavailable: $($_.Exception.Message)" }
+}
+
+function Test-SevenZipOverwriteHost {
+    param([Parameter(Mandatory)]$Fixture)
+    Write-SevenZipOverwriteEvidence -Fixture $Fixture -Phase Before
+    try {
+        Assert-True ((Read-PanelPath) -ceq $source) '7z overwrite source panel'
+        Send-Keys '{TAB}'
+        Assert-True ((Read-PanelPath) -ceq $destination) '7z overwrite destination panel'
+        Send-Keys '{TAB}'
+        Assert-True ((Read-PanelPath) -ceq $source) '7z overwrite source panel active'
+        Send-Keys '{END}'
+        Assert-True ((Read-FocusedFullname) -ceq $Fixture.Archive) 'Exact archive selected, not disk file'
+        Send-Keys '{ENTER}'
+        Wait-Until {
+            if ($process.HasExited) { throw 'Host exited opening overwrite fixture.' }
+            if (Get-TestDialog) { throw "Unexpected archive open dialog: $(Get-TestDialog)" }
+            (Read-PanelPath).TrimEnd([char]92) -ceq $Fixture.Archive
+        } '7z overwrite archive panel'
+        $process.Refresh()
+        Assert-True (@($process.Modules | Where-Object {
+            [string]::Equals($_.FileName, $Fixture.Plugin, [StringComparison]::OrdinalIgnoreCase)
+        }).Count -eq 1) 'Exact built 7-Zip SPL loaded'
+        Send-Keys '{END}'
+        Assert-True ((Read-FocusedFilename) -ceq $Fixture.Leaf) 'Exact Unicode collision member'
+        Assert-True ((Read-PanelPath).TrimEnd([char]92) -ceq $Fixture.Archive) 'Exact archive panel before F5'
+        Assert-True ((Get-FileHash -LiteralPath $Fixture.Target -Algorithm SHA256).Hash -ceq $Fixture.OldHash) 'Original destination before F5'
+        [SalamanderGuiNative]::PostVerifiedLargeCopyCommand($mainWindowHandle, [uint32]$process.Id)
+        Wait-Until {
+            if ($process.HasExited) { throw 'Host exited before overwrite copy confirmation.' }
+            [ZipHostDialogs]::TryConfirm($mainWindowHandle, [uint32]$process.Id, $false, $destination, '', $Fixture.Leaf)
+        } 'verified archive F5 copy dialog'
+        $decision = $SevenZipHostCase.Substring('Overwrite'.Length)
+        Wait-Until {
+            if ($process.HasExited) { throw 'Host exited before overwrite decision.' }
+            $errorText = [ZipHostDialogs]::ArchiveCopyError($mainWindowHandle, [uint32]$process.Id)
+            if ($errorText) { throw "Archive copy error before $decision : $errorText" }
+            [ZipHostDialogs]::TryArchiveOverwrite($mainWindowHandle, [uint32]$process.Id, $Fixture.Target, $Fixture.Leaf, $decision)
+        } "verified overwrite dialog and $decision decision"
+        Write-Host "Selected verified legacy overwrite decision: $decision"
+        Wait-Until {
+            if ($process.HasExited) { throw 'Host exited after overwrite decision.' }
+            $errorText = [ZipHostDialogs]::ArchiveCopyError($mainWindowHandle, [uint32]$process.Id)
+            if ($errorText) { throw "Archive copy error after $decision : $errorText" }
+            [SalamanderGuiNative]::IsWindowEnabled($mainWindowHandle) -and -not (Get-TestDialog)
+        } "7z overwrite operation finished after $decision" -TimeoutSecondsOverride 60
+        Wait-ForGuiResponsive
+        $expected = if ($decision -ceq 'Yes') { $Fixture.NewHash } else { $Fixture.OldHash }
+        $entries = @(Get-ChildItem -LiteralPath $destination -Force)
+        Assert-True ($entries.Count -eq 1 -and $entries[0].Name -ceq $Fixture.Leaf -and -not $entries[0].PSIsContainer) 'Exact target inventory; no staging or recovery residue'
+        Assert-True ((Get-FileHash -LiteralPath $Fixture.Target -Algorithm SHA256).Hash -ceq $expected) "Destination bytes after $decision"
+        Assert-True ((Get-FileHash -LiteralPath $Fixture.Archive -Algorithm SHA256).Hash -ceq $Fixture.ArchiveHash) 'Archive unchanged'
+        Assert-True ((Get-FileHash -LiteralPath $Fixture.Incoming -Algorithm SHA256).Hash -ceq $Fixture.NewHash) 'Independent incoming bytes unchanged'
+        Assert-True ((Get-FileHash -LiteralPath $Fixture.Guard -Algorithm SHA256).Hash -ceq $Fixture.GuardHash) 'Independent guard unchanged'
+        Assert-True ((Read-PanelPath).TrimEnd([char]92) -ceq $Fixture.Archive) 'Archive remains open'
+        Write-Host "PASS: real 7-Zip Unicode F5 collision $decision."
+    }
+    finally { Write-SevenZipOverwriteEvidence -Fixture $Fixture -Phase After }
+}

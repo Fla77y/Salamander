@@ -261,6 +261,75 @@ public static class ZipHostDialogs
         }
         return false;
     }
+    // IDD_OVERWRITE (src/lang/lang.rc): existing target first, incoming member second.
+    // The progress dialog can own the overwrite dialog; the root owner must be the test host.
+    private static bool ArchiveOverwriteMatch(IntPtr dlg, IntPtr main, uint pid, string target, string member)
+    {
+        if (!Dialog(dlg, main, pid) || Caption(dlg) != "Confirm File Overwrite") return false;
+        var oldName = Control(dlg, 181, pid, "Static");
+        var newName = Control(dlg, 183, pid, "Static");
+        return oldName != IntPtr.Zero && newName != IntPtr.Zero &&
+            String.Equals(Text(oldName), target, StringComparison.Ordinal) &&
+            String.Equals(Text(newName), member, StringComparison.Ordinal) &&
+            Control(dlg, 182, pid, "Static") != IntPtr.Zero &&
+            Control(dlg, 184, pid, "Static") != IntPtr.Zero &&
+            Control(dlg, 6, pid, "Button") != IntPtr.Zero &&
+            Control(dlg, 185, pid, "Button") != IntPtr.Zero &&
+            Control(dlg, 173, pid, "Button") != IntPtr.Zero &&
+            Control(dlg, 174, pid, "Button") != IntPtr.Zero &&
+            Control(dlg, 2, pid, "Button") != IntPtr.Zero;
+    }
+    public static bool TryArchiveOverwrite(IntPtr main, uint pid, string target, string member, string decision)
+    {
+        int id = decision == "Yes" ? 6 : decision == "Skip" ? 173 : decision == "Cancel" ? 2 : 0;
+        if (id == 0) throw new ArgumentException("Unknown overwrite decision.");
+        var candidates = new List<IntPtr>();
+        if (!EnumWindows((hwnd, arg) => {
+            if (Dialog(hwnd, main, pid)) candidates.Add(hwnd);
+            return true;
+        }, IntPtr.Zero)) throw new InvalidOperationException("Archive overwrite enumeration failed.");
+        IntPtr found = IntPtr.Zero;
+        foreach (var hwnd in candidates)
+        {
+            if (!ArchiveOverwriteMatch(hwnd, main, pid, target, member)) continue;
+            if (found != IntPtr.Zero) throw new InvalidOperationException("Ambiguous archive overwrite dialog.");
+            found = hwnd;
+        }
+        if (found == IntPtr.Zero) return false;
+        var button = Control(found, id, pid, "Button");
+        if (!ArchiveOverwriteMatch(found, main, pid, target, member) || button == IntPtr.Zero ||
+            Text(button).Replace("&", "") != decision || !IsWindowEnabled(button) || !IsWindowVisible(button) ||
+            !PostMessage(found, 0x0111, new IntPtr(id), button))
+            throw new InvalidOperationException("Verified archive overwrite decision failed.");
+        return true;
+    }
+    public static string ArchiveCopyError(IntPtr main, uint pid)
+    {
+        var candidates = new List<IntPtr>();
+        if (!EnumWindows((hwnd, arg) => {
+            if (Owned(hwnd, pid) && IsWindowVisible(hwnd) && IsWindowEnabled(hwnd) &&
+                GetAncestor(hwnd, 3) == main && hwnd != main) candidates.Add(hwnd);
+            return true;
+        }, IntPtr.Zero)) throw new InvalidOperationException("Archive error enumeration failed.");
+        foreach (var hwnd in candidates)
+        {
+            string title = Caption(hwnd);
+            if (!title.StartsWith("Copy Error", StringComparison.Ordinal)) continue;
+            var children = new List<IntPtr>();
+            EnumChildWindows(hwnd, (child, arg) => {
+                if (Owned(child, pid) && IsWindowVisible(child) && !IsClass(child, "Button")) children.Add(child);
+                return true;
+            }, IntPtr.Zero);
+            var lines = new List<string> { title };
+            foreach (var child in children)
+            {
+                string value = Text(child);
+                if (!String.IsNullOrWhiteSpace(value)) lines.Add(value);
+            }
+            return String.Join(" | ", lines);
+        }
+        return null;
+    }
     private static bool SamePath(string a, string b)
     {
         return String.Equals(a, b, StringComparison.OrdinalIgnoreCase);

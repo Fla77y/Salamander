@@ -62,6 +62,10 @@ im Branch/HEAD und arbeite nach dem aktuellen Übergabestand weiter.“
 Die Dateien sind die portable fachliche Wahrheit, keine behauptete
 plattformübergreifende automatische Speicherfunktion.
 
+## Verbindliche Anforderung 10 – vollständige Testautomatisierung
+
+Die aktuelle `Anforderungen.md` A10 gilt repositoryweit zusätzlich zu A0–A9. Keine neuen rein manuellen Testanleitungen als Ersatz für ausführbare Tests; vorhandene manuelle Fälle als Automatisierungslücken erfassen und schrittweise in selbstprüfende Runner überführen. GUI-Tests müssen tatsächliche Dialoge/Prozessidentitäten überprüfen; Fehlerdiagnose, Screenshots und unabhängige Daten-/Metadatenassertions automatisieren. Alle Spezialvoraussetzungen explizit dokumentieren und erforderliche SKIPs als Freigabeblockade behandeln. A8 bleibt unverändert. Jede Aufgabe prüft den Automatisierungsbedarf und registriert neue Fälle; keine nicht ausgeführten Prüfungen als PASS melden.
+
 ## Projektweite Testlücken und Arbeitsfortschritt
 
 **Pflichtlektüre bei Test-, Bugfix-, Unicode-/Langpfad-, Plugin-, WIC- und
