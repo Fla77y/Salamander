@@ -2,7 +2,7 @@
 
 > **Verbindlicher Arbeitskatalog für offene Qualitäts- und Release-Nachweise**
 >
-> Stand 2. Dezember 2026. RC2 auf `e93553b7` eingefroren: Vollregression 393/0/38 auf produktgleichem `bee38356`, Rebuild/Setup GREEN, Clean-VM vom Nutzer abschließend bestätigt (formale Nachweise offen). Weiterentwicklung: AUD-WORKER-0001 auf `72914546` Build/Standardtest GREEN, GUI F5/F6 Release und Debug je 2/2 PASS (Debug auf produktgleichem `b9ea812a`); physische ADS-/Zweivolumen-Abnahme offen (J-20261202-08/09). Release NO-GO. Historische Nachweise bleiben bei den jeweiligen Gap-IDs erhalten.
+> Stand 2. Dezember 2026. RC2 auf `e93553b7` eingefroren: Vollregression 393/0/38 auf produktgleichem `bee38356`, Rebuild/Setup GREEN, Clean-VM vom Nutzer abschließend bestätigt (formale Nachweise offen). Weiterentwicklung: AUD-WORKER-0001 auf `72914546` Build/Standardtest GREEN, GUI F5/F6 Release und Debug je 2/2 PASS (Debug auf produktgleichem `b9ea812a`); native reale Zweivolumenprobe GREEN auf `e5c7d8a` (55/55 ohne FAIL/SKIP), gezielte GUI-Worker-/ADS-Abnahme offen (J-20261202-10). Release NO-GO. Historische Nachweise bleiben bei den jeweiligen Gap-IDs erhalten.
 >
 > [Technische Maßnahmen und Abdeckungsverzeichnis](Code-Audit-und-Massnahmenkatalog-5.2.md) ergänzen die folgenden verbindlichen Abnahmebedingungen.
 >
@@ -964,6 +964,8 @@ und das echte zweite Volume sind noch ausstehend.**
 
 ### [ ] UP-04 – Kopieren/Bewegen über Volume- und Worker-Grenzen (**P0**, TEILBELEGT)
 
+**02.12.2026 – native reale Zweivolumenprobe GREEN auf `e5c7d8a`:** Standardtest 55/55 ohne FAIL/SKIP, Einzel-/Mehrfachmove bytegenau, Kollisionsschutz PASS; großer GUI-Worker-F6 und gezielte ADS-Parität/streamlose Ablehnung bleiben offen. Siehe J-20261202-10.
+
 **02.12.2026 – Debug-Gegenlauf GREEN auf `b9ea812a`:** 2/2 PASS, gemeinsam mit Release 4/4 GUI-Fälle; einmaliger read-only Clipboard-Retry erfolgreich. C:/D: NTFS, TEMP-Ausgabe fehlt; physische Cross-Volume-/ADS-Abnahme offen. Siehe J-20261202-09.
 
 **02.12.2026 – `72914546` GREEN:** Delta-Build/Standardtest und Release-GUI Unicode-Transfer/Multiselect 2/2 PASS; physischer Cross-Volume-Unterfall SKIP, gezielte ADS-Abnahme nicht belegt. Siehe J-20261202-08; keine Schließung.
@@ -1858,6 +1860,8 @@ Technische Maßnahmen: [AUD-TEST-PICTVIEW-0001](Code-Audit-und-Massnahmenkatalog
 
 ### [ ] QA-01 – Fehler-/Abbruch- und Sicherheitsmatrix (**P0**, OFFEN)
 
+**02.12.2026 – native reale Zweivolumenprobe GREEN auf `e5c7d8a`:** Standardtest 55/55 ohne FAIL/SKIP, Einzel-/Mehrfachmove bytegenau, Kollisionsschutz PASS; großer GUI-Worker-F6 und gezielte ADS-Parität/streamlose Ablehnung bleiben offen. Siehe J-20261202-10.
+
 **02.12.2026 – Debug-Gegenlauf GREEN auf `b9ea812a`:** 2/2 PASS, gemeinsam mit Release 4/4 GUI-Fälle; einmaliger read-only Clipboard-Retry erfolgreich. C:/D: NTFS, TEMP-Ausgabe fehlt; physische Cross-Volume-/ADS-Abnahme offen. Siehe J-20261202-09.
 
 **02.12.2026 – `72914546` GREEN:** Delta-Build/Standardtest und Release-GUI Unicode-Transfer/Multiselect 2/2 PASS; physischer Cross-Volume-Unterfall SKIP, gezielte ADS-Abnahme nicht belegt. Siehe J-20261202-08; keine Schließung.
@@ -1915,6 +1919,8 @@ Technische Maßnahmen: [AUD-TEST-PLUGIN-0001](Code-Audit-und-Massnahmenkatalog-5
   Ausschlüsse (WinAPI-/GUI-Boundaries).
 
 ### [ ] QA-03 – Wiederholbarkeit, GUI-Flakiness und Ressourcen (**P1**, TEILBELEGT)
+
+**02.12.2026 – native reale Zweivolumenprobe GREEN auf `e5c7d8a`:** Standardtest 55/55 ohne FAIL/SKIP, Einzel-/Mehrfachmove bytegenau, Kollisionsschutz PASS; großer GUI-Worker-F6 und gezielte ADS-Parität/streamlose Ablehnung bleiben offen. Siehe J-20261202-10.
 
 **02.12.2026 – Debug-Gegenlauf GREEN auf `b9ea812a`:** 2/2 PASS, gemeinsam mit Release 4/4 GUI-Fälle; einmaliger read-only Clipboard-Retry erfolgreich. C:/D: NTFS, TEMP-Ausgabe fehlt; physische Cross-Volume-/ADS-Abnahme offen. Siehe J-20261202-09.
 
