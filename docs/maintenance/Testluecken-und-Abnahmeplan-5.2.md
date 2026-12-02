@@ -2,6 +2,7 @@
 
 > **Verbindlicher Arbeitskatalog für offene Qualitäts- und Release-Nachweise**
 >
+> Vollregression am 02.12.2026 vom Nutzer als GREEN gemeldet, Detailnachweis ausstehend (J-20261202-33).
 > Aktueller Plugin-Nachweis: 02.12.2026, J-20261202-32, 154/154 auf `95d9e6c1`; Vollregression offen.
 > Historischer Stand 2. Dezember 2026, J-20261202-29. Debug-GUI-Positivfall des rekursiven NTFS-F6 auf `bdd45be9` GREEN. Der Release-Positivfall und beide Sicherheitsfälle sind auf `fdab56a3` belegt. Die ausgeführten Prüfungen decken den Transfer in ein frisches Ziel mit Standardoptionen und die sichere Ablehnung im getesteten Konfliktfall ab.
 > Frühere Nachweise vom 2. Dezember 2026. Standardtests auf `74447f7d` 55/55 ohne FAIL/SKIP, echte native Zweivolumenprobe PASS; positiver rekursiver F6-RED-Test ergänzt, Lauf noch offen (J-20261202-24). Rekursiver NTFS→NTFS-F6-Sicherheitsgegenlauf auf `1458f1ec` 2/2 GREEN, Standardtests GREEN (55 Planplätze, 1 nativer Teil-SKIP); vollständige native Rekursion offen (J-20261202-23). RC2 auf `e93553b7` eingefroren: Vollregression 393/0/38 auf produktgleichem `bee38356`, Rebuild/Setup GREEN, Clean-VM vom Nutzer abschließend bestätigt (formale Nachweise offen). Weiterentwicklung: AUD-WORKER-0001 auf `72914546` Build/Standardtest GREEN, GUI F5/F6 Release und Debug je 2/2 PASS (Debug auf produktgleichem `b9ea812a`); native reale Zweivolumenprobe GREEN auf `e5c7d8a` (55/55 ohne FAIL/SKIP), manueller rekursiver Verzeichnis-F6 RED (Win32 123), Sicherheitskorrektur in Legacy-Planung auf `2ad11e95` Debug/Release x64 buildverifiziert und Standardtest GREEN; positiver manueller Einzeldatei-ADS-F6 NTFS→NTFS GREEN auf produktgleichem `a0479f99`; NTFS→exFAT: streamfreier Positivfall GREEN im Release-Gegenlauf, isolierte ADS-Ablehnungsdiagnosen offen (J-20261202-14/15); rekursiver GUI-Sicherheitsgegenlauf und native rekursive Transfers offen. Release NO-GO. Historische Nachweise bleiben bei den jeweiligen Gap-IDs erhalten.
@@ -1995,6 +1996,8 @@ Technische Maßnahmen: [AUD-TEST-PLUGIN-0001](Code-Audit-und-Massnahmenkatalog-5
   Ausschlüsse (WinAPI-/GUI-Boundaries).
 
 ### [ ] QA-03 – Wiederholbarkeit, GUI-Flakiness und Ressourcen (**P1**, TEILBELEGT)
+
+**02.12.2026 – J-20261202-33.** Nutzer meldet den nach J-20261202-32 angeforderten `--test-all`-Lauf als GREEN. Vollständiges Log, JSON-Bericht, tatsächlich getesteter HEAD und PASS/FAIL/SKIP-Zahlen liegen noch nicht vor; deshalb nur Nutzermeldung, kein formal verifizierter Vollregressionsnachweis. GitHub-HEAD vor dieser Nachführung `9cf70f9c17483c6693a81a180848f93c810795e3`; Vergleich mit `95d9e6c1` bestätigt ausschließlich fünf Dokumentationsänderungen. Die Plugin-Einzelbelege 154/154 aus J-20261202-32 gelten weiterhin. Keine Gap-ID geschlossen; Release NO-GO.
 
 **02.12.2026 – `2ad11e95` Delta-Build und Standardtest GREEN:** 55 Planplätze, kein FAIL, ein zusätzlicher Cross-Volume-SKIP; rekursiver GUI-F6-Sicherheitsgegenlauf und ADS-Parität noch nicht ausgeführt. Siehe J-20261202-12; keine Schließung.
 
