@@ -15,7 +15,7 @@ $buildRoot = Join-Path $repository '.Build'
 $configuration = 'Release'
 $validOptions = @('--update', '--build', '--test', '--setup', '--run',
                   '--test-gui-large-unicode-copy', '--test-gui-large-unicode-parent-copy', '--test-gui-long-history', '--test-gui-long-clipboard', '--test-gui-viewer-reliability', '--test-gui-legacy-find', '--test-clipboard-snapshot',
-                  '--test-legacy-find-efs', '--test-legacy-find-near-limit', '--test-wer-build', '--test-cross-volume-ads',
+                  '--test-legacy-find-efs', '--test-legacy-find-near-limit', '--test-wer-build', '--test-cross-volume-ads', '--test-cross-volume-recursive-refusal',
                   '--debug', '--release', '--all', '--build-delta', '--build-clean', '--test-all', '--test-gui', '--test-gui-max-path', '--test-gui-baseline', '--test-gui-operations-baseline', '--test-gui-names', '--test-gui-unicode-rename', '--test-gui-unicode-recycle', '--test-gui-unicode-permanent-delete', '--test-gui-unicode-parent', '--test-recycle-restore', '--test-plugin-exports', '--test-zip-sfx', '--test-gui-zip-host', '--test-gui-zip-mutation', '--test-gui-7zip-host', '--test-gui-renamer', '--test-plugin-renamer', '--test-plugin-renamer-native', '--test-plugin-zip', '--test-plugin-7z', '--test-plugin-load', '--test-gui-row-identities', '--test-gui-unicode-multiselect', '--test-gui-unicode-directory-rename', '--test-gui-unicode-transfer', '--test-gui-unicode-transfer-collision', '--test-gui-bestfit', '--test-gui-name-collisions', '--test-gui-unsafe-unicode-operations', '--test-gui-unicode-find', '--test-gui-manual', '--test-gui-temp-delete', '--test-pictview', '--test-pictview-window', '--test-pictview-host', '--test-plugin-pictview', '--test-plugin-pictview-unicode', '--diagnose-gui', '--help', '-h', '/?')
 $requestedSet = [System.Collections.Generic.HashSet[string]]::new(
     [StringComparer]::OrdinalIgnoreCase)
@@ -84,6 +84,7 @@ Open Salamander – Verwaltung für Visual Studio 2026
   manage.cmd --test-recycle-restore  Opt-in: echten Unicode-F8-Papierkorb und verlustfreie Wiederherstellung prüfen
   manage.cmd --test-plugin-exports  x64-Debug/Release-Plugins auf PE-Exports und SDK-ABI prüfen (nur lesen)
   manage.cmd --test-plugin-load  Opt-in: reale Plugin-Manager-Initialisierung aller deklarierten Plugins inkl. UnRAR
+  manage.cmd --test-cross-volume-recursive-refusal  Opt-in: NTFS->NTFS F6-Verzeichnis-Sicherheitsabbruch; OPENSAL_RECURSIVE_TEST_DRIVE (Laufwerksbuchstabe)
   manage.cmd --test-cross-volume-ads  Opt-in: NTFS->exFAT/FAT32 F6; OPENSAL_ADS_TEST_DRIVE (Laufwerksbuchstabe), drei Fälle je Variante
   manage.cmd --test-gui-unicode-transfer  UTF-16-F5/F6 mit einem Dateieintrag prüfen
   manage.cmd --test-gui-unicode-transfer-collision  UTF-16-F5/F6-Zielkollision ohne Überschreiben prüfen
@@ -714,7 +715,7 @@ try {
         $hasManagedTests = @($requestedSet | Where-Object { $_ -like '--test*' }).Count -gt 0
         if ($hasManagedTests) {
             . (Join-Path $repository 'tools\release\Test-RunCollection.ps1')
-            Initialize-TestRun -CollectFailures:($requestedSet.Contains('--test-all') -or $requestedSet.Contains('--test-gui-renamer') -or $requestedSet.Contains('--test-plugin-renamer-native') -or $requestedSet.Contains('--test-cross-volume-ads')) -GuiTimingRoot (Join-Path $logDirectory 'gui-timings')
+            Initialize-TestRun -CollectFailures:($requestedSet.Contains('--test-all') -or $requestedSet.Contains('--test-gui-renamer') -or $requestedSet.Contains('--test-plugin-renamer-native') -or $requestedSet.Contains('--test-cross-volume-ads') -or $requestedSet.Contains('--test-cross-volume-recursive-refusal')) -GuiTimingRoot (Join-Path $logDirectory 'gui-timings')
         }
 
         if ($requestedSet.Contains('--test-all') -and $requestedSet.Contains('--test-gui-manual')) {
@@ -818,6 +819,16 @@ try {
                         Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $pluginContract,
                                                   '-BuildDirectory', (Get-VariantDirectory $pluginMode),
                                                   '-VisualStudioRoot', $vs)
+                    }
+                }
+            }
+            # Physical second NTFS volume: explicit opt-in.
+            if ($requestedSet.Contains('--test-cross-volume-recursive-refusal')) {
+                $recursiveRunner = Join-Path $repository 'tools\release\tests\Invoke-CrossVolumeRecursiveRefusal.ps1'
+                foreach ($recursiveMode in @(Get-AutomatedGuiModes -RequestedSet $requestedSet)) {
+                    Invoke-TestCase -Name "Cross-volume recursive F6 refusal $recursiveMode x64" -RequiresGuiSafety -Action {
+                        Invoke-Native 'pwsh.exe' @('-NoProfile','-File',$recursiveRunner,
+                            '-Configuration',$recursiveMode)
                     }
                 }
             }
@@ -1298,7 +1309,7 @@ try {
         if ($requestedSet.Contains('--test-all')) {
             Complete-TestRun -LogPath $logPath
         }
-        elseif ($requestedSet.Contains('--test-gui-renamer') -or $requestedSet.Contains('--test-plugin-renamer-native') -or $requestedSet.Contains('--test-cross-volume-ads')) {
+        elseif ($requestedSet.Contains('--test-gui-renamer') -or $requestedSet.Contains('--test-plugin-renamer-native') -or $requestedSet.Contains('--test-cross-volume-ads') -or $requestedSet.Contains('--test-cross-volume-recursive-refusal')) {
             # Publish every independently attempted Renamer case, including RED
             # outcomes, even without --test-all. A failure still blocks setup/run.
             Complete-TestRun -LogPath $logPath

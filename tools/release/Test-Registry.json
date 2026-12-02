@@ -38,6 +38,18 @@
       "Reason": "Physical cross-volume ADS GUI fixture and assertions; invoked only by explicit opt-in."
     },
     {
+      "Path": "tools/release/tests/CrossVolume-RecursiveRefusalGuiCase.ps1",
+      "Kind": "Helper",
+      "Owner": "tools/release/tests/Test-SalamanderGui-LongPaths.ps1",
+      "Reason": "Isolated physical two-volume recursive F6 safety fixture and assertions."
+    },
+    {
+      "Path": "tools/release/tests/Invoke-CrossVolumeRecursiveRefusal.ps1",
+      "Kind": "OptIn",
+      "Owner": "tools/Manage-Salamander.ps1",
+      "Reason": "Explicit authorization of second NTFS drive required."
+    },
+    {
       "Path": "tools/release/tests/Invoke-CrossVolumeAds.ps1",
       "Kind": "OptIn",
       "Owner": "tools/Manage-Salamander.ps1",
@@ -660,6 +672,12 @@
     "--test-pictview-window"
   ],
   "ScopeExclusions": [
+    {
+      "Name": "Cross-volume recursive F6 refusal",
+      "Option": "--test-cross-volume-recursive-refusal",
+      "Reason": "Explicitly authorized second NTFS test drive required (OPENSAL_RECURSIVE_TEST_DRIVE).",
+      "PerVariant": true
+    },
     {
       "Name": "Cross-volume ADS EmptyStream",
       "Option": "--test-cross-volume-ads",

@@ -34,6 +34,7 @@ param(
     [switch]$WicViewerVerified,
     [switch]$ShortUnicodeTransferOnly,
     [ValidateSet('EmptyStream','DataStream','NoStream')][string]$CrossVolumeAdsCase,
+    [switch]$CrossVolumeRecursiveRefusal,
     [switch]$ShortUnicodeTransferCollisionOnly,
     [switch]$ShortUnicodeBestFitOnly,
     [switch]$ShortUnicodeCollisionOnly,
@@ -87,6 +88,16 @@ if ($CrossVolumeAdsCase) {
         }
     }
     . (Join-Path $PSScriptRoot 'CrossVolume-AdsGuiCase.ps1')
+}
+if ($CrossVolumeRecursiveRefusal) {
+    if (-not $IsolatedConfiguration) { throw 'Recursive F6 safety test requires isolated configuration.' }
+    foreach ($parameter in $PSBoundParameters.Keys) {
+        if ($parameter -notin @('SalamanderExe','CrossVolumeRecursiveRefusal','IsolatedConfiguration','KeepFixture','TimeoutSeconds','StartupReadyTimeoutSeconds')) {
+            throw "Recursive F6 safety test is standalone; incompatible parameter: $parameter"
+        }
+    }
+    . (Join-Path $PSScriptRoot 'CrossVolume-AdsGuiCase.ps1')
+    . (Join-Path $PSScriptRoot 'CrossVolume-RecursiveRefusalGuiCase.ps1')
 }
 $testConfigurationId = $null
 $testConfigurationKey = $null
@@ -1172,6 +1183,47 @@ public static class SalamanderGuiNative
             throw new InvalidOperationException("Copy dialog button is not available");
         if (!PostMessageW(dialog, 0x0111, new UIntPtr((uint)id), button))
             throw new InvalidOperationException("Could not post owned copy dialog button");
+    }
+
+    // Legacy F6 confirmation: verify the actual dialog, its source
+    // subject and its own editable destination. Never send global Enter.
+    public static void ConfirmVerifiedRecursiveMove(
+        IntPtr main, uint pid, IntPtr dialog, string expectedName, string destination)
+    {
+        if (dialog == IntPtr.Zero || FindMainWindow(pid) != main ||
+            IsWindowEnabled(main) ||
+            FindLegacyModal(main, pid, "Move") != dialog ||
+            String.IsNullOrEmpty(destination) || destination.Length >= 260 ||
+            !destination.EndsWith("\\", StringComparison.Ordinal))
+            throw new InvalidOperationException("Unverified legacy recursive F6 confirmation");
+        IntPtr subject = VerifiedChild(dialog, pid, 209); // IDS_SUBJECT
+        IntPtr edit = VerifiedChild(dialog, pid, 210); // IDE_PATH
+        if (ClassName(edit) != "ComboBox" ||
+            ReadQuickRenameText(subject).IndexOf(expectedName, StringComparison.Ordinal) < 0)
+            throw new InvalidOperationException("Recursive F6 subject or destination control mismatch");
+        IntPtr result;
+        if (SendMessageTimeoutWriteText(edit, 0x000C, UIntPtr.Zero,
+                destination, 0x0002, 5000, out result) == IntPtr.Zero ||
+            result == IntPtr.Zero ||
+            !String.Equals(ReadQuickRenameText(edit), destination, StringComparison.Ordinal))
+            throw new InvalidOperationException("Recursive F6 destination was not accepted exactly");
+        if (FindLegacyModal(main, pid, "Move") != dialog)
+            throw new InvalidOperationException("Recursive F6 dialog changed");
+        PostOwnedCopyDialogButton(dialog, pid, 1);
+    }
+
+    public static void PostVerifiedRecursiveRefusalClose(
+        IntPtr dialog, IntPtr main, uint pid, string expectedText)
+    {
+        if (dialog == IntPtr.Zero || !IsWindow(dialog) ||
+            FindMainWindow(pid) != main || IsWindowEnabled(main) ||
+            FindLegacyModal(main, pid, "Unicode directory transfer") != dialog ||
+            !String.Equals(ReadCrossVolumeAdsDialogText(dialog, main, pid),
+                           expectedText, StringComparison.Ordinal))
+            throw new InvalidOperationException("Refusing to close an unverified recursive F6 warning");
+        if (!PostMessageW(dialog, 0x0010, UIntPtr.Zero, IntPtr.Zero))
+            throw new InvalidOperationException(
+                "Could not close recursive F6 warning: " + Marshal.GetLastWin32Error());
     }
 
     // The isolated test starts with '-p 2': right panel is active, and both
@@ -2331,6 +2383,9 @@ $passed = $false
 $script:adsTargetDir = $null
 $script:adsTargetVolumeId = $null
 $adsFixture = $null
+$recursiveFixture = $null
+$script:recursiveTargetDir = $null
+$script:recursiveTargetVolumeId = $null
 # Only successful observations are calibration input. Keep per-run files
 # separate so concurrent invocations cannot corrupt the timing history.
 $script:guiWaitSamples = [Collections.Generic.List[object]]::new()
@@ -4243,6 +4298,9 @@ try {
     if ($CrossVolumeAdsCase) {
         $adsFixture = Initialize-CrossVolumeAdsFixture -Case $CrossVolumeAdsCase
     }
+    if ($CrossVolumeRecursiveRefusal) {
+        $recursiveFixture = Initialize-CrossVolumeRecursiveFixture
+    }
     [IO.Directory]::CreateDirectory($source) | Out-Null
     Assert-True ($source.Length -lt 257) 'Short-path GUI baseline fixture is below MAX_PATH'
     if ($LegacyFindScenario -eq 'NearLimit') {
@@ -4385,7 +4443,7 @@ try {
         [IO.File]::WriteAllBytes((Join-Path $source $asciiName), $payload)
     }
     if (-not $RenamerHostCase -and -not $ZipHostEncryption -and -not $BaselineOnly -and -not $ShortOperationsOnly -and -not $LegacyFindScenario -and
-        -not $ShortUnicodeBestFitOnly -and -not $CrossVolumeAdsCase) {
+        -not $ShortUnicodeBestFitOnly -and -not $CrossVolumeAdsCase -and -not $CrossVolumeRecursiveRefusal) {
         # Independent Unicode-only fixture with a short total path.
         $unicodeShortFile = Join-Path $source $utfName
         [IO.File]::WriteAllBytes($unicodeShortFile, $payload)
@@ -4463,7 +4521,7 @@ try {
         -not $ShortUnicodeParentOnly -and
         -not $ShortUnicodeUnsafeOperationsOnly -and -not $ShortOperationsOnly -and
         -not $UnicodeFindOnly -and -not $LegacyFindScenario -and -not $MaximumPathOnly -and
-        -not $LargeUnicodeCopyOnly -and -not $CrossVolumeAdsCase -and
+        -not $LargeUnicodeCopyOnly -and -not $CrossVolumeAdsCase -and -not $CrossVolumeRecursiveRefusal -and
         -not $TemporaryDirectoryDeletionOnly) {
         [IO.Directory]::CreateDirectory($destination) | Out-Null
         [IO.Directory]::CreateDirectory($moveDir) | Out-Null
@@ -5499,6 +5557,12 @@ try {
         return
     }
 
+    if ($CrossVolumeRecursiveRefusal) {
+        Invoke-CrossVolumeRecursiveRefusal -Fixture $recursiveFixture
+        $passed = $true
+        return
+    }
+
     if ($CrossVolumeAdsCase) {
         Invoke-CrossVolumeAdsCase -Fixture $adsFixture
         $passed = $true
@@ -6317,6 +6381,19 @@ finally {
         }
         else { Write-Host "Diagnostic ADS target retained: $script:adsTargetDir" }
     }
+    if ($CrossVolumeRecursiveRefusal -and $null -ne $script:recursiveTargetDir) {
+        if ($passed -and $testConfigurationCleanupAllowed -and
+            -not $clipboardRestorationFailed -and -not $clipboardOwnerShutdownFailed -and -not $KeepFixture) {
+            try { Remove-CrossVolumeRecursiveTarget -Fixture $recursiveFixture }
+            catch {
+                $passed = $false
+                $KeepFixture = $true
+                Write-Warning "Recursive F6 cleanup failed; fixtures retained: $($_.Exception.Message)"
+                if ([string]::IsNullOrEmpty($primaryGuiFailure)) { $primaryGuiFailure = $_.Exception.Message }
+            }
+        }
+        else { Write-Host "Diagnostic recursive F6 target retained: $script:recursiveTargetDir" }
+    }
     # A failed F8 regression must not leave another GUID-owned temp tree.
     if (($passed -or $TemporaryDirectoryDeletionOnly) -and -not $KeepFixture) {
         try {
@@ -6362,6 +6439,9 @@ finally {
     catch { Write-Warning "GUI timing report unavailable: $($_.Exception.Message)" }
     if (($IsolatedConfiguration -or $ZipHostEncryption -or $RenamerHostCase) -and ($clipboardRestorationFailed -or -not $testConfigurationCleanupAllowed)) {
         throw ('Isolated GUI cleanup failed; acceptance cannot be reported as passed. Primary GUI failure: ' + $primaryGuiFailure)
+    }
+    if ($CrossVolumeRecursiveRefusal -and -not $passed -and $null -ne $recursiveFixture -and -not [string]::IsNullOrEmpty($primaryGuiFailure)) {
+        throw "Recursive F6 acceptance failed: $primaryGuiFailure"
     }
     if ($CrossVolumeAdsCase -and -not $passed -and $null -ne $adsFixture -and -not [string]::IsNullOrEmpty($primaryGuiFailure)) {
         throw "Cross-volume ADS acceptance failed: $primaryGuiFailure"

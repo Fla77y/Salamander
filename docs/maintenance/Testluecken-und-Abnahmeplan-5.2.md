@@ -968,6 +968,8 @@ und das echte zweite Volume sind noch ausstehend.**
 
 ### [ ] UP-04 – Kopieren/Bewegen über Volume- und Worker-Grenzen (**P0**, TEILBELEGT)
 
+**02.12.2026 – rekursiver NTFS→NTFS-F6-Sicherheitsgegenlauf automatisiert:** `--test-cross-volume-recursive-refusal`, pro Variante echte GUI mit explizitem zweitem NTFS-Volume, bestehendem Zielbaum, exaktem W-Warntext und unverändertem Datei-/Verzeichnis-/ADS-Inventar. Windows-Nachweis offen; J-20261202-20. Keine Schließung.
+
 **02.12.2026 – Standardtests auf `6822bb8b` GREEN:** 55 Planplätze, 0 FAIL, 1 nativer Teil-SKIP; ADS-Testtreiberkorrektur auch im Standardlauf bestätigt. Rekursiver Verzeichnis-F6-Sicherheitsgegenlauf offen; J-20261202-19. Keine Schließung.
 
 **02.12.2026 – ADS-F6-Matrix NTFS→exFAT auf `5ef89a96` GREEN:** 6 PASS / 0 FAIL / 0 SKIP, beide x64-Varianten, vier korrekte Ablehnungen einschließlich Dialogabschluss und unveränderter Haupt-/Nebenströme, zwei bytegleiche Moves ohne ADS; J-20261202-18. Gesamtparität und native Rekursion offen, keine Schließung.
@@ -1881,6 +1883,8 @@ Technische Maßnahmen: [AUD-TEST-PICTVIEW-0001](Code-Audit-und-Massnahmenkatalog
 ## 10. Weitere übergreifende Nachweise
 
 ### [ ] QA-01 – Fehler-/Abbruch- und Sicherheitsmatrix (**P0**, OFFEN)
+
+**02.12.2026 – rekursiver NTFS→NTFS-F6-Sicherheitsgegenlauf automatisiert:** `--test-cross-volume-recursive-refusal`, pro Variante echte GUI mit explizitem zweitem NTFS-Volume, bestehendem Zielbaum, exaktem W-Warntext und unverändertem Datei-/Verzeichnis-/ADS-Inventar. Windows-Nachweis offen; J-20261202-20. Keine Schließung.
 
 **02.12.2026 – Standardtests auf `6822bb8b` GREEN:** 55 Planplätze, 0 FAIL, 1 nativer Teil-SKIP; ADS-Testtreiberkorrektur auch im Standardlauf bestätigt. Rekursiver Verzeichnis-F6-Sicherheitsgegenlauf offen; J-20261202-19. Keine Schließung.
 
