@@ -2,7 +2,7 @@
 
 > **Verbindlicher Arbeitskatalog für offene Qualitäts- und Release-Nachweise**
 >
-> Stand 2. Dezember 2026. RC2 auf `e93553b7` eingefroren: Vollregression 393/0/38 auf produktgleichem `bee38356`, Rebuild/Setup GREEN, Clean-VM vom Nutzer abschließend bestätigt (formale Nachweise offen). Weiterentwicklung: AUD-WORKER-0001 auf `72914546` Build/Standardtest GREEN, GUI F5/F6 Release und Debug je 2/2 PASS (Debug auf produktgleichem `b9ea812a`); native reale Zweivolumenprobe GREEN auf `e5c7d8a` (55/55 ohne FAIL/SKIP), manueller rekursiver Verzeichnis-F6 RED (Win32 123), Sicherheitskorrektur in Legacy-Planung auf `2ad11e95` Debug/Release x64 buildverifiziert und Standardtest GREEN; positiver manueller Einzeldatei-ADS-F6 NTFS→NTFS GREEN auf produktgleichem `a0479f99`; streamloser Negativtest, rekursiver GUI-Sicherheitsgegenlauf und native rekursive Transfers offen (J-20261202-13). Release NO-GO. Historische Nachweise bleiben bei den jeweiligen Gap-IDs erhalten.
+> Stand 2. Dezember 2026. RC2 auf `e93553b7` eingefroren: Vollregression 393/0/38 auf produktgleichem `bee38356`, Rebuild/Setup GREEN, Clean-VM vom Nutzer abschließend bestätigt (formale Nachweise offen). Weiterentwicklung: AUD-WORKER-0001 auf `72914546` Build/Standardtest GREEN, GUI F5/F6 Release und Debug je 2/2 PASS (Debug auf produktgleichem `b9ea812a`); native reale Zweivolumenprobe GREEN auf `e5c7d8a` (55/55 ohne FAIL/SKIP), manueller rekursiver Verzeichnis-F6 RED (Win32 123), Sicherheitskorrektur in Legacy-Planung auf `2ad11e95` Debug/Release x64 buildverifiziert und Standardtest GREEN; positiver manueller Einzeldatei-ADS-F6 NTFS→NTFS GREEN auf produktgleichem `a0479f99`; NTFS→exFAT: ADS-Quellen unverändert, streamfreier Positivfall nicht verschoben, GUI-Fehlerdiagnose offen (J-20261202-14); rekursiver GUI-Sicherheitsgegenlauf und native rekursive Transfers offen. Release NO-GO. Historische Nachweise bleiben bei den jeweiligen Gap-IDs erhalten.
 >
 > [Technische Maßnahmen und Abdeckungsverzeichnis](Code-Audit-und-Massnahmenkatalog-5.2.md) ergänzen die folgenden verbindlichen Abnahmebedingungen.
 >
@@ -968,6 +968,8 @@ und das echte zweite Volume sind noch ausstehend.**
 
 ### [ ] UP-04 – Kopieren/Bewegen über Volume- und Worker-Grenzen (**P0**, TEILBELEGT)
 
+**02.12.2026 – NTFS→exFAT-Teilbefund:** alle drei Quellen unverändert, kein Ziel; ADS-Negativendzustände erwartungsgemäß, streamfreier Positivfall nicht erfüllt. GUI-Ursache nicht belegt; gezielter Gegenlauf mit Dialogdiagnose erforderlich. Siehe J-20261202-14.
+
 **02.12.2026 – manueller ADS-Einzeldatei-F6 GREEN auf `a0479f99`:** 18 MiB C:→D: bytegleicher Hauptstrom, EmptyStream 0 Bytes und TestData 10 Bytes erhalten; Quelle fehlt. Streamloser Negativtest und rekursive Transferabnahme offen. Siehe J-20261202-13; keine Schließung.
 
 **02.12.2026 – `2ad11e95` Delta-Build und Standardtest GREEN:** 55 Planplätze, kein FAIL, ein zusätzlicher Cross-Volume-SKIP; rekursiver GUI-F6-Sicherheitsgegenlauf und ADS-Parität noch nicht ausgeführt. Siehe J-20261202-12; keine Schließung.
@@ -1869,6 +1871,8 @@ Technische Maßnahmen: [AUD-TEST-PICTVIEW-0001](Code-Audit-und-Massnahmenkatalog
 ## 10. Weitere übergreifende Nachweise
 
 ### [ ] QA-01 – Fehler-/Abbruch- und Sicherheitsmatrix (**P0**, OFFEN)
+
+**02.12.2026 – NTFS→exFAT-Teilbefund:** alle drei Quellen unverändert, kein Ziel; ADS-Negativendzustände erwartungsgemäß, streamfreier Positivfall nicht erfüllt. GUI-Ursache nicht belegt; gezielter Gegenlauf mit Dialogdiagnose erforderlich. Siehe J-20261202-14.
 
 **02.12.2026 – manueller ADS-Einzeldatei-F6 GREEN auf `a0479f99`:** 18 MiB C:→D: bytegleicher Hauptstrom, EmptyStream 0 Bytes und TestData 10 Bytes erhalten; Quelle fehlt. Streamloser Negativtest und rekursive Transferabnahme offen. Siehe J-20261202-13; keine Schließung.
 
