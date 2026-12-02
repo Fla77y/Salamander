@@ -1,6 +1,7 @@
 # Salamander 5.2 – Testlücken, Nachweise und Abnahmeplan
 
 > **Verbindlicher Arbeitskatalog für offene Qualitäts- und Release-Nachweise**
+> J-20261203-07: Rebuild/Setup GREEN auf bb170dcf; Installer-/VM-Nachweise offen.
 > J-20261203-06: alle bisher ausführbaren Funktions-Opt-ins GREEN; kumulativ 440/0/9, keine neue Vollregression.
 > J-20261203-05: EFS-Attributfilter Debug/Release GREEN; kumulativ 429/0/20.
 > J-20261203-04: NearLimit Debug/Release GREEN; kumulativ 427/0/22.
@@ -1619,6 +1620,8 @@ Technische Maßnahmen: [AUD-PKG-0001](Code-Audit-und-Massnahmenkatalog-5.2.md#au
   `tools/release/tests/Test-ReleasePublicArtifact.ps1`.
 
 ### [ ] PKG-03 – Saubere Windows-11-VM: portable Variante (**P0**, TEILBELEGT)
+
+**03.12.2026 – J-20261203-07 (PKG-01/02/03/04/05 / AUD-PKG-0001 / MGMT-03; A5/A10).** Nutzertranskript `manage-20261203-003348-141-6f7d5f.log`, `--build --setup`, sauberer HEAD `bb170dcfeaf8db436cbae2fcb58f2ae109b21527`, 00:33:48–00:38:34, Laufzeit 286,115 s. Rebuild Debug/Release x64, 11 Win32 ZIP-SFX-Sprachpakete, SHA256-gepinnter UnRAR-7.2.7-Quellbuild, beide Produktversions-/PictView-Exportprüfungen, 32 HTML-Help-Projekte und Paketierung mit SkipBuild GREEN. Neuer UnRAR-DLL-SHA256 `F8DB42E824B8873BA8F66755A2EB439FE9E1785AB5ABA3F03852887EBC7734B2` in beiden Varianten und Stages. Zwei protokollierte nichtfatale `The pipeline has been stopped`-Meldungen vor erfolgreichen PictView-Exportprüfungen; kein abgebrochener Gesamtbuild. Je 33 SPLs und 40 Sidecars byteidentisch, Debug 63 PE/409 Nutzdateien, Release 52 PE/279 Nutzdateien, unabhängiger Release-Pfadvertrag 280 inkl. Manifest, Herkunftshashes und extrahierte 7z-Manifestprüfung PASS. Vier Artefakte in .Build/dist: Debug-Setup 36701695, Debug-7z 31796712, Release-Setup 7977310, Release-7z 5940789 Bytes. Inno Setup 6.7.4 meldet Non-commercial use only; keine Lizenz- oder Signaturfreigabe. WinSCP weiterhin nicht ausgeliefert, NOT_ASSESSED/NOT_TESTED keine Funktionsnachweise. Keine äußeren Artefakthashes im Transcript, kein ausgeführter Installer/VM-Lauf und kein Start neu gebauter Module nach diesem Rebuild belegt; kumulativer Stand 440/0/9 bleibt Quellstandnachweis, keine neue Vollregression auf neuen Binaries. Nächster Schritt `Test-ReleaseChecksumManifest.ps1 -DistributionDirectory .Build/dist` und Ausgabe SHA256SUMS-Release.txt, dann vorhandene automatisierte `Test-ReleaseInstaller.ps1 -InstallerPath ... -PortableDirectory ...` ausschließlich auf separater sauberer entbehrlicher Windows-11-x64-VM ohne bestehende 5.2-Installation (feste Inno AppId), mit vorab verifiziertem/extrahiertem Release-Archiv und PowerShell 7.4+; vorhandene Prüfung ist Silent-Install/Dateisatz/Bytevergleich/Entfernung der EXE, keine volle interaktive VM-Abnahme. Fehlende automatische Funktions-/Upgrade-/Shortcut-/Rollback-Prüfungen gemäß A10 bleiben zu implementieren. Keine Produkt-/Teständerung, keine Gap-ID geschlossen, RC2 unverändert, Release NO-GO.
 
 **02.12.2026 – RC2:** Nutzer bestätigt abschließend „Alles in Ordnung“; separate VM-Hash-/OS-/Upgrade-Nachweise fehlen; siehe J-20261202-06, keine Schließung.
 
