@@ -261,11 +261,21 @@ public static class ZipHostDialogs
         }
         return false;
     }
+    // Cross-process GetWindowTextW reads the cached top-level caption without
+    // sending WM_GETTEXT into a progress window or a closing modal dialog.
+    [DllImport("user32.dll", CharSet=CharSet.Unicode, EntryPoint="GetWindowTextW")]
+    private static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int capacity);
+    private static string ArchiveWindowCaption(IntPtr hwnd)
+    {
+        var title = new StringBuilder(512);
+        GetWindowText(hwnd, title, title.Capacity);
+        return title.ToString();
+    }
     // IDD_OVERWRITE (src/lang/lang.rc): existing target first, incoming member second.
     // The progress dialog can own the overwrite dialog; the root owner must be the test host.
     private static bool ArchiveOverwriteMatch(IntPtr dlg, IntPtr main, uint pid, string target, string member)
     {
-        if (!Dialog(dlg, main, pid) || Caption(dlg) != "Confirm File Overwrite") return false;
+        if (!Dialog(dlg, main, pid) || ArchiveWindowCaption(dlg) != "Confirm File Overwrite") return false;
         var oldName = Control(dlg, 181, pid, "Static");
         var newName = Control(dlg, 183, pid, "Static");
         return oldName != IntPtr.Zero && newName != IntPtr.Zero &&
@@ -313,18 +323,30 @@ public static class ZipHostDialogs
         }, IntPtr.Zero)) throw new InvalidOperationException("Archive error enumeration failed.");
         foreach (var hwnd in candidates)
         {
-            string title = Caption(hwnd);
+            string title = ArchiveWindowCaption(hwnd);
             if (!title.StartsWith("Copy Error", StringComparison.Ordinal)) continue;
+            if (!Owned(hwnd, pid) || GetAncestor(hwnd, 3) != main ||
+                !IsWindowVisible(hwnd) || !IsWindowEnabled(hwnd)) continue;
             var children = new List<IntPtr>();
             EnumChildWindows(hwnd, (child, arg) => {
-                if (Owned(child, pid) && IsWindowVisible(child) && !IsClass(child, "Button")) children.Add(child);
+                if (Owned(child, pid) && IsWindowVisible(child) && IsClass(child, "Static")) children.Add(child);
                 return true;
             }, IntPtr.Zero);
             var lines = new List<string> { title };
             foreach (var child in children)
             {
-                string value = Text(child);
-                if (!String.IsNullOrWhiteSpace(value)) lines.Add(value);
+                if (!Owned(child, pid) || GetAncestor(child, 3) != main) continue;
+                try
+                {
+                    string value = Text(child);
+                    if (!String.IsNullOrWhiteSpace(value)) lines.Add(value);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    // The verified error itself still fails the test, even
+                    // if one diagnostic label cannot be read.
+                    lines.Add("Error detail unavailable: " + ex.Message);
+                }
             }
             return String.Join(" | ", lines);
         }

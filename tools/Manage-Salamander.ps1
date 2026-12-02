@@ -627,7 +627,7 @@ function Run-Tests {
     if (-not $script:PlanningTestRun) {
         Write-Warning ('Die Dateisystemtests prüfen Windows/.NET und isolierte ' +
                        'C++-Funktionen. Salamanders GUI, Dateitransfers und ' +
-                       'Plugins müssen zusätzlich manuell an Testdaten geprüft werden.')
+                       'Plugins müssen zusätzlich mit den automatisierten GUI-/Plugin-Tests geprüft werden (A10).')
     }
 }
 
@@ -716,7 +716,7 @@ try {
         $hasManagedTests = @($requestedSet | Where-Object { $_ -like '--test*' }).Count -gt 0
         if ($hasManagedTests) {
             . (Join-Path $repository 'tools\release\Test-RunCollection.ps1')
-            Initialize-TestRun -CollectFailures:($requestedSet.Contains('--test-all') -or $requestedSet.Contains('--test-gui-renamer') -or $requestedSet.Contains('--test-plugin-renamer-native') -or $requestedSet.Contains('--test-cross-volume-ads') -or $requestedSet.Contains('--test-cross-volume-recursive-refusal') -or $requestedSet.Contains('--test-cross-volume-recursive-move')) -GuiTimingRoot (Join-Path $logDirectory 'gui-timings')
+            Initialize-TestRun -CollectFailures:($requestedSet.Contains('--test-all') -or $requestedSet.Contains('--test-gui-7zip-host') -or $requestedSet.Contains('--test-gui-renamer') -or $requestedSet.Contains('--test-plugin-renamer-native') -or $requestedSet.Contains('--test-cross-volume-ads') -or $requestedSet.Contains('--test-cross-volume-recursive-refusal') -or $requestedSet.Contains('--test-cross-volume-recursive-move')) -GuiTimingRoot (Join-Path $logDirectory 'gui-timings')
         }
 
         if ($requestedSet.Contains('--test-all') -and $requestedSet.Contains('--test-gui-manual')) {

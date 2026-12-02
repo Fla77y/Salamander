@@ -1292,3 +1292,19 @@ if (-not $mutationList.Success -or $mutationList.Value -notmatch
     throw '7-Zip delete/update must reject an unsuccessful or oversized item count before allocating the archive item list.'
 }
 Write-Host 'PASS: 7-Zip delete/update rejects invalid counts before building a mutation list.'
+
+# Compile the actual archive dialog interop and guard the nonblocking caption
+# filter: unrelated windows must never receive synchronous WM_GETTEXT.
+$zipSource = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Zip-HostGuiCase.ps1'))
+$zipInterop = [regex]::Match($zipSource, '(?s)Add-Type -TypeDefinition @''\r?\n(.*?)\r?\n''@')
+if (-not $zipInterop.Success) { throw 'Archive interop source missing.' }
+Add-Type -TypeDefinition $zipInterop.Groups[1].Value -ErrorAction Stop
+$archiveError = [regex]::Match($zipInterop.Groups[1].Value, '(?s)public static string ArchiveCopyError\(.*?(?=private static bool SamePath)')
+$archiveCaption = [regex]::Match($zipInterop.Groups[1].Value, '(?s)private static string ArchiveWindowCaption\(.*?(?=// IDD_OVERWRITE)')
+if (-not $archiveError.Success -or $archiveError.Value -notmatch 'string title = ArchiveWindowCaption\(hwnd\);' -or
+    $archiveError.Value -match 'string title = Caption\(hwnd\);' -or
+    -not $archiveCaption.Success -or $archiveCaption.Value -notmatch 'GetWindowText\(hwnd, title, title.Capacity\)' -or
+    $archiveCaption.Value -match 'ReadText|SendMessageTimeout') {
+    throw 'Archive error enumeration must use cached top-level window captions.'
+}
+Write-Host 'PASS: archive dialog interop compiles; error diagnosis filters cached captions before bounded label reads.'
