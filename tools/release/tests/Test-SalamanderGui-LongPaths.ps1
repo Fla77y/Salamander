@@ -35,6 +35,7 @@ param(
     [switch]$ShortUnicodeTransferOnly,
     [ValidateSet('EmptyStream','DataStream','NoStream')][string]$CrossVolumeAdsCase,
     [switch]$CrossVolumeRecursiveRefusal,
+    [switch]$CrossVolumeRecursiveMove,
     [switch]$ShortUnicodeTransferCollisionOnly,
     [switch]$ShortUnicodeBestFitOnly,
     [switch]$ShortUnicodeCollisionOnly,
@@ -98,6 +99,17 @@ if ($CrossVolumeRecursiveRefusal) {
     }
     . (Join-Path $PSScriptRoot 'CrossVolume-AdsGuiCase.ps1')
     . (Join-Path $PSScriptRoot 'CrossVolume-RecursiveRefusalGuiCase.ps1')
+}
+if ($CrossVolumeRecursiveMove) {
+    if (-not $IsolatedConfiguration) { throw 'Recursive F6 move test requires isolated configuration.' }
+    foreach ($parameter in $PSBoundParameters.Keys) {
+        if ($parameter -notin @('SalamanderExe','CrossVolumeRecursiveMove','IsolatedConfiguration','KeepFixture','TimeoutSeconds','StartupReadyTimeoutSeconds')) {
+            throw "Recursive F6 move test is standalone; incompatible parameter: $parameter"
+        }
+    }
+    . (Join-Path $PSScriptRoot 'CrossVolume-AdsGuiCase.ps1')
+    . (Join-Path $PSScriptRoot 'CrossVolume-RecursiveRefusalGuiCase.ps1')
+    . (Join-Path $PSScriptRoot 'CrossVolume-RecursiveMoveGuiCase.ps1')
 }
 $testConfigurationId = $null
 $testConfigurationKey = $null
@@ -4301,6 +4313,9 @@ try {
     if ($CrossVolumeRecursiveRefusal) {
         $recursiveFixture = Initialize-CrossVolumeRecursiveFixture
     }
+    if ($CrossVolumeRecursiveMove) {
+        $recursiveFixture = Initialize-CrossVolumeRecursiveMoveFixture
+    }
     [IO.Directory]::CreateDirectory($source) | Out-Null
     Assert-True ($source.Length -lt 257) 'Short-path GUI baseline fixture is below MAX_PATH'
     if ($LegacyFindScenario -eq 'NearLimit') {
@@ -4443,7 +4458,7 @@ try {
         [IO.File]::WriteAllBytes((Join-Path $source $asciiName), $payload)
     }
     if (-not $RenamerHostCase -and -not $ZipHostEncryption -and -not $BaselineOnly -and -not $ShortOperationsOnly -and -not $LegacyFindScenario -and
-        -not $ShortUnicodeBestFitOnly -and -not $CrossVolumeAdsCase -and -not $CrossVolumeRecursiveRefusal) {
+        -not $ShortUnicodeBestFitOnly -and -not $CrossVolumeAdsCase -and -not $CrossVolumeRecursiveRefusal -and -not $CrossVolumeRecursiveMove) {
         # Independent Unicode-only fixture with a short total path.
         $unicodeShortFile = Join-Path $source $utfName
         [IO.File]::WriteAllBytes($unicodeShortFile, $payload)
@@ -4521,7 +4536,7 @@ try {
         -not $ShortUnicodeParentOnly -and
         -not $ShortUnicodeUnsafeOperationsOnly -and -not $ShortOperationsOnly -and
         -not $UnicodeFindOnly -and -not $LegacyFindScenario -and -not $MaximumPathOnly -and
-        -not $LargeUnicodeCopyOnly -and -not $CrossVolumeAdsCase -and -not $CrossVolumeRecursiveRefusal -and
+        -not $LargeUnicodeCopyOnly -and -not $CrossVolumeAdsCase -and -not $CrossVolumeRecursiveRefusal -and -not $CrossVolumeRecursiveMove -and
         -not $TemporaryDirectoryDeletionOnly) {
         [IO.Directory]::CreateDirectory($destination) | Out-Null
         [IO.Directory]::CreateDirectory($moveDir) | Out-Null
@@ -5562,6 +5577,11 @@ try {
         $passed = $true
         return
     }
+    if ($CrossVolumeRecursiveMove) {
+        Invoke-CrossVolumeRecursiveMove -Fixture $recursiveFixture
+        $passed = $true
+        return
+    }
 
     if ($CrossVolumeAdsCase) {
         Invoke-CrossVolumeAdsCase -Fixture $adsFixture
@@ -6394,6 +6414,19 @@ finally {
         }
         else { Write-Host "Diagnostic recursive F6 target retained: $script:recursiveTargetDir" }
     }
+    if ($CrossVolumeRecursiveMove -and $null -ne $script:recursiveTargetDir) {
+        if ($passed -and $testConfigurationCleanupAllowed -and
+            -not $clipboardRestorationFailed -and -not $clipboardOwnerShutdownFailed -and -not $KeepFixture) {
+            try { Remove-CrossVolumeRecursiveMoveTarget -Fixture $recursiveFixture }
+            catch {
+                $passed = $false
+                $KeepFixture = $true
+                Write-Warning "Recursive F6 move cleanup failed; fixtures retained: $($_.Exception.Message)"
+                if ([string]::IsNullOrEmpty($primaryGuiFailure)) { $primaryGuiFailure = $_.Exception.Message }
+            }
+        }
+        else { Write-Host "Diagnostic recursive F6 move target retained: $script:recursiveTargetDir" }
+    }
     # A failed F8 regression must not leave another GUID-owned temp tree.
     if (($passed -or $TemporaryDirectoryDeletionOnly) -and -not $KeepFixture) {
         try {
@@ -6442,6 +6475,9 @@ finally {
     }
     if ($CrossVolumeRecursiveRefusal -and -not $passed -and $null -ne $recursiveFixture -and -not [string]::IsNullOrEmpty($primaryGuiFailure)) {
         throw "Recursive F6 acceptance failed: $primaryGuiFailure"
+    }
+    if ($CrossVolumeRecursiveMove -and -not $passed -and $null -ne $recursiveFixture -and -not [string]::IsNullOrEmpty($primaryGuiFailure)) {
+        throw "Recursive F6 move acceptance failed: $primaryGuiFailure"
     }
     if ($CrossVolumeAdsCase -and -not $passed -and $null -ne $adsFixture -and -not [string]::IsNullOrEmpty($primaryGuiFailure)) {
         throw "Cross-volume ADS acceptance failed: $primaryGuiFailure"

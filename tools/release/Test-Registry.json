@@ -50,6 +50,18 @@
       "Reason": "Explicit authorization of second NTFS drive required."
     },
     {
+      "Path": "tools/release/tests/CrossVolume-RecursiveMoveGuiCase.ps1",
+      "Kind": "Helper",
+      "Owner": "tools/release/tests/Test-SalamanderGui-LongPaths.ps1",
+      "Reason": "Independent positive recursive UTF-16 F6 fixture and inventory assertions."
+    },
+    {
+      "Path": "tools/release/tests/Invoke-CrossVolumeRecursiveMove.ps1",
+      "Kind": "OptIn",
+      "Owner": "tools/Manage-Salamander.ps1",
+      "Reason": "Explicit authorization of second NTFS drive required."
+    },
+    {
       "Path": "tools/release/tests/Invoke-CrossVolumeAds.ps1",
       "Kind": "OptIn",
       "Owner": "tools/Manage-Salamander.ps1",
@@ -675,6 +687,12 @@
     {
       "Name": "Cross-volume recursive F6 refusal",
       "Option": "--test-cross-volume-recursive-refusal",
+      "Reason": "Explicitly authorized second NTFS test drive required (OPENSAL_RECURSIVE_TEST_DRIVE).",
+      "PerVariant": true
+    },
+    {
+      "Name": "Cross-volume recursive F6 move",
+      "Option": "--test-cross-volume-recursive-move",
       "Reason": "Explicitly authorized second NTFS test drive required (OPENSAL_RECURSIVE_TEST_DRIVE).",
       "PerVariant": true
     },
