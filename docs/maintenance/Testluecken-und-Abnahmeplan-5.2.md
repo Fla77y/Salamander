@@ -968,6 +968,8 @@ und das echte zweite Volume sind noch ausstehend.**
 
 ### [ ] UP-04 – Kopieren/Bewegen über Volume- und Worker-Grenzen (**P0**, TEILBELEGT)
 
+**02.12.2026 – physische ADS-F6-Matrix automatisiert:** drei getrennte Opt-in-GUI-Fälle je Variante, Parser-/Windows-GREEN offen; J-20261202-16, keine Schließung.
+
 **02.12.2026 – NTFS→exFAT streamfreier Einzeldatei-F6 GREEN (Release x64):** Quelle entfernt, exakter Zielname und SHA256 unverändert auf produktgleichem `8bd73125`. Frühere Ursache unbewiesen; beide ADS-Negativfälle mit konkreten GUI-Meldungen und erhaltenen Streams separat prüfen. Siehe J-20261202-15; keine Schließung.
 
 **02.12.2026 – NTFS→exFAT-Teilbefund:** alle drei Quellen unverändert, kein Ziel; ADS-Negativendzustände erwartungsgemäß, streamfreier Positivfall nicht erfüllt. GUI-Ursache nicht belegt; gezielter Gegenlauf mit Dialogdiagnose erforderlich. Siehe J-20261202-14.
@@ -1873,6 +1875,8 @@ Technische Maßnahmen: [AUD-TEST-PICTVIEW-0001](Code-Audit-und-Massnahmenkatalog
 ## 10. Weitere übergreifende Nachweise
 
 ### [ ] QA-01 – Fehler-/Abbruch- und Sicherheitsmatrix (**P0**, OFFEN)
+
+**02.12.2026 – physische ADS-F6-Matrix automatisiert:** drei getrennte Opt-in-GUI-Fälle je Variante, Parser-/Windows-GREEN offen; J-20261202-16, keine Schließung.
 
 **02.12.2026 – NTFS→exFAT streamfreier Einzeldatei-F6 GREEN (Release x64):** Quelle entfernt, exakter Zielname und SHA256 unverändert auf produktgleichem `8bd73125`. Frühere Ursache unbewiesen; beide ADS-Negativfälle mit konkreten GUI-Meldungen und erhaltenen Streams separat prüfen. Siehe J-20261202-15; keine Schließung.
 

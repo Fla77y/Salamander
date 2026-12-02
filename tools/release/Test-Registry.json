@@ -32,6 +32,18 @@
       "Reason": ""
     },
     {
+      "Path": "tools/release/tests/CrossVolume-AdsGuiCase.ps1",
+      "Kind": "Helper",
+      "Owner": "tools/release/tests/Test-SalamanderGui-LongPaths.ps1",
+      "Reason": "Physical cross-volume ADS GUI fixture and assertions; invoked only by explicit opt-in."
+    },
+    {
+      "Path": "tools/release/tests/Invoke-CrossVolumeAds.ps1",
+      "Kind": "OptIn",
+      "Owner": "tools/Manage-Salamander.ps1",
+      "Reason": "Physical exFAT/FAT32 test drive requires explicit authorization."
+    },
+    {
       "Path": "tools/release/tests/Invoke-IsolatedLongPaths.ps1",
       "Kind": "Automatic",
       "Owner": "tools/Manage-Salamander.ps1",
@@ -648,6 +660,24 @@
     "--test-pictview-window"
   ],
   "ScopeExclusions": [
+    {
+      "Name": "Cross-volume ADS EmptyStream",
+      "Option": "--test-cross-volume-ads",
+      "Reason": "Explicitly authorized exFAT/FAT32 test drive required (OPENSAL_ADS_TEST_DRIVE).",
+      "PerVariant": true
+    },
+    {
+      "Name": "Cross-volume ADS DataStream",
+      "Option": "--test-cross-volume-ads",
+      "Reason": "Explicitly authorized exFAT/FAT32 test drive required (OPENSAL_ADS_TEST_DRIVE).",
+      "PerVariant": true
+    },
+    {
+      "Name": "Cross-volume ADS NoStream",
+      "Option": "--test-cross-volume-ads",
+      "Reason": "Explicitly authorized exFAT/FAT32 test drive required (OPENSAL_ADS_TEST_DRIVE).",
+      "PerVariant": true
+    },
     {
       "Name": "Recycle restore: short file",
       "Option": "--test-recycle-restore",

@@ -33,6 +33,7 @@ param(
     [switch]$PluginLoadSmokeOnly,
     [switch]$WicViewerVerified,
     [switch]$ShortUnicodeTransferOnly,
+    [ValidateSet('EmptyStream','DataStream','NoStream')][string]$CrossVolumeAdsCase,
     [switch]$ShortUnicodeTransferCollisionOnly,
     [switch]$ShortUnicodeBestFitOnly,
     [switch]$ShortUnicodeCollisionOnly,
@@ -77,6 +78,15 @@ if (($LegacyFindScenario -or $LongNavigationHistoryOnly -or $LongClipboardMoveOn
 }
 if (($LegacyFindScenario -eq 'EncryptedFixture') -ne [bool]$LegacyFindEncryptedFixture) {
     throw 'EncryptedFixture requires -LegacyFindEncryptedFixture with an existing disposable EFS file.'
+}
+if ($CrossVolumeAdsCase) {
+    if (-not $IsolatedConfiguration) { throw 'Cross-volume ADS requires isolated configuration.' }
+    foreach ($parameter in $PSBoundParameters.Keys) {
+        if ($parameter -notin @('SalamanderExe','CrossVolumeAdsCase','IsolatedConfiguration','KeepFixture','TimeoutSeconds','StartupReadyTimeoutSeconds')) {
+            throw "Cross-volume ADS is standalone; incompatible parameter: $parameter"
+        }
+    }
+    . (Join-Path $PSScriptRoot 'CrossVolume-AdsGuiCase.ps1')
 }
 $testConfigurationId = $null
 $testConfigurationKey = $null
@@ -124,7 +134,7 @@ if ($ZipHostEncryption -and (-not $ZipHostSevenZip -or $IsolatedConfiguration -o
 . (Join-Path $PSScriptRoot '..\Gui-WaitTiming.ps1')
 $timingRoot = Join-Path (Join-Path $PSScriptRoot '..\..\..') '.Build\logs\gui-timings'
 $timingLabels = foreach ($key in @($PSBoundParameters.Keys | Sort-Object)) {
-    if ($key -in @('SevenZipHostCase','ZipHostEncryption','ZipHostMutation','RenamerHostCase','LegacyFindScenario','LargeUnicodeCopyCase')) {
+    if ($key -in @('SevenZipHostCase','ZipHostEncryption','ZipHostMutation','RenamerHostCase','LegacyFindScenario','LargeUnicodeCopyCase','CrossVolumeAdsCase')) {
         "$key=$($PSBoundParameters[$key])"
     }
     elseif ($key -ne 'KeepFixture' -and $PSBoundParameters[$key] -is [switch] -and $PSBoundParameters[$key]) { $key }
@@ -937,6 +947,41 @@ public static class SalamanderGuiNative
     private static extern IntPtr SendMessageTimeoutWriteText(
         IntPtr window, uint message, UIntPtr unused, string text,
         uint flags, uint timeoutMilliseconds, out IntPtr result);
+
+    // Cross-volume ADS regression: read real static labels, never infer an
+    // error from a generic caption or from an unchanged file alone.
+    public static string ReadCrossVolumeAdsDialogText(IntPtr dialog, IntPtr owner, uint pid)
+    {
+        uint actualPid;
+        if (GetWindowThreadProcessId(dialog, out actualPid) == 0 || actualPid != pid ||
+            ClassName(dialog) != "#32770" || !IsWindowVisible(dialog) ||
+            GetWindow(dialog, 4) != owner)
+            throw new InvalidOperationException("Unverified cross-volume ADS dialog");
+        List<string> labels = new List<string>();
+        bool failed = false;
+        WindowCallback callback = (child, ignored) =>
+        {
+            uint childPid;
+            if (ClassName(child) != "Static" ||
+                GetWindowThreadProcessId(child, out childPid) == 0 || childPid != pid)
+                return true;
+            StringBuilder buffer = new StringBuilder(2048);
+            IntPtr count;
+            if (SendMessageTimeoutReadText(child, 0x000D, new UIntPtr(2048),
+                    buffer, 0x0002, 1000, out count) == IntPtr.Zero ||
+                count.ToInt64() >= 2047)
+            {
+                failed = true;
+                return false;
+            }
+            if (buffer.Length > 0) labels.Add(buffer.ToString());
+            return true;
+        };
+        EnumChildWindows(dialog, callback, IntPtr.Zero);
+        if (failed || labels.Count == 0)
+            throw new InvalidOperationException("Cross-volume ADS dialog text unavailable");
+        return string.Join("\n", labels);
+    }
 
     public static bool HasVerifiedStaticText(IntPtr dialog, uint processId, string expected)
     {
@@ -2263,6 +2308,9 @@ $largeCopySourceFile = $null
 $largeCopyTargetFile = $null
 $mainWindowHandle = [IntPtr]::Zero
 $passed = $false
+$script:adsTargetDir = $null
+$script:adsTargetVolumeId = $null
+$adsFixture = $null
 # Only successful observations are calibration input. Keep per-run files
 # separate so concurrent invocations cannot corrupt the timing history.
 $script:guiWaitSamples = [Collections.Generic.List[object]]::new()
@@ -4172,6 +4220,9 @@ function Save-FailureScreenshot {
 try {
     # ARRANGE: fixtures are scoped to the chosen test mode. In particular
     # a baseline-only pass must never be confused with a long-path pass.
+    if ($CrossVolumeAdsCase) {
+        $adsFixture = Initialize-CrossVolumeAdsFixture -Case $CrossVolumeAdsCase
+    }
     [IO.Directory]::CreateDirectory($source) | Out-Null
     Assert-True ($source.Length -lt 257) 'Short-path GUI baseline fixture is below MAX_PATH'
     if ($LegacyFindScenario -eq 'NearLimit') {
@@ -4314,7 +4365,7 @@ try {
         [IO.File]::WriteAllBytes((Join-Path $source $asciiName), $payload)
     }
     if (-not $RenamerHostCase -and -not $ZipHostEncryption -and -not $BaselineOnly -and -not $ShortOperationsOnly -and -not $LegacyFindScenario -and
-        -not $ShortUnicodeBestFitOnly) {
+        -not $ShortUnicodeBestFitOnly -and -not $CrossVolumeAdsCase) {
         # Independent Unicode-only fixture with a short total path.
         $unicodeShortFile = Join-Path $source $utfName
         [IO.File]::WriteAllBytes($unicodeShortFile, $payload)
@@ -4392,7 +4443,7 @@ try {
         -not $ShortUnicodeParentOnly -and
         -not $ShortUnicodeUnsafeOperationsOnly -and -not $ShortOperationsOnly -and
         -not $UnicodeFindOnly -and -not $LegacyFindScenario -and -not $MaximumPathOnly -and
-        -not $LargeUnicodeCopyOnly -and
+        -not $LargeUnicodeCopyOnly -and -not $CrossVolumeAdsCase -and
         -not $TemporaryDirectoryDeletionOnly) {
         [IO.Directory]::CreateDirectory($destination) | Out-Null
         [IO.Directory]::CreateDirectory($moveDir) | Out-Null
@@ -5428,6 +5479,12 @@ try {
         return
     }
 
+    if ($CrossVolumeAdsCase) {
+        Invoke-CrossVolumeAdsCase -Fixture $adsFixture
+        $passed = $true
+        return
+    }
+
     if ($ShortUnicodeTransferCollisionOnly) {
         # Arrange: two distinct payloads under the same UTF-16 name.
         $protected = Join-Path $destination $utfName
@@ -6227,6 +6284,19 @@ finally {
         $passed = $false
         $KeepFixture = $true
     }
+    if ($CrossVolumeAdsCase -and $null -ne $script:adsTargetDir) {
+        if ($passed -and $testConfigurationCleanupAllowed -and
+            -not $clipboardRestorationFailed -and -not $clipboardOwnerShutdownFailed -and -not $KeepFixture) {
+            try { Remove-CrossVolumeAdsTarget -Fixture $adsFixture }
+            catch {
+                $passed = $false
+                $KeepFixture = $true
+                Write-Warning "Cross-volume ADS cleanup failed; fixtures retained: $($_.Exception.Message)"
+                if ([string]::IsNullOrEmpty($primaryGuiFailure)) { $primaryGuiFailure = $_.Exception.Message }
+            }
+        }
+        else { Write-Host "Diagnostic ADS target retained: $script:adsTargetDir" }
+    }
     # A failed F8 regression must not leave another GUID-owned temp tree.
     if (($passed -or $TemporaryDirectoryDeletionOnly) -and -not $KeepFixture) {
         try {
@@ -6272,6 +6342,9 @@ finally {
     catch { Write-Warning "GUI timing report unavailable: $($_.Exception.Message)" }
     if (($IsolatedConfiguration -or $ZipHostEncryption -or $RenamerHostCase) -and ($clipboardRestorationFailed -or -not $testConfigurationCleanupAllowed)) {
         throw ('Isolated GUI cleanup failed; acceptance cannot be reported as passed. Primary GUI failure: ' + $primaryGuiFailure)
+    }
+    if ($CrossVolumeAdsCase -and -not $passed -and $null -ne $adsFixture -and -not [string]::IsNullOrEmpty($primaryGuiFailure)) {
+        throw "Cross-volume ADS acceptance failed: $primaryGuiFailure"
     }
     if ($clipboardOwnerShutdownFailed -and [string]::IsNullOrEmpty($primaryGuiFailure)) {
         throw 'GUI test cleanup failed: clipboard owner STA did not shut down successfully.'
