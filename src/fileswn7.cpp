@@ -470,6 +470,7 @@ BOOL CFilesWindow::UnpackUnicodeArchiveRows(const char* targetDir, const int* in
     DWORD error = ERROR_SUCCESS;
     DWORD published = 0;
     DWORD cleanup = ERROR_SUCCESS;
+    bool hasDirectories = false;
     try
     {
         const auto* tree = GetArchiveDir()->GetWidePanelTree();
@@ -490,15 +491,18 @@ BOOL CFilesWindow::UnpackUnicodeArchiveRows(const char* targetDir, const int* in
             for (int i = 0; i < count; ++i)
             {
                 const int index = indexes[i];
-                if (index < Dirs->Count || index >= Dirs->Count + Files->Count)
+                if (index < 0 || index >= Dirs->Count + Files->Count)
                 {
-                    error = ERROR_NOT_SUPPORTED; // W directory copy policy is not implemented yet
+                    error = ERROR_INVALID_DATA;
                     break;
                 }
-                const auto& row = Files->At(index - Dirs->Count);
+                const bool isDirectory = index < Dirs->Count;
+                const auto& row = isDirectory ? Dirs->At(index) : Files->At(index - Dirs->Count);
+                hasDirectories |= isDirectory;
                 rows.push_back(&row);
-                dirs.push_back(FALSE);
-                total += row.Size;
+                dirs.push_back(isDirectory);
+                if (!isDirectory)
+                    total += row.Size;
             }
             if (error == ERROR_SUCCESS)
             {
@@ -532,8 +536,11 @@ BOOL CFilesWindow::UnpackUnicodeArchiveRows(const char* targetDir, const int* in
         char message[1024];
         const DWORD diagnostic = cleanup != ERROR_SUCCESS ? cleanup :
                                  error != ERROR_SUCCESS ? error : ERROR_INVALID_DATA;
-        _snprintf_s(message, _TRUNCATE, "%s (0x%08lX; %lu/%d)", GetErrorText(diagnostic),
-                    diagnostic, published, count);
+        if (hasDirectories)
+            _snprintf_s(message, _TRUNCATE, "%s (0x%08lX)", GetErrorText(diagnostic), diagnostic);
+        else
+            _snprintf_s(message, _TRUNCATE, "%s (0x%08lX; %lu/%d)", GetErrorText(diagnostic),
+                        diagnostic, published, count);
         SalMessageBox(HWindow, message, LoadStr(IDS_ERRORCOPY), MB_OK | MB_ICONEXCLAMATION);
     }
     return FALSE;

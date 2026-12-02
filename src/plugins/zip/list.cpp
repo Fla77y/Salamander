@@ -109,6 +109,11 @@ START_LIST:
                 goto START_LIST;
             }
             int fileInfoNameLen = ProcessName(centralHeader, fileInfo.Name);
+            if (fileInfoNameLen < 0)
+            {
+                errorID = IDS_ERRFORMAT;
+                break;
+            }
             ProcessHeader(centralHeader, &fileInfo);
             //      path = pathBuf;
             //      SplitPath(&path, &name, fileInfo.Name);

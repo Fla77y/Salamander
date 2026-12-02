@@ -312,8 +312,13 @@ int CZipUnpack::FindFile(LPCTSTR name, CFileInfo* fileInfo, int nItem)
         readSize += s;
         if (i == nItem)
         {
-            unsigned int tempNameLen = ProcessName(centralHeader, tempName);
-            unsigned int nameLen = lstrlen(name);
+            const int tempNameLen = ProcessName(centralHeader, tempName);
+            if (tempNameLen < 0)
+            {
+                errorID = IDS_ERRFORMAT;
+                break;
+            }
+            const int nameLen = lstrlen(name);
 
             if (tempNameLen == nameLen)
             {
@@ -344,7 +349,7 @@ int CZipUnpack::FindFile(LPCTSTR name, CFileInfo* fileInfo, int nItem)
             }
         }
     }
-    if (!found)
+    if (!found && !errorID)
         errorID = IDS_FILENOTFOUND;
     free(centralHeader);
     free(tempName);
@@ -440,7 +445,13 @@ int CZipUnpack::MatchFilesToMask(TIndirectArray2<char>& maskArray)
         if (errorID)
             break;
         readSize += s;
-        tempNameLen = ProcessName(centralHeader, tempName);
+        const int decodedLength = ProcessName(centralHeader, tempName);
+        if (decodedLength < 0)
+        {
+            errorID = IDS_ERRFORMAT;
+            break;
+        }
+        tempNameLen = static_cast<unsigned>(decodedLength);
         sour = tempName + tempNameLen;
         hasExtension = false;
         while (sour >= tempName && *sour != '\\')

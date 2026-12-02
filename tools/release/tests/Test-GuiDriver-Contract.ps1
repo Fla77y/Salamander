@@ -1282,3 +1282,13 @@ foreach ($required in @('Renamer window no longer verified and enabled.','stage=
     }
 }
 Write-Host 'PASS: Renamer interop compiles; invalid HWND fails with Win32 and identity diagnostics.'
+
+# The 7-Zip delete/update callers abort on OPER_CANCEL. A failed
+# GetNumberOfItems must reach that path before an empty item list is allocated.
+$sevenZipClient = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\..\..\src\plugins\7zip\7zclient.cpp') -Raw
+$mutationList = [regex]::Match($sevenZipClient, '(?s)int C7zClient::GetArchiveItemList\(.*?\n\}')
+if (-not $mutationList.Success -or $mutationList.Value -notmatch
+    '(?s)if \(archive->GetNumberOfItems\(&itemCount\) != S_OK\s*\|\|\s*itemCount > INT_MAX\).*?return OPER_CANCEL;.*?new TIndirectArray<CArchiveItem>') {
+    throw '7-Zip delete/update must reject an unsuccessful or oversized item count before allocating the archive item list.'
+}
+Write-Host 'PASS: 7-Zip delete/update rejects invalid counts before building a mutation list.'

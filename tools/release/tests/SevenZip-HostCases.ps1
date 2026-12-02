@@ -118,7 +118,7 @@ function Initialize-SevenZipPathFixture {
     $seed = [IO.Directory]::CreateDirectory((Join-Path $root '7z-path-input')).FullName
     $reference = [IO.Directory]::CreateDirectory((Join-Path $root '7z-path-reference')).FullName
     $isLong = $SevenZipHostCase -in @('LongPath','UnicodeLongPath')
-    $isUnicode = $SevenZipHostCase -in @('UnicodePath','UnicodeLongPath')
+    $isUnicode = $SevenZipHostCase -in @('UnicodePath','UnicodeLongPath','UnicodeDirectory')
     $unicode = ([string][char]0x4E2D + [string][char]0x6587 + [char]::ConvertFromUtf32(0x1F680))
     $directories = @(
         if ($isLong) {
@@ -132,6 +132,11 @@ function Initialize-SevenZipPathFixture {
     if ($isLong) { Assert-True (($directories -join '\').Length -gt 260) '7z internal parent directory exceeds MAX_PATH' }
     $parent = [IO.Directory]::CreateDirectory((Join-Path $seed ($directories -join '\'))).FullName
     [IO.File]::WriteAllText((Join-Path $parent $leaf), 'selected 7z path regression payload', [Text.Encoding]::ASCII)
+    $emptyRelative = $null
+    if ($SevenZipHostCase -eq 'UnicodeDirectory') {
+        $emptyRelative = $directories[0] + '\empty-' + $unicode
+        $null = [IO.Directory]::CreateDirectory((Join-Path $seed $emptyRelative))
+    }
     [IO.File]::WriteAllText((Join-Path $seed 'keep.txt'), 'unselected root control', [Text.Encoding]::ASCII)
     $archive = Join-Path $source 'fixture.7z'
     $null = Invoke-ZipHostFixtureTool -Arguments @('a','-t7z','-m0=LZMA2','-bd','-y',$archive,'keep.txt',$directories[0]) -Directory $seed
@@ -141,6 +146,7 @@ function Initialize-SevenZipPathFixture {
     $null = Invoke-ZipHostFixtureTool -Arguments @('x','-bd','-y',"-o$reference",$archive) -Directory $seed
     $expectedEntries = @('keep.txt', $relative)
     for ($i = 1; $i -le $directories.Count; $i++) { $expectedEntries += ($directories[0..($i - 1)] -join '\') }
+    if ($emptyRelative) { $expectedEntries += $emptyRelative }
     $actualEntries = @([IO.Directory]::EnumerateFileSystemEntries($reference, '*', [IO.SearchOption]::AllDirectories) |
         ForEach-Object { [IO.Path]::GetRelativePath($reference, $_) })
     Assert-True ((($actualEntries | Sort-Object -CaseSensitive) -join [char]0) -ceq
@@ -159,8 +165,59 @@ function Initialize-SevenZipPathFixture {
         Directories = $directories
         Leaf = $leaf
         Relative = $relative
+        EmptyRelative = $emptyRelative
         Hashes = $hashes
     }
+}
+
+function Test-SevenZipDirectoryHost {
+    param([Parameter(Mandatory)]$Fixture)
+    Assert-True ((Read-PanelPath) -ceq $source) '7z directory source panel'
+    Send-Keys '{TAB}'
+    Assert-True ((Read-PanelPath) -ceq $destination) '7z directory destination panel'
+    Send-Keys '{TAB}'
+    Assert-True ((Read-PanelPath) -ceq $source) '7z directory source panel active'
+    Send-Keys '{END}'
+    Assert-True ((Read-FocusedFullname) -ceq $Fixture.Archive) 'Exact 7z directory fixture selected'
+    Send-Keys '{ENTER}'
+    Wait-Until {
+        if ($process.HasExited) { throw 'Salamander exited opening the 7z directory fixture.' }
+        if (Get-TestDialog) { throw "Unexpected 7z directory fixture dialog: $(Get-TestDialog)" }
+        (Read-PanelPath).TrimEnd([char]92) -ceq $Fixture.Archive
+    } '7z directory fixture archive open'
+    $process.Refresh()
+    Assert-True (@($process.Modules | Where-Object {
+        [string]::Equals($_.FileName, $Fixture.Plugin, [StringComparison]::OrdinalIgnoreCase)
+    }).Count -eq 1) 'Exact built 7-Zip SPL loaded for directory extraction'
+    Send-Keys '{END}'
+    Assert-True ((Read-FocusedFilename) -ceq 'keep.txt') 'Unselected root control is visible'
+    Send-Keys '{UP}'
+    $directory = $Fixture.Directories[0]
+    Assert-True ((Read-FocusedFilename) -ceq $directory) 'Exact Unicode directory selected'
+    Assert-True (@(Get-ChildItem -LiteralPath $destination -Force).Count -eq 0) 'Fresh 7z directory extraction target'
+    [SalamanderGuiNative]::PostVerifiedLargeCopyCommand($mainWindowHandle, [uint32]$process.Id)
+    Wait-Until {
+        if ($process.HasExited) { throw 'Salamander exited before 7z directory confirmation.' }
+        [ZipHostDialogs]::TryConfirm($mainWindowHandle, [uint32]$process.Id, $false, $destination, '', $directory)
+    } 'verified native 7z copy dialog for selected Unicode directory'
+    $target = Join-Path $destination $Fixture.Relative
+    Wait-Until {
+        if ($process.HasExited) { throw 'Salamander exited during 7z directory extraction.' }
+        if (-not [SalamanderGuiNative]::IsWindowEnabled($mainWindowHandle)) { return $false }
+        if (Get-TestDialog) { throw "Unexpected 7z directory extraction dialog: $(Get-TestDialog)" }
+        if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { return $false }
+        try { (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -ceq $Fixture.Hashes[$Fixture.Relative] }
+        catch [IO.IOException] { return $false }
+    } '7z selected directory extraction with exact payload hash' -TimeoutSecondsOverride 60
+    Wait-ForGuiResponsive
+    $entries = @([IO.Directory]::EnumerateFileSystemEntries($destination, '*', [IO.SearchOption]::AllDirectories) |
+        ForEach-Object { [IO.Path]::GetRelativePath($destination, $_) })
+    $expected = @($directory, $Fixture.EmptyRelative, $Fixture.Relative)
+    Assert-True ((($entries | Sort-Object -CaseSensitive) -join [char]0) -ceq
+        (($expected | Sort-Object -CaseSensitive) -join [char]0)) 'Only the exact selected Unicode directory tree was extracted'
+    Assert-True (Test-Path -LiteralPath (Join-Path $destination $Fixture.EmptyRelative) -PathType Container) 'Empty Unicode subdirectory restored'
+    Assert-True ((Get-FileHash -LiteralPath $Fixture.Archive -Algorithm SHA256).Hash -ceq $Fixture.ArchiveHash) '7z source archive unchanged after directory extraction'
+    Write-Host 'PASS: real 7-Zip F5 directory extraction preserves Unicode, an empty directory, and exact file bytes.'
 }
 
 function Test-SevenZipPathHost {

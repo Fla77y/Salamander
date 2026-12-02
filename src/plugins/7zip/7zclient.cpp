@@ -1442,8 +1442,14 @@ int C7zClient::TestArchive(CSalamanderForOperationsAbstract* salamander, const c
 
 int C7zClient::GetArchiveItemList(IInArchive* archive, TIndirectArray<CArchiveItem>** archiveItems, UINT32* numItems)
 {
+    *archiveItems = NULL;
+    *numItems = 0;
     UINT32 itemCount = 0;
-    archive->GetNumberOfItems(&itemCount);
+    if (archive->GetNumberOfItems(&itemCount) != S_OK || itemCount > INT_MAX)
+    {
+        Error(IDS_ERROR);
+        return OPER_CANCEL;
+    }
 
     TIndirectArray<CArchiveItem>* items = new TIndirectArray<CArchiveItem>(itemCount, 20, dtDelete);
     if (items == NULL)

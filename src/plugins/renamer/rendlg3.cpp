@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "precomp.h"
+#include "cross_root_move.h"
 
 BOOL CRenamerDialog::MoveFile(const WCHAR* sourceName, const WCHAR* targetName, const WCHAR* newPart,
                               BOOL overwrite, BOOL isDir, BOOL& skip)
@@ -93,6 +94,22 @@ BOOL CRenamerDialog::MoveFile(const WCHAR* sourceName, const WCHAR* targetName, 
         {
             TRACE_E("Error in the script.");
             return skip = FALSE;
+        }
+        for (;;)
+        {
+            DWORD error = ERROR_SUCCESS;
+            bool copied = false;
+            if (RenamerWide::MoveAcrossRootsToNewFile(sourceName, targetName, copied, error))
+                return TRUE;
+            if (!copied && (error == ERROR_FILE_EXISTS || error == ERROR_ALREADY_EXISTS))
+                break; // The existing dialog still owns overwrite consent.
+            SetLastError(error);
+            if (copied)
+                return FileError(HWindow, sourceName, IDS_DELETEERROR,
+                                 FALSE, &skip, &SkipAllDeleteErr, IDS_ERROR);
+            if (!FileError(HWindow, sourceName, IDS_MOVEERROR,
+                           TRUE, &skip, &SkipAllMove, IDS_ERROR))
+                return FALSE;
         }
         if (!CopyFile(sourceName, targetName, overwrite, skip))
             return FALSE;
@@ -217,10 +234,18 @@ COPY_AGAIN:
     while (1)
     {
         in = CreateFileW(RenamerWide::ApiPath(sourceName).c_str(), GENERIC_READ,
-                        FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                        FILE_SHARE_READ, NULL,
                         OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
         if (in != INVALID_HANDLE_VALUE)
         {
+            DWORD streamError;
+            if (!RenamerWide::FileHasNoNamedStreams(in, streamError))
+            {
+                CloseHandle(in);
+                SetLastError(streamError);
+                return FileError(HWindow, sourceName, IDS_MOVEERROR,
+                                 FALSE, &skip, &SkipAllMove, IDS_ERROR);
+            }
             HANDLE out;
             while (1)
             {
@@ -386,6 +411,30 @@ COPY_AGAIN:
                         {
                             CloseHandle(in);
                             return FALSE;
+                        }
+
+                        const HANDLE previousTarget = CreateFileW(RenamerWide::ApiPath(targetName).c_str(),
+                            FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                            NULL, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+                        const DWORD openError = previousTarget == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
+                        if (previousTarget != INVALID_HANDLE_VALUE)
+                        {
+                            const bool safe = RenamerWide::FileHasNoNamedStreams(previousTarget, streamError);
+                            CloseHandle(previousTarget);
+                            if (!safe)
+                            {
+                                CloseHandle(in);
+                                SetLastError(streamError);
+                                return FileError(HWindow, targetName, IDS_OVERWRITEERROR,
+                                                 FALSE, &skip, &SkipAllOverwrite, IDS_ERROR);
+                            }
+                        }
+                        else
+                        {
+                            CloseHandle(in);
+                            SetLastError(openError);
+                            return FileError(HWindow, targetName, IDS_OPENFILEERROR,
+                                             FALSE, &skip, &SkipAllOpenOut, IDS_ERROR);
                         }
 
                         // so it can be overwritten
