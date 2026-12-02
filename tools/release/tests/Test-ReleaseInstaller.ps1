@@ -21,7 +21,12 @@ $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) {
     throw 'Release installer smoke requires Windows.'
 }
-$installer = [IO.Path]::GetFullPath($InstallerPath)
+# PowerShell's current location can differ from Environment.CurrentDirectory.
+$installerPath = Resolve-Path -LiteralPath $InstallerPath -ErrorAction Stop
+if ($installerPath.Provider.Name -ne 'FileSystem') {
+    throw 'InstallerPath must designate a file-system path.'
+}
+$installer = $installerPath.ProviderPath
 if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) {
     throw "Release installer missing: $installer"
 }

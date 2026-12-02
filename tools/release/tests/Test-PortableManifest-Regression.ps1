@@ -30,6 +30,23 @@ try {
 
     # Act / Assert
     & $validator -ExtractedDirectory $root
+
+    # Reproduce the reported mismatch between the PowerShell location and
+    # the process current directory without touching any external files.
+    $previousProcessDirectory = [Environment]::CurrentDirectory
+    Push-Location -LiteralPath $root
+    try {
+        [Environment]::CurrentDirectory = [IO.Path]::GetDirectoryName($root)
+        if ([Environment]::CurrentDirectory -eq (Get-Location).ProviderPath) {
+            throw 'Relative-path regression prerequisite not established.'
+        }
+        & $validator -ExtractedDirectory '.'
+        Write-Host 'PASS: relative paths resolve against the PowerShell file-system location.'
+    }
+    finally {
+        Pop-Location
+        [Environment]::CurrentDirectory = $previousProcessDirectory
+    }
     [IO.File]::WriteAllBytes($dataFile, [byte[]](1,2,9,4))
     Assert-InvalidPackage 'tampered content'
     [IO.File]::WriteAllBytes($dataFile, [byte[]](1,2,3,4))

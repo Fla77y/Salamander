@@ -52,6 +52,23 @@ try {
     # Act / Assert: a valid artifact passes strict verification.
     & $verifier -DistributionDirectory $root -RequirePublicOnly
 
+    # Reproduce the reported mismatch between the PowerShell location and
+    # the process current directory without touching any external files.
+    $previousProcessDirectory = [Environment]::CurrentDirectory
+    Push-Location -LiteralPath $root
+    try {
+        [Environment]::CurrentDirectory = [IO.Path]::GetDirectoryName($root)
+        if ([Environment]::CurrentDirectory -eq (Get-Location).ProviderPath) {
+            throw 'Relative-path regression prerequisite not established.'
+        }
+        & $verifier -DistributionDirectory '.' -RequirePublicOnly
+        Write-Host 'PASS: relative paths resolve against the PowerShell file-system location.'
+    }
+    finally {
+        Pop-Location
+        [Environment]::CurrentDirectory = $previousProcessDirectory
+    }
+
     # The internal build directory is allowed to retain private Debug packages,
     # but a downloaded public artifact must categorically reject them.
     $extra = Join-Path $root 'OpenSalamander-Debug-x64.7z'

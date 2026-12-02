@@ -40,6 +40,23 @@ try {
 
     # Act / Assert
     & $validator -PortableDirectory $portable -InstalledDirectory $installed
+
+    # Reproduce the reported mismatch between the PowerShell location and
+    # the process current directory without touching any external files.
+    $previousProcessDirectory = [Environment]::CurrentDirectory
+    Push-Location -LiteralPath $root
+    try {
+        [Environment]::CurrentDirectory = [IO.Path]::GetDirectoryName($root)
+        if ([Environment]::CurrentDirectory -eq (Get-Location).ProviderPath) {
+            throw 'Relative-path regression prerequisite not established.'
+        }
+        & $validator -PortableDirectory './portable' -InstalledDirectory './installed'
+        Write-Host 'PASS: relative paths resolve against the PowerShell file-system location.'
+    }
+    finally {
+        Pop-Location
+        [Environment]::CurrentDirectory = $previousProcessDirectory
+    }
     [IO.File]::WriteAllBytes((Join-Path $installed $name), [byte[]](8))
     Assert-Rejected 'modified byte content'
     [IO.File]::WriteAllBytes((Join-Path $installed $name), [byte[]](1, 2, 3, 255))

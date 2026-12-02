@@ -1,6 +1,7 @@
 # Salamander 5.2 – Testlücken, Nachweise und Abnahmeplan
 
 > **Verbindlicher Arbeitskatalog für offene Qualitäts- und Release-Nachweise**
+> J-20261203-08: externer Prüfsummenlauf RED wegen relativer Pfadauflösung; Korrekturkandidat, Gegenlauf offen.
 > J-20261203-07: Rebuild/Setup GREEN auf bb170dcf; Installer-/VM-Nachweise offen.
 > J-20261203-06: alle bisher ausführbaren Funktions-Opt-ins GREEN; kumulativ 440/0/9, keine neue Vollregression.
 > J-20261203-05: EFS-Attributfilter Debug/Release GREEN; kumulativ 429/0/20.
@@ -1565,6 +1566,8 @@ Technische Maßnahmen: [AUD-TEST-0001](Code-Audit-und-Massnahmenkatalog-5.2.md#a
   Verzeichnis-Fixture; echte Paketabnahme steht aus.
 
 ### [ ] PKG-02 – Allowlist, Abhängigkeiten, Lizenzdateien (**P0**, TEILBELEGT)
+
+**03.12.2026 – J-20261203-08 (PKG-02/04 / AUD-PKG-0001 / MGMT-03; A8/A10).** Nutzerbericht nach Fast-forward auf `380841e0c5eaf1aee0188bb0eb16389b1849e7dd`: `Test-ReleaseChecksumManifest.ps1 -DistributionDirectory .Build\dist` RED, Zeile 24 sucht fälschlich `C:\WINDOWS\system32\.Build\dist\SHA256SUMS-Release.txt` trotz PowerShell-Arbeitsverzeichnis C:\Repositories\Salamander. Kein SHA256-Abgleich durchgeführt; keine Aussage über Artefaktintegrität aus diesem Lauf. Ursache im Prüftreiber: einargumentiges `[IO.Path]::GetFullPath` verwendet Prozess-CWD statt PowerShell-Providerlocation. Derselbe Auflösungsfehler im Quellcode von Test-PortableManifest.ps1, Test-InstalledPayload.ps1 und Test-ReleaseInstaller.ps1. Korrekturkandidat in vier Skripten: Resolve-Path -LiteralPath, FileSystem-Providerprüfung, ProviderPath; bestehende Datei-, Hash-, Allowlist-, Installer- und Negativassertions unverändert. Additive Regressionen in den drei bereits registrierten Paketregressionen (ReleasePublicArtifact, PortableManifest, InstalledPayload): GUID-Fixture, bewusst abweichendes natives CWD, relative Eingaben, Wiederherstellung beider Arbeitsverzeichnisse in finally. Keine Produktänderung, kein Rebuild/Neu-Setup nötig; Windows-/PowerShell-Gegenlauf der Korrektur ausstehend, Installer-Smoke separat auf entbehrlicher VM. Nächster Schritt `manage.cmd --test`, anschließend erneut `Test-ReleaseChecksumManifest.ps1 -DistributionDirectory .Build/dist` und Ausgabe SHA256SUMS-Release.txt. Kumulativer Funktionsstand 440/0/9 unverändert, separater Prüftreiber-RED bis Gegenlauf; keine Gap-ID geschlossen, Release NO-GO. A8-Ausnahme begründet durch konkreten Treiberfehler; keine fachlichen Tests abgeschwächt.
 
 **02.12.2026 – lokale äußere SHA256-Referenzwerte** für Release-Setup und 7z erfasst (J-20261202-05); Abgleich der VM-Dateien und vollständige Abnahme noch offen.
 

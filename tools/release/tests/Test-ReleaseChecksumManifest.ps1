@@ -18,7 +18,12 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$directory = [IO.Path]::GetFullPath($DistributionDirectory)
+# PowerShell's current location can differ from Environment.CurrentDirectory.
+$directoryPath = Resolve-Path -LiteralPath $DistributionDirectory -ErrorAction Stop
+if ($directoryPath.Provider.Name -ne 'FileSystem') {
+    throw 'DistributionDirectory must designate a file-system path.'
+}
+$directory = $directoryPath.ProviderPath
 $manifest = Join-Path $directory 'SHA256SUMS-Release.txt'
 if (-not (Test-Path -LiteralPath $manifest -PathType Leaf)) {
     throw "Release checksums manifest is missing: $manifest"

@@ -18,8 +18,18 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$portable = [IO.Path]::GetFullPath($PortableDirectory)
-$installed = [IO.Path]::GetFullPath($InstalledDirectory)
+# PowerShell's current location can differ from Environment.CurrentDirectory.
+$portablePath = Resolve-Path -LiteralPath $PortableDirectory -ErrorAction Stop
+if ($portablePath.Provider.Name -ne 'FileSystem') {
+    throw 'PortableDirectory must designate a file-system path.'
+}
+$portable = $portablePath.ProviderPath
+# PowerShell's current location can differ from Environment.CurrentDirectory.
+$installedPath = Resolve-Path -LiteralPath $InstalledDirectory -ErrorAction Stop
+if ($installedPath.Provider.Name -ne 'FileSystem') {
+    throw 'InstalledDirectory must designate a file-system path.'
+}
+$installed = $installedPath.ProviderPath
 foreach ($directory in @($portable, $installed)) {
     if (-not (Test-Path -LiteralPath $directory -PathType Container)) {
         throw "Payload comparison directory is missing: $directory"

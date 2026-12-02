@@ -15,7 +15,12 @@ param([Parameter(Mandatory)][string]$ExtractedDirectory,
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$root = [IO.Path]::GetFullPath($ExtractedDirectory)
+# PowerShell's current location can differ from Environment.CurrentDirectory.
+$rootPath = Resolve-Path -LiteralPath $ExtractedDirectory -ErrorAction Stop
+if ($rootPath.Provider.Name -ne 'FileSystem') {
+    throw 'ExtractedDirectory must designate a file-system path.'
+}
+$root = $rootPath.ProviderPath
 if (-not (Test-Path -LiteralPath $root -PathType Container)) {
     throw "Portable extraction directory does not exist: $root"
 }
