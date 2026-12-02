@@ -20,3 +20,7 @@ den Anforderungen nicht mehr entsprechen.
 ### Anforderung 7: Das PictView-Plugin verwendet nun die Anbindung an das WIC. Alle gängigen Dateiformate (z.B. die auch in der Salamander Konfiguration zu finden für die Viewer zu finden sind), werden unterstützt.
 
 ### Anforderung 8: Wenn in einem Test ein Fehler aufgetreter ist, fixe den Fehler dann für diesen Test asschließlich im Produktcode! Das heisst insbesondere, ändere keine Tests so, dass sie grün werden obwohl sich dadurch das getestete Verhalten im Produktivcode ändert. Passe Tests nur dann an, wenn sie Nachweisslich einen Fehler enthalten und somit nicht das gewünschte Verhalten testen!
+
+### Anforderung 9: Änderungen direkt einchecken
+
+Alle auftragsbezogenen Salamander-Änderungen (Produktcode, Tests, Build und Dokumentation einschließlich Testnachweisen) sind direkt im aktiven Entwicklungsbranch zu committen und nach GitHub zu übertragen. Diese Anforderung ist die dauerhafte ausdrückliche Genehmigung hierfür. Keine Patch-Dateien erzeugen oder zur manuellen Anwendung übergeben; keine erneute Commit-/Push-Bestätigung verlangen. Branch und HEAD vor und nach der Änderung prüfen, fremde Änderungen schützen, Commit-SHA angeben und tatsächliche Test-/Verifikationsgrenzen offenlegen. Bei fehlendem Schreibzugriff die Blockade melden. Eingefrorene Release-Branches bleiben ohne ausdrücklichen Sonderauftrag unverändert.
