@@ -200,6 +200,13 @@ try {
     if (($renamerPlan -join '|') -cne ($fullRenamer -join '|')) {
         throw 'Targeted Renamer plan must match the order and scope of its full-suite cases.'
     }
+    $sevenZipPlan = @(Get-ManagerPlanForTest -Options @('--test-gui-7zip-host', '--debug', '--release'))
+    $fullSevenZip = @($fullPlan | Where-Object { $_ -like '7-Zip plugin host *' })
+    if (($sevenZipPlan -join '|') -cne ($fullSevenZip -join '|') -or
+        $releasePlan -cnotcontains '7-Zip plugin host Release UnicodeDirectoryMerge' -or
+        $debugPlan -cnotcontains '7-Zip plugin host Debug UnicodeDirectoryMerge') {
+        throw '7-Zip merge regression must be registered in targeted and full plans for both variants.'
+    }
     $singlePlan = @(Get-ManagerPlanForTest -Options @('--test-pictview'))
     if ($singlePlan.Count -ne 1 -or $singlePlan[0] -cne 'PictView WIC headless') {
         throw 'Standalone PictView dispatch is missing from the progress plan.'

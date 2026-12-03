@@ -118,7 +118,7 @@ function Initialize-SevenZipPathFixture {
     $seed = [IO.Directory]::CreateDirectory((Join-Path $root '7z-path-input')).FullName
     $reference = [IO.Directory]::CreateDirectory((Join-Path $root '7z-path-reference')).FullName
     $isLong = $SevenZipHostCase -in @('LongPath','UnicodeLongPath')
-    $isUnicode = $SevenZipHostCase -in @('UnicodePath','UnicodeLongPath','UnicodeDirectory')
+    $isUnicode = $SevenZipHostCase -in @('UnicodePath','UnicodeLongPath','UnicodeDirectory','UnicodeDirectoryMerge')
     $unicode = ([string][char]0x4E2D + [string][char]0x6587 + [char]::ConvertFromUtf32(0x1F680))
     $directories = @(
         if ($isLong) {
@@ -133,7 +133,7 @@ function Initialize-SevenZipPathFixture {
     $parent = [IO.Directory]::CreateDirectory((Join-Path $seed ($directories -join '\'))).FullName
     [IO.File]::WriteAllText((Join-Path $parent $leaf), 'selected 7z path regression payload', [Text.Encoding]::ASCII)
     $emptyRelative = $null
-    if ($SevenZipHostCase -eq 'UnicodeDirectory') {
+    if ($SevenZipHostCase -in @('UnicodeDirectory','UnicodeDirectoryMerge')) {
         $emptyRelative = $directories[0] + '\empty-' + $unicode
         $null = [IO.Directory]::CreateDirectory((Join-Path $seed $emptyRelative))
     }
@@ -218,6 +218,101 @@ function Test-SevenZipDirectoryHost {
     Assert-True (Test-Path -LiteralPath (Join-Path $destination $Fixture.EmptyRelative) -PathType Container) 'Empty Unicode subdirectory restored'
     Assert-True ((Get-FileHash -LiteralPath $Fixture.Archive -Algorithm SHA256).Hash -ceq $Fixture.ArchiveHash) '7z source archive unchanged after directory extraction'
     Write-Host 'PASS: real 7-Zip F5 directory extraction preserves Unicode, an empty directory, and exact file bytes.'
+}
+
+# New positive regression, deliberately separate from fresh-directory
+# extraction and individual file-overwrite cases.
+function Initialize-SevenZipDirectoryMergeFixture {
+    $fixture = Initialize-SevenZipPathFixture
+    $existing = Join-Path $destination $fixture.Directories[0]
+    [void][IO.Directory]::CreateDirectory($existing)
+    $guardRelative = $fixture.Directories[0] + '\preexisting-guard.txt'
+    $guard = Join-Path $destination $guardRelative
+    [IO.File]::WriteAllText($guard, 'existing target guard; not an archive member', [Text.Encoding]::ASCII)
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $destination $fixture.Relative))) 'Merge incoming file absent before operation'
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $destination $fixture.EmptyRelative))) 'Merge incoming empty directory absent before operation'
+    $fixture | Add-Member -NotePropertyName GuardRelative -NotePropertyValue $guardRelative
+    $fixture | Add-Member -NotePropertyName Guard -NotePropertyValue $guard
+    $fixture | Add-Member -NotePropertyName GuardHash -NotePropertyValue (Get-FileHash -LiteralPath $guard -Algorithm SHA256).Hash
+    return $fixture
+}
+
+function Test-SevenZipDirectoryMergeHost {
+    param([Parameter(Mandatory)]$Fixture)
+    Assert-True ((Read-PanelPath) -ceq $source) '7z directory source panel'
+    Send-Keys '{TAB}'
+    Assert-True ((Read-PanelPath) -ceq $destination) '7z directory destination panel'
+    Send-Keys '{TAB}'
+    Assert-True ((Read-PanelPath) -ceq $source) '7z directory source panel active'
+    Send-Keys '{END}'
+    Assert-True ((Read-FocusedFullname) -ceq $Fixture.Archive) 'Exact 7z directory fixture selected'
+    Send-Keys '{ENTER}'
+    Wait-Until {
+        if ($process.HasExited) { throw 'Salamander exited opening the 7z directory fixture.' }
+        if (Get-TestDialog) { throw "Unexpected 7z directory fixture dialog: $(Get-TestDialog)" }
+        (Read-PanelPath).TrimEnd([char]92) -ceq $Fixture.Archive
+    } '7z directory fixture archive open'
+    $process.Refresh()
+    Assert-True (@($process.Modules | Where-Object {
+        [string]::Equals($_.FileName, $Fixture.Plugin, [StringComparison]::OrdinalIgnoreCase)
+    }).Count -eq 1) 'Exact built 7-Zip SPL loaded for directory extraction'
+    Send-Keys '{END}'
+    Assert-True ((Read-FocusedFilename) -ceq 'keep.txt') 'Unselected root control is visible'
+    Send-Keys '{UP}'
+    $directory = $Fixture.Directories[0]
+    Assert-True ((Read-FocusedFilename) -ceq $directory) 'Exact Unicode directory selected'
+    $before = @([IO.Directory]::EnumerateFileSystemEntries($destination, '*', [IO.SearchOption]::AllDirectories) |
+        ForEach-Object { [IO.Path]::GetRelativePath($destination, $_) })
+    $expectedBefore = @($directory, $Fixture.GuardRelative)
+    Assert-True ((($before | Sort-Object -CaseSensitive) -join [char]0) -ceq
+        (($expectedBefore | Sort-Object -CaseSensitive) -join [char]0)) 'Existing destination contains only directory and guard'
+    Assert-True ((Get-FileHash -LiteralPath $Fixture.Guard -Algorithm SHA256).Hash -ceq $Fixture.GuardHash) 'Existing target guard intact before F5'
+    Write-Host "7z merge precondition: existing Unicode directory and guard, incoming leaf absent."
+    try {
+        [SalamanderGuiNative]::PostVerifiedLargeCopyCommand($mainWindowHandle, [uint32]$process.Id)
+        Wait-Until {
+            if ($process.HasExited) { throw 'Salamander exited before 7z directory confirmation.' }
+            [ZipHostDialogs]::TryConfirm($mainWindowHandle, [uint32]$process.Id, $false, $destination, '', $directory)
+        } 'verified native 7z copy dialog for selected Unicode directory'
+        $target = Join-Path $destination $Fixture.Relative
+        Wait-Until {
+            if ($process.HasExited) { throw 'Salamander exited during 7z directory extraction.' }
+            $errorText = [ZipHostDialogs]::ArchiveCopyError($mainWindowHandle, [uint32]$process.Id)
+            if ($errorText) { throw "Archive copy error merging existing Unicode directory: $errorText" }
+            if (-not [SalamanderGuiNative]::IsWindowEnabled($mainWindowHandle)) { return $false }
+            if (Get-TestDialog) { throw "Unexpected 7z directory extraction dialog: $(Get-TestDialog)" }
+            if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { return $false }
+            try { (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -ceq $Fixture.Hashes[$Fixture.Relative] }
+            catch [IO.IOException] { return $false }
+        } '7z selected directory extraction with exact payload hash' -TimeoutSecondsOverride 60
+        Wait-ForGuiResponsive
+        $entries = @([IO.Directory]::EnumerateFileSystemEntries($destination, '*', [IO.SearchOption]::AllDirectories) |
+            ForEach-Object { [IO.Path]::GetRelativePath($destination, $_) })
+        $expected = @($directory, $Fixture.EmptyRelative, $Fixture.Relative, $Fixture.GuardRelative)
+        Assert-True ((($entries | Sort-Object -CaseSensitive) -join [char]0) -ceq
+            (($expected | Sort-Object -CaseSensitive) -join [char]0)) 'Merged Unicode tree and original guard are the exact target inventory'
+        Assert-True (Test-Path -LiteralPath (Join-Path $destination $Fixture.EmptyRelative) -PathType Container) 'Empty Unicode subdirectory restored'
+        Assert-True ((Get-FileHash -LiteralPath $Fixture.Archive -Algorithm SHA256).Hash -ceq $Fixture.ArchiveHash) '7z source archive unchanged after directory extraction'
+        Assert-True ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -ceq $Fixture.Hashes[$Fixture.Relative]) 'Merged output matches independent payload'
+        Assert-True ((Get-FileHash -LiteralPath $Fixture.Guard -Algorithm SHA256).Hash -ceq $Fixture.GuardHash) 'Existing target guard preserved byte-for-byte'
+        foreach ($name in @('keep.txt', $Fixture.Relative)) {
+            Assert-True ((Get-FileHash -LiteralPath (Join-Path $Fixture.Seed $name) -Algorithm SHA256).Hash -ceq $Fixture.Hashes[$name]) "Independent seed unchanged: $name"
+        }
+        Assert-True ((Read-PanelPath).TrimEnd([char]92) -ceq $Fixture.Archive) 'Archive remains open after directory merge'
+        Write-Host 'PASS: real 7-Zip F5 merge into existing Unicode directory preserves guard, empty subdirectory and exact payload.'
+    }
+    finally {
+        try {
+            $after = @([IO.Directory]::EnumerateFileSystemEntries($destination, '*', [IO.SearchOption]::AllDirectories) |
+                ForEach-Object { [IO.Path]::GetRelativePath($destination, $_) })
+            Write-Host "7z merge target inventory: $($after -join '; ')"
+            if (Test-Path -LiteralPath $Fixture.Guard -PathType Leaf) {
+                Write-Host "7z merge guard SHA256: $((Get-FileHash -LiteralPath $Fixture.Guard -Algorithm SHA256).Hash); expected=$($Fixture.GuardHash)"
+            }
+            else { Write-Warning '7z merge target guard missing.' }
+        }
+        catch { Write-Warning "7z merge evidence unavailable: $($_.Exception.Message)" }
+    }
 }
 
 function Test-SevenZipPathHost {
