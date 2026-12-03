@@ -49,8 +49,8 @@
 | ID | Aufgabe | Rang | Zustand | Komplexität |
 | --- | --- | --- | --- | --- |
 | [AUD-MGMT-0001](#aud-mgmt-0001) | Einzelaufruf meldet nach erforderlichem GUI-SKIP erfolgreichen Abschluss | P1 | READY | STANDARD |
-| [AUD-TEST-0001](#aud-test-0001) | Kontinuitätsprüfung erkennt das Fehlen von A8 nicht | P2 | READY | SIMPLE |
-| [AUD-CI-0001](#aud-ci-0001) | Vorprüfung am Entwicklungsbranch führt die tatsächliche Test-Registry nicht aus | P2 | READY | SIMPLE |
+| [AUD-TEST-0001](#aud-test-0001) | Kontinuitätsprüfung erkennt das Fehlen von A8 nicht | P2 | VERIFIED | SIMPLE |
+| [AUD-CI-0001](#aud-ci-0001) | Vorprüfung am Entwicklungsbranch führt die tatsächliche Test-Registry nicht aus | P2 | IMPLEMENTED_UNVERIFIED | SIMPLE |
 | [AUD-ARCH-0001](#aud-arch-0001) | Optionalen Archiv- und Auswahlvertrag für exakte Namen spezifizieren | P1 | OPEN | EXPERT_REQUIRED |
 | [AUD-FIND-0001](#aud-find-0001) | Explizite Suchwurzel verliert ein abschließendes Leerzeichen | P1 | READY | STANDARD |
 | [AUD-FIND-0003](#aud-find-0003) | Eigentum und Synchronisierung der Ignore-Regeln absichern | P1 | READY | ADVANCED |
@@ -178,6 +178,8 @@ Jeden Exitcode und die zugehörige `.results.json` vor dem nächsten Schritt aus
 
 ## AUD-TEST-0001 – Kontinuitätsprüfung erkennt das Fehlen von A8 nicht
 
+**04.12.2026 – J-20261204-04 (AUD-TEST-0001 / AUD-CI-0001 / MGMT-03 / BUILD-02; A3/A4/A8–A10).** Fortsetzungsauftrag. Quellvergleich mit `5e6dd767a4794ee2bdaf97e626e38dee1cc74114` bestätigt beide Auditlücken. Der Kontinuitätstest schützt jetzt die Überschriften A0–A10 und prüft das Entfernen jeder Überschrift von A8 bis A10 separat im Speicher. RED: Die alte 0–7-Schleife akzeptiert das Entfernen von A8 (Exit 1 der neuen Negativkontrolle). Der Windows-Workflow startet jetzt den echten Registry- und Kontinuitätstest und reagiert bei Push/PR auf ihre Eingabepfade einschließlich Manager, nativer Tests, VS-Tests und Anforderungsdateien. RED/GREEN der lokalen Workflow-Strukturprüfung, einschlägige PowerShell-Verträge (Kontinuität, Gap-Tracker mit 35 IDs, Test-Registry mit 108 Quellen) PASS auf NT 10.0.26300, Test-SHA `4923e678dd77bedb5b0fe96626c360430ee45701`. Keine Änderung am Manager-Selektor oder an Produkttests. GitHub-Job und komplette Freigabematrix separat nachzuweisen. BUILD-02/MGMT-03 bleiben offen.
+
 **P2 · TEST_GAP · READY · SIMPLE · A8 · MGMT-03.** Mittleres Risiko für den Erhalt des Testvertrags. Schätzung ein halber Tag, eine Testdatei und die zugehörige Dokumentation. Unabhängig.
 
 1. **Nachweis.** `Anforderungen.md` enthält A8 als eigenen Abschnitt. In `Test-DevelopmentContinuity.ps1` durchläuft die Prüfung fest `0..7`. Ein isoliertes Entfernen der achten Anforderung aus dem eingelesenen Text würde sämtliche geprüften Ausdrücke unverändert lassen. Der Test prüft außerdem für die bisherigen Vorgaben lediglich die Existenz der Überschriften. Dies belegt eine strukturelle Lücke, keine nachgewiesene Manipulation vorhandener Produkttests. [Vertragstest](https://github.com/Fla77y/Salamander/blob/8c136b618abe727e92243bd215941afb40bbdbb2/tools/release/tests/Test-DevelopmentContinuity.ps1#L34)
@@ -187,6 +189,8 @@ Jeden Exitcode und die zugehörige `.results.json` vor dem nächsten Schritt aus
 <a id="aud-ci-0001"></a>
 
 ## AUD-CI-0001 – Vorprüfung am Entwicklungsbranch führt die tatsächliche Test-Registry nicht aus
+
+**04.12.2026 – J-20261204-04 (AUD-TEST-0001 / AUD-CI-0001 / MGMT-03 / BUILD-02; A3/A4/A8–A10).** Fortsetzungsauftrag. Quellvergleich mit `5e6dd767a4794ee2bdaf97e626e38dee1cc74114` bestätigt beide Auditlücken. Der Kontinuitätstest schützt jetzt die Überschriften A0–A10 und prüft das Entfernen jeder Überschrift von A8 bis A10 separat im Speicher. RED: Die alte 0–7-Schleife akzeptiert das Entfernen von A8 (Exit 1 der neuen Negativkontrolle). Der Windows-Workflow startet jetzt den echten Registry- und Kontinuitätstest und reagiert bei Push/PR auf ihre Eingabepfade einschließlich Manager, nativer Tests, VS-Tests und Anforderungsdateien. RED/GREEN der lokalen Workflow-Strukturprüfung, einschlägige PowerShell-Verträge (Kontinuität, Gap-Tracker mit 35 IDs, Test-Registry mit 108 Quellen) PASS auf NT 10.0.26300, Test-SHA `4923e678dd77bedb5b0fe96626c360430ee45701`. Keine Änderung am Manager-Selektor oder an Produkttests. GitHub-Job und komplette Freigabematrix separat nachzuweisen. BUILD-02/MGMT-03 bleiben offen.
 
 **P2 · TEST_GAP · READY · SIMPLE · A3/A4/A8 · BUILD-02, MGMT-03.** Mittleres Risiko für unbemerkte Auslassungen. Schätzung ein halber Tag, ein Workflow und dessen Vorprüfung. Unabhängig.
 

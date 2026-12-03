@@ -1400,6 +1400,8 @@ UP-07 bleibt TEILBELEGT.
   `.github/workflows/pr-msbuild.yml`.
 
 ### [ ] BUILD-02 – CI-Gates und reproduzierbare Artefakte (**P1**, OFFEN)
+
+**04.12.2026 – J-20261204-04 (AUD-TEST-0001 / AUD-CI-0001 / MGMT-03 / BUILD-02; A3/A4/A8–A10).** Fortsetzungsauftrag. Quellvergleich mit `5e6dd767a4794ee2bdaf97e626e38dee1cc74114` bestätigt beide Auditlücken. Der Kontinuitätstest schützt jetzt die Überschriften A0–A10 und prüft das Entfernen jeder Überschrift von A8 bis A10 separat im Speicher. RED: Die alte 0–7-Schleife akzeptiert das Entfernen von A8 (Exit 1 der neuen Negativkontrolle). Der Windows-Workflow startet jetzt den echten Registry- und Kontinuitätstest und reagiert bei Push/PR auf ihre Eingabepfade einschließlich Manager, nativer Tests, VS-Tests und Anforderungsdateien. RED/GREEN der lokalen Workflow-Strukturprüfung, einschlägige PowerShell-Verträge (Kontinuität, Gap-Tracker mit 35 IDs, Test-Registry mit 108 Quellen) PASS auf NT 10.0.26300, Test-SHA `4923e678dd77bedb5b0fe96626c360430ee45701`. Keine Änderung am Manager-Selektor oder an Produkttests. GitHub-Job und komplette Freigabematrix separat nachzuweisen. BUILD-02/MGMT-03 bleiben offen.
 - **Fälle:** Alle verpflichtenden PR-Workflows auf endgültigem Commit,
   native Tests x86/x64, Release-Paketerzeugung, Artefakt-Hashvergleich,
   Hilfedateien, Abhängigkeiten/CRT und fehlende Toolchain.
@@ -1458,6 +1460,8 @@ Technische Maßnahmen: [AUD-MGMT-0001](Code-Audit-und-Massnahmenkatalog-5.2.md#a
   keine gefälschten PASS-Meldungen.
 
 ### [ ] MGMT-03 – Test-Registry gegen unbemerkte Auslassungen (**P2**, TEILBELEGT)
+
+**04.12.2026 – J-20261204-04 (AUD-TEST-0001 / AUD-CI-0001 / MGMT-03 / BUILD-02; A3/A4/A8–A10).** Fortsetzungsauftrag. Quellvergleich mit `5e6dd767a4794ee2bdaf97e626e38dee1cc74114` bestätigt beide Auditlücken. Der Kontinuitätstest schützt jetzt die Überschriften A0–A10 und prüft das Entfernen jeder Überschrift von A8 bis A10 separat im Speicher. RED: Die alte 0–7-Schleife akzeptiert das Entfernen von A8 (Exit 1 der neuen Negativkontrolle). Der Windows-Workflow startet jetzt den echten Registry- und Kontinuitätstest und reagiert bei Push/PR auf ihre Eingabepfade einschließlich Manager, nativer Tests, VS-Tests und Anforderungsdateien. RED/GREEN der lokalen Workflow-Strukturprüfung, einschlägige PowerShell-Verträge (Kontinuität, Gap-Tracker mit 35 IDs, Test-Registry mit 108 Quellen) PASS auf NT 10.0.26300, Test-SHA `4923e678dd77bedb5b0fe96626c360430ee45701`. Keine Änderung am Manager-Selektor oder an Produkttests. GitHub-Job und komplette Freigabematrix separat nachzuweisen. BUILD-02/MGMT-03 bleiben offen.
 
 **01.12.2026 – sämtliche roten Einzelfälle gezielt GREEN:** acht Find-Fälle nach Scope-Korrektur `1885d39f` sowie drei unveränderte Renamer-/F6-Gegenläufe auf `afb7ecdc`. Vollregression weiterhin offen; siehe J-20261201-28/-29.
 
