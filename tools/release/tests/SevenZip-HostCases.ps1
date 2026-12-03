@@ -761,3 +761,122 @@ function Test-SevenZipDirectoryOverwritePolicyHost {
         } catch { Write-Warning "Batch evidence unavailable: $($_.Exception.Message)" }
     }
 }
+
+# Negative integration cases: a later unsafe collision must not publish
+# an earlier approved member. These characterize safe refusal, not full
+# support for special targets or failure during publication.
+function Test-SevenZipDirectoryOverwriteRefusalHost {
+    param([Parameter(Mandatory)]$Fixture,
+          [Parameter(Mandatory)][ValidateSet('LockedTarget','AdsTarget')][string]$Scenario)
+    Assert-True ((Read-PanelPath) -ceq $source) '7z batch source panel'
+    Send-Keys '{TAB}'
+    Assert-True ((Read-PanelPath) -ceq $destination) '7z batch target panel'
+    Send-Keys '{TAB}'
+    Assert-True ((Read-PanelPath) -ceq $source) '7z batch active source panel'
+    Send-Keys '{END}'
+    Assert-True ((Read-FocusedFullname) -ceq $Fixture.Archive) 'Exact batch archive selected'
+    Send-Keys '{ENTER}'
+    Wait-Until {
+        if ($process.HasExited) { throw 'Host exited opening batch archive.' }
+        if (Get-TestDialog) { throw "Unexpected batch archive dialog: $(Get-TestDialog)" }
+        (Read-PanelPath).TrimEnd([char]92) -ceq $Fixture.Archive
+    } '7z batch archive open'
+    $process.Refresh()
+    Assert-True (@($process.Modules | Where-Object {
+        [string]::Equals($_.FileName, $Fixture.Plugin, [StringComparison]::OrdinalIgnoreCase)
+    }).Count -eq 1) 'Exact built 7-Zip SPL loaded for batch'
+    Send-Keys '{END}'
+    Assert-True ((Read-FocusedFilename) -ceq 'keep.txt') 'Unselected batch root control visible'
+    Send-Keys '{UP}'
+    Assert-True ((Read-FocusedFilename) -ceq $Fixture.Directory) 'Exact Unicode batch directory selected'
+    Assert-True ((Read-PanelPath).TrimEnd([char]92) -ceq $Fixture.Archive) 'Exact batch archive panel before F5'
+    $collisions = @($Fixture.Members | Where-Object { $_.OldHash })
+    Assert-True ($collisions.Count -eq 2) 'Exactly two colliding batch files'
+    $before = @([IO.Directory]::EnumerateFileSystemEntries($destination, '*', [IO.SearchOption]::AllDirectories) |
+        ForEach-Object { [IO.Path]::GetRelativePath($destination, $_) })
+    $expectedBefore = @($Fixture.Directory, $Fixture.GuardRelative) + @($collisions | ForEach-Object { $_.Relative })
+    Assert-True ((($before | Sort-Object -CaseSensitive) -join [char]0) -ceq
+        (($expectedBefore | Sort-Object -CaseSensitive) -join [char]0)) 'Exact batch target inventory before F5'
+    foreach ($member in $collisions) {
+        Assert-True ((Get-FileHash -LiteralPath $member.Target -Algorithm SHA256).Hash -ceq $member.OldHash) "Original batch member: $($member.Relative)"
+    }
+    Assert-True ((Get-FileHash -LiteralPath $Fixture.Guard -Algorithm SHA256).Hash -ceq $Fixture.GuardHash) 'Batch guard before F5'
+    $first = $collisions[0]
+    $second = $collisions[1]
+    Assert-True ($first.Relative -clike '*\file-1-*' -and $second.Relative -clike '*\file-2-*') 'Exact independent refusal fixture order'
+    $lock = $null
+    $decided = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $evidence = [pscustomobject]@{ ErrorText = $null }
+    $streamName = 'OpenSalRefusalGuard'
+    $streamText = 'Independent named stream must survive refused replacement.'
+    $expectedDecisions = if ($Scenario -eq 'LockedTarget') { 1 } else { 2 }
+    $expectedCode = if ($Scenario -eq 'LockedTarget') { '0x00000020' } else { '0x00000032' }
+    $expectedDetail = if ($Scenario -eq 'LockedTarget') { 'Overwrite: open existing target' } else { 'Overwrite: target contains named data streams' }
+    try {
+        if ($Scenario -eq 'LockedTarget') {
+            # FILE_SHARE_READ allows independent content verification but
+            # denies the host's required DELETE access on the second file.
+            $lock = [IO.File]::Open($second.Target, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+            Assert-True ($lock.CanRead) 'Second collision is held without write/delete sharing'
+        } else {
+            Set-Content -LiteralPath $second.Target -Stream $streamName -Value $streamText -Encoding ascii -NoNewline -ErrorAction Stop
+            Assert-True ((Get-Content -LiteralPath $second.Target -Stream $streamName -Raw -ErrorAction Stop) -ceq $streamText) 'Independent named stream exists before F5'
+            Assert-True ((Get-FileHash -LiteralPath $second.Target -Algorithm SHA256).Hash -ceq $second.OldHash) 'Named stream setup leaves original default stream unchanged'
+        }
+        [SalamanderGuiNative]::PostVerifiedLargeCopyCommand($mainWindowHandle, [uint32]$process.Id)
+        Wait-Until {
+            if ($process.HasExited) { throw 'Host exited before refusal copy confirmation.' }
+            [ZipHostDialogs]::TryConfirm($mainWindowHandle, [uint32]$process.Id, $false, $destination, '', $Fixture.Directory)
+        } 'verified native 7z refusal directory copy dialog'
+        Wait-Until {
+            if ($process.HasExited) { throw 'Host exited before expected refusal.' }
+            $errorText = [ZipHostDialogs]::ArchiveCopyError($mainWindowHandle, [uint32]$process.Id)
+            if ($errorText) {
+                $evidence.ErrorText = $errorText
+                return $true
+            }
+            if ($decided.Count -lt $expectedDecisions) {
+                $member = $collisions[$decided.Count]
+                if ([ZipHostDialogs]::TryArchiveOverwrite($mainWindowHandle, [uint32]$process.Id, $member.Target, $member.Relative, 'Yes')) {
+                    [void]$decided.Add($member.Relative)
+                    Write-Host "Selected verified legacy Yes before $Scenario refusal: $($member.Relative)"
+                }
+            }
+            return $false
+        } "verified $Scenario refusal dialog" -TimeoutSecondsOverride 60
+        Write-Host "Verified archive refusal: $($evidence.ErrorText)"
+        Assert-True ($decided.Count -eq $expectedDecisions -and $decided.Contains($first.Relative)) 'Exact prior overwrite decision count'
+        Assert-True ($evidence.ErrorText.Contains($expectedCode, [StringComparison]::OrdinalIgnoreCase) -and
+            $evidence.ErrorText.Contains($expectedDetail, [StringComparison]::Ordinal)) "Exact $Scenario error code and failing operation"
+        # The host reports this error only after the staging batch has closed.
+        # Leave this verified error dialog untouched; the enclosing driver
+        # terminates its isolated test process without persisting user config.
+        $actual = @([IO.Directory]::EnumerateFileSystemEntries($destination, '*', [IO.SearchOption]::AllDirectories) |
+            ForEach-Object { [IO.Path]::GetRelativePath($destination, $_) })
+        Assert-True ((($actual | Sort-Object -CaseSensitive) -join [char]0) -ceq
+            (($expectedBefore | Sort-Object -CaseSensitive) -join [char]0)) 'Exact refused target inventory without staging/recovery residue'
+        foreach ($member in $Fixture.Members) {
+            if ($member.OldHash) {
+                Assert-True ((Get-FileHash -LiteralPath $member.Target -Algorithm SHA256).Hash -ceq $member.OldHash) "Refusal preserves original bytes: $($member.Relative)"
+            } else {
+                Assert-True (-not (Test-Path -LiteralPath $member.Target)) "Refusal publishes no new member: $($member.Relative)"
+            }
+            Assert-True ((Get-FileHash -LiteralPath $member.Incoming -Algorithm SHA256).Hash -ceq $member.NewHash) "Independent seed unchanged: $($member.Relative)"
+        }
+        if ($Scenario -eq 'AdsTarget') {
+            Assert-True ((Get-Content -LiteralPath $second.Target -Stream $streamName -Raw -ErrorAction Stop) -ceq $streamText) 'Original named stream remains byte-identical'
+            $streams = @(Get-Item -LiteralPath $second.Target -Stream * -ErrorAction Stop)
+            Assert-True ($streams.Count -eq 2 -and @($streams | Where-Object { $_.Stream -ceq $streamName }).Count -eq 1) 'Exact default and named stream inventory'
+        }
+        Assert-True ((Get-FileHash -LiteralPath $Fixture.Guard -Algorithm SHA256).Hash -ceq $Fixture.GuardHash) 'Refusal guard unchanged'
+        Assert-True ((Get-FileHash -LiteralPath $Fixture.Control -Algorithm SHA256).Hash -ceq $Fixture.ControlHash) 'Refusal unselected root control unchanged'
+        Assert-True ((Get-FileHash -LiteralPath $Fixture.Archive -Algorithm SHA256).Hash -ceq $Fixture.ArchiveHash) 'Refusal source archive unchanged'
+        Assert-True (-not $process.HasExited) 'Host still alive at expected refusal'
+        Write-Host "PASS: real 7-Zip F5 $Scenario refusal preserves all original members and publishes nothing."
+    }
+    finally {
+        if ($null -ne $lock) { $lock.Dispose() }
+        Write-Host "7z refusal decisions completed: $($decided.Count)/$expectedDecisions; expected $expectedCode; observed $($evidence.ErrorText)"
+    }
+}
+

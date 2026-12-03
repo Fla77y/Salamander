@@ -47,7 +47,7 @@ param(
     [ValidateSet('None','ZipCrypto')][string]$ZipHostEncryption,
     [string]$ZipHostSevenZip,
     [ValidateSet('Create','Add','Replace','Delete')][string]$ZipHostMutation,
-    [ValidateSet('Extract','Cancel','LongPath','UnicodePath','UnicodeLongPath','UnicodeDirectory','OverwriteYes','OverwriteSkip','OverwriteCancel','UnicodeDirectoryMerge','UnicodeDirectoryOverwriteYes','UnicodeDirectoryOverwriteSkip','UnicodeDirectoryOverwriteCancel','UnicodeDirectoryOverwriteAll','UnicodeDirectoryOverwriteSkipAll')][string]$SevenZipHostCase,
+    [ValidateSet('Extract','Cancel','LongPath','UnicodePath','UnicodeLongPath','UnicodeDirectory','OverwriteYes','OverwriteSkip','OverwriteCancel','UnicodeDirectoryMerge','UnicodeDirectoryOverwriteYes','UnicodeDirectoryOverwriteSkip','UnicodeDirectoryOverwriteCancel','UnicodeDirectoryOverwriteAll','UnicodeDirectoryOverwriteSkipAll','UnicodeDirectoryOverwriteLockedTarget','UnicodeDirectoryOverwriteAdsTarget')][string]$SevenZipHostCase,
     [ValidateSet('UnicodeRegex','UnicodeRegexUndo','UnicodeLiteralUndo','UnicodeCancel','Prefix','Suffix','Extension','LiteralDollar','LowerName','UpperExtension','CaseSensitive','CaseInsensitive','ReplaceOnce','ReplaceAll','WholeWords','ExcludeExtension','RegexCapture','RegexLower','RegexUpper','RegexUpperCapital','RegexUpperMixed','RegexBrace','Counter','CounterDescending','CounterFraction','CounterMalformed','CounterMultipleDots','CounterDotOnly','InvalidVariable','InvalidRegex','InvalidReference','InvalidModifier','DuplicateCancel','CollisionCancel','Cancel','Undo','SingleSelection','MaskFilter','Manual','VariableLower','VariableUpper','VariableMixed','VariableCaseInsensitive','SubstringLeft','SubstringRight','SubstringMiddle','SubstringClamp','SubstringCase','MultipleDots','NoExtension','DotfileExtension','DeleteSubstring','ReplaceExtensionToo','RegexWholeMatch','RegexCaseInsensitive','RegexAll','RegexAnchored','RegexEscapedDollar','RegexEmptyReplacement','CounterDefault','CounterHexLower','CounterHexUpper','CounterLeftAlign','CounterZeroStep','CounterNegativeFraction','CounterTrailingPoint','CounterInvalidStart','CounterInvalidBase','CounterInvalidFill','TrailingDollar','UnclosedVariable','EmptyVariable','WrongRegexBracket','ManualSwap','ManualSwapUndo','ManualChainUndo','TreeDirectory','TreeDirectoryUndo','TreeEmptyDirectory','TreeRecursiveMask','TreeRecursiveUndo','TreeRelativeMove','TreeRelativeUndo','TreeFullPathMove','TreeFullPathUndo','TreeUnicodeNames','TreeUnicodeRoot','TreeNormalization','TreeLongRoot','TreeLongLeaf','TreeAds','TreeAdsUndo','TreeMetadataVariables','AdvancedValidateOnly','AdvancedNoOp','AdvancedManualFew','AdvancedManualMany','AdvancedManualTrailingBlank','AdvancedManualInteriorBlank','AdvancedReservedName','AdvancedInvalidCharacter','AdvancedClipboardExportOriginal','AdvancedClipboardExportEdited','AdvancedClipboardImport','AdvancedClipboardRoundTrip','AdvancedClipboardUndo','AdvancedClipboardMalformed','AdvancedClipboardUnicode','AdvancedSortSize','AdvancedSortTime','AdvancedSortSizeTie','AdvancedReadOnly','AdvancedLockCancel','AdvancedLockSkipAll','AdvancedLockOneSkip','AdvancedLockRetry','AdvancedUndoLockCancel','AdvancedUndoLockRetry','AdvancedUndoDecline','AdvancedOverwriteCancel','AdvancedOverwriteSuccess','AdvancedOverwriteLockedSource','AdvancedOverwriteLockedTarget','AdvancedOverwriteReadOnlyTarget')][string]$RenamerHostCase,
     [switch]$TemporaryDirectoryDeletionOnly,
     [switch]$UnicodeFindOnly,
@@ -4448,6 +4448,7 @@ try {
             elseif ($SevenZipHostCase -eq 'UnicodeDirectoryMerge') { $zipHostFixture = Initialize-SevenZipDirectoryMergeFixture }
             elseif ($SevenZipHostCase -eq 'UnicodeDirectoryOverwriteYes') { $zipHostFixture = Initialize-SevenZipDirectoryOverwriteFixture }
             elseif ($SevenZipHostCase -in @('UnicodeDirectoryOverwriteSkip','UnicodeDirectoryOverwriteCancel','UnicodeDirectoryOverwriteAll','UnicodeDirectoryOverwriteSkipAll')) { $zipHostFixture = Initialize-SevenZipDirectoryOverwriteFixture }
+            elseif ($SevenZipHostCase -in @('UnicodeDirectoryOverwriteLockedTarget','UnicodeDirectoryOverwriteAdsTarget')) { $zipHostFixture = Initialize-SevenZipDirectoryOverwriteFixture }
             else { $zipHostFixture = Initialize-SevenZipPathFixture }
         }
         else { $zipHostFixture = Initialize-ZipHostFixture }
@@ -5089,6 +5090,9 @@ try {
         elseif ($SevenZipHostCase -eq 'UnicodeDirectoryOverwriteYes') { Test-SevenZipDirectoryOverwriteHost -Fixture $zipHostFixture }
         elseif ($SevenZipHostCase -in @('UnicodeDirectoryOverwriteSkip','UnicodeDirectoryOverwriteCancel','UnicodeDirectoryOverwriteAll','UnicodeDirectoryOverwriteSkipAll')) {
             Test-SevenZipDirectoryOverwritePolicyHost -Fixture $zipHostFixture -Policy $SevenZipHostCase.Substring('UnicodeDirectoryOverwrite'.Length)
+        }
+        elseif ($SevenZipHostCase -in @('UnicodeDirectoryOverwriteLockedTarget','UnicodeDirectoryOverwriteAdsTarget')) {
+            Test-SevenZipDirectoryOverwriteRefusalHost -Fixture $zipHostFixture -Scenario $SevenZipHostCase.Substring('UnicodeDirectoryOverwrite'.Length)
         }
         elseif ($SevenZipHostCase -in @('OverwriteYes','OverwriteSkip','OverwriteCancel')) { Test-SevenZipOverwriteHost -Fixture $zipHostFixture }
         elseif ($SevenZipHostCase) { Test-SevenZipPathHost -Fixture $zipHostFixture }
