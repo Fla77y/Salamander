@@ -173,12 +173,22 @@ if ($hostText -match 'if\s*\(\s*!\s*EnumChildWindows\s*\(' -or
     throw 'Dialog observations must not treat EnumChildWindows BOOL as a success result.'
 }
 
-# J-20261203-32: the first real Bmp startup poll returned exactly [].
+# J-20261203-33: the transcript contains one trailing ASCII space.
+# Reproduce the actual GetDialogDetails concatenation for a blank caption
+# and an empty child-text list, rather than a hand-trimmed diagnostic.
+$emptyDialogDetails = '[' + '' + '] ' + [string]::Join(' | ', [string[]]@())
+if ($emptyDialogDetails.Length -ne 3 -or
+    -not [PictViewHostWindows]::IsUnpublishedStartupDialog(1, '', $emptyDialogDetails)) {
+    throw 'The actual blank startup dialog representation must permit bounded read-only observation.'
+}
 # An unpublished single dialog allows only another bounded observation.
 if (-not [PictViewHostWindows]::IsUnpublishedStartupDialog(1, '', '[]') -or
     -not [PictViewHostWindows]::IsUnpublishedStartupDialog(1, '', '') -or
     [PictViewHostWindows]::IsUnpublishedStartupDialog(0, '', '[]') -or
     [PictViewHostWindows]::IsUnpublishedStartupDialog(2, '', '[]') -or
+    [PictViewHostWindows]::IsUnpublishedStartupDialog(2, '', $emptyDialogDetails) -or
+    [PictViewHostWindows]::IsUnpublishedStartupDialog(1, 'Error', $emptyDialogDetails) -or
+    [PictViewHostWindows]::IsUnpublishedStartupDialog(1, '', '[] [Static] Error ') -or
     [PictViewHostWindows]::IsUnpublishedStartupDialog(1, 'Error', '[]') -or
     [PictViewHostWindows]::IsUnpublishedStartupDialog(1, '', '[] [Static] Error') -or
     [PictViewHostWindows]::IsUnpublishedStartupDialog(1, '', '[] || [Error]')) {

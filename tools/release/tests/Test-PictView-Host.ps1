@@ -261,8 +261,14 @@ public static class PictViewHostWindows
     // This state permits another observation only, never any dialog input.
     public static bool IsUnpublishedStartupDialog(int dialogCount, string caption, string details)
     {
+        // GetDialogDetails always appends a separator space after the
+        // caption, even with no child text. The real empty snapshot is "[] ".
+        // Accept precisely that representation as well as the existing
+        // empty forms; do not strip or ignore any actual control text.
         return dialogCount == 1 && String.IsNullOrEmpty(caption) &&
-            (String.IsNullOrEmpty(details) || String.Equals(details, "[]", StringComparison.Ordinal));
+            (String.IsNullOrEmpty(details) ||
+             String.Equals(details, "[]", StringComparison.Ordinal) ||
+             String.Equals(details, "[] ", StringComparison.Ordinal));
     }
 
     public static bool IsEnglishFirstRunLanguageDialog(string details)
