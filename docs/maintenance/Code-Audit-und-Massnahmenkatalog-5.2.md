@@ -52,7 +52,7 @@
 | [AUD-TEST-0001](#aud-test-0001) | Kontinuitätsprüfung erkennt das Fehlen von A8 nicht | P2 | VERIFIED | SIMPLE |
 | [AUD-CI-0001](#aud-ci-0001) | Vorprüfung am Entwicklungsbranch führt die tatsächliche Test-Registry nicht aus | P2 | IMPLEMENTED_UNVERIFIED | SIMPLE |
 | [AUD-ARCH-0001](#aud-arch-0001) | Optionalen Archiv- und Auswahlvertrag für exakte Namen spezifizieren | P1 | OPEN | EXPERT_REQUIRED |
-| [AUD-FIND-0001](#aud-find-0001) | Explizite Suchwurzel verliert ein abschließendes Leerzeichen | P1 | READY | STANDARD |
+| [AUD-FIND-0001](#aud-find-0001) | Explizite Suchwurzel verliert ein abschließendes Leerzeichen | P1 | VERIFIED | STANDARD |
 | [AUD-FIND-0003](#aud-find-0003) | Eigentum und Synchronisierung der Ignore-Regeln absichern | P1 | READY | ADVANCED |
 | [AUD-FIND-0002](#aud-find-0002) | Ignore-Regeln durch Eingabe, Persistenz und Vergleich als UTF-16 führen | P1 | OPEN | ADVANCED |
 | [AUD-VIEW-0001](#aud-view-0001) | Abgelehnter SDK-103-Viewer bleibt als Auswahl erhalten | P1 | READY | STANDARD |
@@ -221,6 +221,8 @@ Der Dialog übernimmt das Suchfeld als UTF-16, zerlegt mehrere Wurzeln mit der h
 <a id="aud-find-0001"></a>
 
 ## AUD-FIND-0001 · Explizite Suchwurzel verliert ein abschließendes Leerzeichen
+
+**04.12.2026 – J-20261204-06 (AUD-FIND-0001 / FIND-04; A0/A1/A2/A6/A8/A10).** Fortsetzungsauftrag. Der Parser von „Look in“ kürzte explizite Langpfade mit abschließendem Leer- oder Steuerzeichen vor der Validierung und konnte damit ein Nachbarverzeichnis durchsuchen. `src/common/legacy_find_query.h` gibt explizite `\\?\`-Tokens nach der führenden Eingabetrennung wortgetreu an den vorhandenen Validator weiter. Die normale Pfadlisten-Syntax einschließlich verdoppelter Semikolons bleibt erhalten. Regressionen in `tools/tests/legacy_find_utf16_identity.cpp` und dem bestehenden Legacy-Find-Basisszenario in `tools/release/tests/LegacyFind-GuiCases.ps1`. RED auf x64 Exit 2, GREEN nativ x86/x64 mit MSVC 14.44 /W4 /WX. VS-2026-Hostbuilds mit isolierter Testkonfiguration Debug/Release × Win32/x64 und UI-/Registry-Verträge PASS unter NT 10.0.26300. Originaldialog-Basisszenario Debug/Release x64 je Exit 0: null Nachbartreffer, Fehlerlog vorhanden, Markierungsdatei unverändert, gültige zweite Wurzel verwendbar, Clipboard wiederhergestellt. GUI-Protokolle `find-gui-Debug.log` (45,227 s) und `find-gui-Release.log` (47,704 s), Quell-SHA `325d1692b492f725d594c1848454d9fa5b7f17bb`. Auditfall verifiziert, FIND-04 bleibt teilbelegt. Die Produktänderung bewahrt die Eingabe für die vorhandene sichere Ablehnung der betroffenen Namensformen. Die laufende Fortschreibung der ZIP-W-Identität und der noch ausstehenden Funktionen bleibt offen.
 
 | Merkmal | Wert |
 |---|---|
