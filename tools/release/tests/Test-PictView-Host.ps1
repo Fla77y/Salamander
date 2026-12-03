@@ -284,6 +284,74 @@ public static class PictViewHostWindows
         return PostMessage(dialog, 0x0111, new IntPtr(1), ok);
     }
 
+    public static bool IsCleanWelcomeDialog(string details)
+    {
+        return String.Equals(details,
+            "[Welcome to Open Salamander 5.2 (x64)] [Static] &Import old configuration | [Static] &Remove old configurations | [Button] &Start | [Button] &Exit",
+            StringComparison.Ordinal);
+    }
+
+    // src/dialogs2.cpp CImportConfigDialog::Transfer: the only combo item
+    // is the default configuration, selection 0; no old keys => disabled
+    // combo and empty deletion list. Never import or remove old configs.
+    public static bool IsCleanWelcomeState(bool importEnabled, long count,
+                                           long selection, long removalCount)
+    {
+        return !importEnabled && count == 1 && selection == 0 && removalCount == 0;
+    }
+
+    private static bool IsOwnedControl(IntPtr hwnd, uint pid, int id, string name)
+    {
+        uint owner;
+        var cls = new StringBuilder(64);
+        return hwnd != IntPtr.Zero && IsWindow(hwnd) && IsWindowVisible(hwnd) &&
+            GetWindowThreadProcessId(hwnd, out owner) != 0 && owner == pid &&
+            GetDlgCtrlID(hwnd) == id && GetClassName(hwnd, cls, cls.Capacity) != 0 &&
+            cls.ToString() == name;
+    }
+
+    private static long ReadControlInteger(IntPtr hwnd, uint msg)
+    {
+        IntPtr result;
+        if (SendMessageTimeout(hwnd, msg, UIntPtr.Zero, IntPtr.Zero, 0x0002, 2000, out result)
+            == IntPtr.Zero)
+            throw new InvalidOperationException("Welcome control read timed out or failed.");
+        return result.ToInt64();
+    }
+
+    public static bool ConfirmCleanWelcomeDialog(IntPtr dialog, uint expectedPid)
+    {
+        if (dialog == IntPtr.Zero || expectedPid == 0) return false;
+        var dialogs = ForProcess(expectedPid).FindAll(w =>
+            w.ClassName == "#32770" && IsWindowVisible(w.Handle));
+        if (dialogs.Count != 1 || dialogs[0].Handle != dialog ||
+            !IsCleanWelcomeDialog(GetDialogDetails(expectedPid)))
+            return false;
+        uint owner;
+        if (!IsWindow(dialog) || !IsWindowEnabled(dialog) ||
+            GetWindowThreadProcessId(dialog, out owner) == 0 || owner != expectedPid)
+            return false;
+
+        // src/lang/lang.rh and lang.rc: exact IDD_IMPORTCONFIG controls.
+        IntPtr combo = GetDlgItem(dialog, 2461);
+        IntPtr removal = GetDlgItem(dialog, 2463);
+        IntPtr start = GetDlgItem(dialog, 1); // IDOK
+        if (!IsOwnedControl(combo, expectedPid, 2461, "ComboBox") ||
+            !IsOwnedControl(removal, expectedPid, 2463, "SysListView32") ||
+            !IsOwnedControl(start, expectedPid, 1, "Button") ||
+            !IsWindowEnabled(start) || GetWindowCaption(start) != "&Start")
+            return false;
+
+        // CB_GETCOUNT, CB_GETCURSEL and LVM_GETITEMCOUNT return scalar values.
+        // No pointers into the other process; all reads have bounded timeouts.
+        if (!IsCleanWelcomeState(IsWindowEnabled(combo),
+            ReadControlInteger(combo, 0x0146), ReadControlInteger(combo, 0x0147),
+            ReadControlInteger(removal, 0x1004)))
+            throw new InvalidOperationException(
+                "Refusing Welcome Start: old configurations or unexpected controls present. Use a disposable clean Windows profile.");
+        return PostMessage(dialog, 0x0111, new IntPtr(1), start);
+    }
+
     // Always require the PID of our own freshly launched process.
     public static List<Window> ForProcess(uint processId)
     {
@@ -459,7 +527,7 @@ try {
     if ($fixtures.Count -ne 1 -or $fixtures[0].FullName -cne $fixture) {
         throw "Expected exactly one isolated $ImageFormat image fixture."
     }
-    $firstRun = @{ Acknowledged = $false; Dialog = [IntPtr]::Zero }
+    $firstRun = @{ Language = $false; Welcome = $false; Pending = [IntPtr]::Zero }
     Wait-For -Description 'test Salamander main HWND' -Condition {
         $process.Refresh()
         if ($process.HasExited) { throw 'Salamander exited before GUI readiness.' }
@@ -467,24 +535,43 @@ try {
         $dialogs = @($windows | Where-Object {
             $_.ClassName -ceq '#32770' -and [PictViewHostWindows]::IsWindowVisible($_.Handle)
         })
+        if ($firstRun.Pending -ne [IntPtr]::Zero) {
+            if ([PictViewHostWindows]::IsWindow($firstRun.Pending)) {
+                if ($dialogs.Count -gt 1 -or
+                    ($dialogs.Count -eq 1 -and $dialogs[0].Handle -ne $firstRun.Pending)) {
+                    throw 'Unexpected overlapping startup dialogs; no further confirmation sent.'
+                }
+                return $false
+            }
+            $firstRun.Pending = [IntPtr]::Zero
+        }
         if ($dialogs.Count -gt 0) {
-            if ($firstRun.Acknowledged -and $dialogs.Count -eq 1 -and
-                $dialogs[0].Handle -eq $firstRun.Dialog) { return $false }
             $details = [PictViewHostWindows]::GetDialogDetails([uint32]$process.Id)
-            if (-not $AllowFirstRunLanguageSelection -or $firstRun.Acknowledged -or
-                $dialogs.Count -ne 1 -or
-                -not [PictViewHostWindows]::IsEnglishFirstRunLanguageDialog($details)) {
+            if (-not $AllowFirstRunLanguageSelection -or $dialogs.Count -ne 1) {
                 throw "Unexpected modal dialog before F3: $details"
             }
-            if (-not [PictViewHostWindows]::ConfirmEnglishFirstRunLanguageDialog(
-                    $dialogs[0].Handle, [uint32]$process.Id)) {
-                throw 'Refusing unverified first-run language dialog or IDOK control.'
+            if (-not $firstRun.Language -and -not $firstRun.Welcome -and
+                [PictViewHostWindows]::IsEnglishFirstRunLanguageDialog($details)) {
+                if (-not [PictViewHostWindows]::ConfirmEnglishFirstRunLanguageDialog(
+                        $dialogs[0].Handle, [uint32]$process.Id)) {
+                    throw 'Refusing unverified first-run language dialog or IDOK control.'
+                }
+                $firstRun.Language = $true
+                Write-Host 'Verified English language dialog: IDOK sent once.'
             }
-            $firstRun.Dialog = $dialogs[0].Handle
-            $firstRun.Acknowledged = $true
-            return $false
-        }
-        if ($firstRun.Acknowledged -and [PictViewHostWindows]::IsWindow($firstRun.Dialog)) {
+            elseif (-not $firstRun.Welcome -and
+                [PictViewHostWindows]::IsCleanWelcomeDialog($details)) {
+                if (-not [PictViewHostWindows]::ConfirmCleanWelcomeDialog(
+                        $dialogs[0].Handle, [uint32]$process.Id)) {
+                    throw 'Refusing unverified Welcome dialog or Start control.'
+                }
+                $firstRun.Welcome = $true
+                Write-Host 'Verified Welcome dialog: default configuration only, no old configurations; Start sent once.'
+            }
+            else {
+                throw "Unexpected modal dialog before F3: $details"
+            }
+            $firstRun.Pending = $dialogs[0].Handle
             return $false
         }
         return @($windows | Where-Object {
@@ -493,8 +580,11 @@ try {
             [PictViewHostWindows]::IsWindowVisible($_.Handle)
         }).Count -eq 1
     }
-    if ($firstRun.Acknowledged) {
+    if ($firstRun.Language) {
         Write-Host 'PASS: verified English first-run language dialog closed; real main window appeared.'
+    }
+    if ($firstRun.Welcome) {
+        Write-Host 'PASS: verified Welcome dialog closed without importing or deleting old configurations; real main window appeared.'
     }
     if (-not $process.WaitForInputIdle(15000)) {
         throw 'Salamander did not reach input-idle before GUI interaction.'

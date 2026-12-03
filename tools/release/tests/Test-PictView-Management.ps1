@@ -190,6 +190,31 @@ foreach ($required in @('[switch]$AllowFirstRunLanguageSelection',
 }
 Write-Host 'PASS: PictView first-run language dialog identity, opt-in and negative contracts.'
 
+# Welcome is safe only when the actual controls prove a default-only start.
+$welcome = '[Welcome to Open Salamander 5.2 (x64)] [Static] &Import old configuration | [Static] &Remove old configurations | [Button] &Start | [Button] &Exit'
+if (-not [PictViewHostWindows]::IsCleanWelcomeDialog($welcome) -or
+    -not [PictViewHostWindows]::IsCleanWelcomeState($false, 1, 0, 0)) {
+    throw 'Observed clean Welcome state is not recognized.'
+}
+foreach ($invalid in @(
+    '[Welcome to Open Salamander 5.2 (x64)] [Button] &Start',
+    ($welcome + ' || [Error] [Button] OK'),
+    $welcome.Replace('5.2 (x64)', '5.0 (x86)')
+)) {
+    if ([PictViewHostWindows]::IsCleanWelcomeDialog($invalid)) {
+        throw 'Unknown or ambiguous Welcome dialog accepted.'
+    }
+}
+if ([PictViewHostWindows]::IsCleanWelcomeState($true, 1, 0, 0) -or
+    [PictViewHostWindows]::IsCleanWelcomeState($false, 2, 0, 0) -or
+    [PictViewHostWindows]::IsCleanWelcomeState($false, 1, 1, 0) -or
+    [PictViewHostWindows]::IsCleanWelcomeState($false, 1, -1, 0) -or
+    [PictViewHostWindows]::IsCleanWelcomeState($false, 1, 0, 1) -or
+    [PictViewHostWindows]::ConfirmCleanWelcomeDialog([IntPtr]::Zero, [uint32]0)) {
+    throw 'Unsafe Welcome control state or HWND accepted.'
+}
+Write-Host 'PASS: Welcome default-only start rejects old configs, ambiguous dialogs and invalid HWND.'
+
 # Ensure the actual Save Copy encoder (not just suffix selection) is exercised
 # for every format the WIC viewer offers for export.
 $writerSource = Get-Content -LiteralPath (Join-Path $root 'tools\tests\pictview_wic_writer.cpp') -Raw
