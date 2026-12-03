@@ -173,6 +173,23 @@ if ($hostText -match 'if\s*\(\s*!\s*EnumChildWindows\s*\(' -or
     throw 'Dialog observations must not treat EnumChildWindows BOOL as a success result.'
 }
 
+# J-20261203-32: the first real Bmp startup poll returned exactly [].
+# An unpublished single dialog allows only another bounded observation.
+if (-not [PictViewHostWindows]::IsUnpublishedStartupDialog(1, '', '[]') -or
+    -not [PictViewHostWindows]::IsUnpublishedStartupDialog(1, '', '') -or
+    [PictViewHostWindows]::IsUnpublishedStartupDialog(0, '', '[]') -or
+    [PictViewHostWindows]::IsUnpublishedStartupDialog(2, '', '[]') -or
+    [PictViewHostWindows]::IsUnpublishedStartupDialog(1, 'Error', '[]') -or
+    [PictViewHostWindows]::IsUnpublishedStartupDialog(1, '', '[] [Static] Error') -or
+    [PictViewHostWindows]::IsUnpublishedStartupDialog(1, '', '[] || [Error]')) {
+    throw 'Unpublished startup classifier accepted a published or ambiguous dialog.'
+}
+$startupObservation = [regex]::Match($hostText,
+    '(?s)if \(\$dialogs\.Count -eq 1 -and \[PictViewHostWindows\]::IsUnpublishedStartupDialog\(.*?return \$false\s*\}')
+if (-not $startupObservation.Success -or $startupObservation.Value -match 'PostMessage|SendWait|Confirm.*Dialog') {
+    throw 'Unpublished startup dialog must only be observed, never confirmed.'
+}
+
 # Reproduce the exact clean-profile startup dialog from the VM report.
 $firstRunDialog = '[Open Salamander] [Static] Select one of the installed languages. | [Button] Get More &Languages... | [Button] &Refresh | [Button] About language version | [Static] Authors: | [Static] Web: | [Static] Comment: | [Static] English version | [Static] Help Directory: | [Static] ENGLISH | [Button] OK | [Button] &Exit'
 if (-not [PictViewHostWindows]::IsEnglishFirstRunLanguageDialog($firstRunDialog)) {

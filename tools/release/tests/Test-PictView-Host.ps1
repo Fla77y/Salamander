@@ -256,6 +256,15 @@ public static class PictViewHostWindows
     [DllImport("user32.dll")]
     private static extern bool IsWindowEnabled(IntPtr hwnd);
 
+    // A visible dialog can be enumerated before WM_INITDIALOG has published
+    // its caption/controls, or between two read-only snapshots as it closes.
+    // This state permits another observation only, never any dialog input.
+    public static bool IsUnpublishedStartupDialog(int dialogCount, string caption, string details)
+    {
+        return dialogCount == 1 && String.IsNullOrEmpty(caption) &&
+            (String.IsNullOrEmpty(details) || String.Equals(details, "[]", StringComparison.Ordinal));
+    }
+
     public static bool IsEnglishFirstRunLanguageDialog(string details)
     {
         return String.Equals(details,
@@ -542,7 +551,7 @@ try {
     if ($fixtures.Count -ne 1 -or $fixtures[0].FullName -cne $fixture) {
         throw "Expected exactly one isolated $ImageFormat image fixture."
     }
-    $firstRun = @{ Language = $false; Welcome = $false; Pending = [IntPtr]::Zero }
+    $firstRun = @{ Language = $false; Welcome = $false; Pending = [IntPtr]::Zero; UnpublishedObserved = $false }
     Wait-For -Description 'test Salamander main HWND' -Condition {
         $process.Refresh()
         if ($process.HasExited) { throw 'Salamander exited before GUI readiness.' }
@@ -562,6 +571,15 @@ try {
         }
         if ($dialogs.Count -gt 0) {
             $details = [PictViewHostWindows]::GetDialogDetails([uint32]$process.Id)
+            if ($dialogs.Count -eq 1 -and [PictViewHostWindows]::IsUnpublishedStartupDialog(
+                    $dialogs.Count, $dialogs[0].Title, $details)) {
+                if (-not $firstRun.UnpublishedObserved) {
+                    Write-Warning ("Startup dialog has not published caption/controls: HWND=0x{0:X}; PID={1}. Observing only, within the existing startup deadline." -f
+                        $dialogs[0].Handle.ToInt64(), $process.Id)
+                    $firstRun.UnpublishedObserved = $true
+                }
+                return $false
+            }
             if (-not $AllowFirstRunLanguageSelection -or $dialogs.Count -ne 1) {
                 throw "Unexpected modal dialog before F3: $details"
             }

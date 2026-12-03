@@ -372,6 +372,31 @@ public static class RenamerHostNative
     public static void Close(IntPtr dlg,uint pid)
     {
         Require(dlg,pid,"close");
+        PostVerifiedClose(dlg,pid);
+    }
+
+    // The disk operation can already be complete while ReloadSourceFiles
+    // temporarily disables the dialog again. Do not send WM_CLOSE until the
+    // original HWND is ready; false means no close message has been posted.
+    public static bool TryCloseWhenReady(IntPtr dlg,uint pid)
+    {
+        if(!Owned(dlg,pid))
+            throw IdentityFailure("Renamer window no longer verified and enabled.","close-ready",dlg,pid,"ownership");
+        if(!IsWindowVisible(dlg) || !ClassIs(dlg,"#32770"))
+            throw IdentityFailure("Renamer window no longer verified and enabled.","close-ready",dlg,pid,"visibility-or-class");
+        if(!IsWindowEnabled(dlg))
+            return false;
+        string reason;
+        if(!Match(dlg,pid,out reason))
+            throw IdentityFailure("Renamer window no longer verified and enabled.","close-ready",dlg,pid,reason);
+        if(!IsWindowEnabled(dlg))
+            return false;
+        PostVerifiedClose(dlg,pid);
+        return true;
+    }
+
+    private static void PostVerifiedClose(IntPtr dlg,uint pid)
+    {
         if(!PostMessage(dlg,0x10,IntPtr.Zero,IntPtr.Zero))
         {
             int error=Marshal.GetLastPInvokeError();
@@ -719,7 +744,12 @@ function Test-RenamerHost {
             }
         }
     }
-    [RenamerHostNative]::Close($dlg,$ownerPid)
+    # Only readiness is polled; a successful post ends this wait immediately.
+    # A missing/foreign HWND or a post failure is fatal, not retried.
+    Wait-Until {
+        if ($process.HasExited) { throw 'Salamander exited before closing Renamer.' }
+        [RenamerHostNative]::TryCloseWhenReady($dlg,$ownerPid)
+    } 'verified Batch Rename ready for one close request'
     Wait-Until {
         if ($process.HasExited) { throw 'Salamander exited closing Renamer.' }
         # Do not send WM_GETTEXT to an HWND racing with DestroyWindow.

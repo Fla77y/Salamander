@@ -1234,8 +1234,14 @@ Write-Host 'PASS: plug-in initialization smoke is owned and bounded; actual load
 # destruction of the same verified HWND, not read captions of dying dialogs.
 foreach ($caseFile in @('Renamer-HostCases.ps1','Renamer-TreeCases.ps1','Renamer-AdvancedCases.ps1')) {
     $caseSource = [IO.File]::ReadAllText((Join-Path $PSScriptRoot $caseFile))
+    $closeRequest = '\[RenamerHostNative\]::Close\(\$dlg,\$owner(?:Pid)?\)'
+    if ($caseFile -eq 'Renamer-HostCases.ps1') {
+        # The failed ManualSwap now waits for readiness before posting once.
+        # Keep the existing destruction and process-liveness assertions.
+        $closeRequest = '\[RenamerHostNative\]::TryCloseWhenReady\(\$dlg,\$ownerPid\)\s*\}\s*''verified Batch Rename ready for one close request'''
+    }
     $closeWait = [regex]::Match($caseSource,
-        '(?s)\[RenamerHostNative\]::Close\(\$dlg,\$owner(?:Pid)?\)\s*Wait-Until\s*\{(.*?)\}\s*''[^'']+closed''')
+        ('(?s)' + $closeRequest + '\s*Wait-Until\s*\{(.*?)\}\s*''[^'']+closed'''))
     if (-not $closeWait.Success -or
         $closeWait.Groups[1].Value -notmatch '\$process\.HasExited' -or
         $closeWait.Groups[1].Value -notmatch '-not\s+\[RenamerHostNative\]::IsWindow\(\$dlg\)' -or
@@ -1280,6 +1286,19 @@ foreach ($required in @('Renamer window no longer verified and enabled.','stage=
     if (-not $diagnostic -or -not $diagnostic.Contains($required)) {
         throw "Renamer invalid close target must fail without posting: $required"
     }
+}
+$diagnostic = $null
+try { $null = [RenamerHostNative]::TryCloseWhenReady([IntPtr]::Zero,[uint32]0) }
+catch { $diagnostic = $_.Exception.GetBaseException().Message }
+if (-not $diagnostic -or -not $diagnostic.Contains('stage=close-ready; reason=ownership')) {
+    throw 'Renamer close readiness must fail on an invalid target, not return a retry.'
+}
+$readyClose = [regex]::Match($renamerInterop.Groups[1].Value,
+    '(?s)public static bool TryCloseWhenReady\(.*?\n    \}')
+if (-not $readyClose.Success -or
+    $readyClose.Value -notmatch '(?s)if\(!IsWindowEnabled\(dlg\)\)\s*return false;.*?Match\(dlg,pid,out reason\).*?if\(!IsWindowEnabled\(dlg\)\)\s*return false;\s*PostVerifiedClose\(dlg,pid\);\s*return true;' -or
+    [regex]::Matches($readyClose.Value,'PostVerifiedClose\(').Count -ne 1) {
+    throw 'Renamer close readiness must verify identity and enabled state and post only once.'
 }
 Write-Host 'PASS: Renamer interop compiles; invalid HWND fails with Win32 and identity diagnostics.'
 
