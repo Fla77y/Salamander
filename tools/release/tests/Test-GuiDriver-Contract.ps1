@@ -1300,6 +1300,27 @@ if (-not $readyClose.Success -or
     [regex]::Matches($readyClose.Value,'PostVerifiedClose\(').Count -ne 1) {
     throw 'Renamer close readiness must verify identity and enabled state and post only once.'
 }
+# ManualSwapUndo failed before command 621 while the disk state was already
+# correct and the dialog was temporarily disabled. Wait before the one post;
+# retain the verified confirmation and exact restored disk state.
+$diagnostic = $null
+try { $null = [RenamerHostNative]::TryUndoWhenReady([IntPtr]::Zero,[uint32]0) }
+catch { $diagnostic = $_.Exception.GetBaseException().Message }
+if (-not $diagnostic -or -not $diagnostic.Contains('stage=undo-ready; reason=ownership')) {
+    throw 'Renamer Undo readiness must fail on an invalid target, not return a retry.'
+}
+$readyUndo = [regex]::Match($renamerInterop.Groups[1].Value,
+    '(?s)public static bool TryUndoWhenReady\(.*?\n    \}')
+if (-not $readyUndo.Success -or
+    $readyUndo.Value -notmatch '(?s)if\(!IsWindowEnabled\(dlg\)\)\s*return false;.*?Match\(dlg,pid,out reason\).*?if\(!IsWindowEnabled\(dlg\)\)\s*return false;\s*if\(!PostMessage\(dlg,0x111,new IntPtr\(621\),IntPtr.Zero\)\).*?throw IdentityFailure.*?return true;' -or
+    [regex]::Matches($readyUndo.Value,'PostMessage\(').Count -ne 1) {
+    throw 'Renamer Undo readiness must verify identity and enabled state and post only once.'
+}
+if ($renamerSource -notmatch '(?s)Assert-True \(Test-RenamerDisk \$Fixture\.After \$Fixture\).*?Wait-Until\s*\{\s*if \(\$process\.HasExited\).*?\[RenamerHostNative\]::TryUndoWhenReady\(\$dlg,\$ownerPid\)\s*\}\s*''verified Batch Rename ready for one Undo request''\s*Wait-Until\s*\{\s*\[RenamerHostNative\]::ModalAction\(\$dlg,\$ownerPid,@\(''Undo rename operation\?''\),6,''Yes''\)\s*\}.*?Test-RenamerDisk \$Fixture\.Before \$Fixture' -or
+    [regex]::Matches($renamerSource,'\[RenamerHostNative\]::TryUndoWhenReady\(').Count -ne 1) {
+    throw 'Renamer Undo must post once after exact rename, verify confirmation and restore original disk state.'
+}
+Write-Host 'PASS: Renamer Undo readiness preserves ownership, one post, exact confirmation and disk restoration.'
 Write-Host 'PASS: Renamer interop compiles; invalid HWND fails with Win32 and identity diagnostics.'
 
 # The 7-Zip delete/update callers abort on OPER_CANCEL. A failed

@@ -369,6 +369,28 @@ public static class RenamerHostNative
         else if(!PostMessage(dlg,0x111,new IntPtr(command),IntPtr.Zero))
             throw new InvalidOperationException("Renamer command post failed.");
     }
+    // Rename can finish its disk writes before ReloadSourceFiles re-enables
+    // the dialog. Poll readiness before the one Undo post, never replay it.
+    public static bool TryUndoWhenReady(IntPtr dlg,uint pid)
+    {
+        if(!Owned(dlg,pid))
+            throw IdentityFailure("Renamer window no longer verified and enabled.","undo-ready",dlg,pid,"ownership");
+        if(!IsWindowVisible(dlg) || !ClassIs(dlg,"#32770"))
+            throw IdentityFailure("Renamer window no longer verified and enabled.","undo-ready",dlg,pid,"visibility-or-class");
+        if(!IsWindowEnabled(dlg))
+            return false;
+        string reason;
+        if(!Match(dlg,pid,out reason))
+            throw IdentityFailure("Renamer window no longer verified and enabled.","undo-ready",dlg,pid,reason);
+        if(!IsWindowEnabled(dlg))
+            return false;
+        if(!PostMessage(dlg,0x111,new IntPtr(621),IntPtr.Zero))
+        {
+            int error=Marshal.GetLastPInvokeError();
+            throw IdentityFailure("Renamer Undo command post failed.","post-undo",dlg,pid,"win32="+error+" ("+ErrorKind(error)+")");
+        }
+        return true;
+    }
     public static void Close(IntPtr dlg,uint pid)
     {
         Require(dlg,pid,"close");
@@ -734,7 +756,10 @@ function Test-RenamerHost {
             } 'exact renamed file set and independent SHA-256 hashes' -TimeoutSecondsOverride 60
             Assert-True (Test-RenamerDisk $Fixture.After $Fixture) 'All final names, bytes and guard exact'
             if ($case.Action -eq 'Undo') {
-                [RenamerHostNative]::Command($dlg,$ownerPid,621)
+                Wait-Until {
+                    if ($process.HasExited) { throw 'Salamander exited before Undo.' }
+                    [RenamerHostNative]::TryUndoWhenReady($dlg,$ownerPid)
+                } 'verified Batch Rename ready for one Undo request'
                 Wait-Until { [RenamerHostNative]::ModalAction($dlg,$ownerPid,@('Undo rename operation?'),6,'Yes') } 'verified Undo confirmation'
                 Wait-Until {
                     if ($process.HasExited) { throw 'Salamander exited during Undo.' }
