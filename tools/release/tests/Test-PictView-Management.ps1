@@ -232,7 +232,7 @@ foreach ($required in @('TestAdditionalWicExportFormats',
     }
 }
 
-# The real F3 host smoke is deliberately opt-in and must exercise the
+# The real F3 host smoke is now included in the full suite and must exercise the
 # common WIC formats through isolated GUI processes. No format may be skipped
 # by successful native decoding alone.
 foreach ($imageFormat in @('Bmp','Png','Jpeg','Gif','Tiff','Ico')) {
@@ -248,7 +248,7 @@ if (-not $hostText.Contains('[string]$ImageFormat') -or
     -not $managerText.Contains('if ($requestedSet.Contains(''--test-pictview-host''))')) {
     throw 'PictView format host acceptance must use F3 with a real single-image fixture.'
 }
-Write-Host 'PASS: opt-in PictView F3 host smoke covers BMP, PNG, JPEG, GIF, TIFF and ICO.'
+Write-Host 'PASS: PictView F3 host smoke covers BMP, PNG, JPEG, GIF, TIFF and ICO.'
 
 # The PR #8 'Test All' guard must not require the unavailable PVW32
 # converter after the new WIC viewer passed a real in-host acceptance.

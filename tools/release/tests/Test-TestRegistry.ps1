@@ -32,6 +32,14 @@ $actual = @(
     }
 )
 Assert-TestInventory -Actual $actual -Entries $registry.Entries
+# Verified specialty runners are now automatic, not obsolete opt-ins.
+foreach ($file in @('Invoke-CrossVolumeRecursiveRefusal.ps1','Invoke-CrossVolumeRecursiveMove.ps1',
+                   'Invoke-CrossVolumeAds.ps1','Test-PictView-Host.ps1')) {
+    $entry = @($registry.Entries | Where-Object Path -eq ('tools/release/tests/' + $file))
+    if ($entry.Count -ne 1 -or $entry[0].Kind -ne 'Automatic') {
+        throw "Previously verified full-suite runner is not classified as automatic: $file"
+    }
+}
 foreach ($fixture in @('unregistered','missing','duplicate')) {
     $caught = $false
     try {
@@ -122,7 +130,7 @@ $temporary = Join-Path ([IO.Path]::GetTempPath()) ('OpenSal-Registry-' + [guid]:
 try {
     Initialize-TestRun -CollectFailures
     Skip-TestCase -Name 'planned' -Reason 'explicit opt-in' -Planned 3>$null
-    Invoke-TestCase -Name 'required pass' -Action { }
+    Invoke-TestCase -Name 'required pass' -Prerequisite { } -Action { }
     Add-TestScopeEntry -Name 'separate gate' -Reason 'separate environment' -Kind Gate
     Add-TestScopeEntry -Name 'grouped alias' -Reason 'no independent case' -Kind Alias
     $log = Join-Path $temporary 'planned.log'
