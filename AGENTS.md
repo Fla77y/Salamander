@@ -482,9 +482,13 @@ widersprechen. Die einfachste korrekt funktionierende Lösung ist vorzuziehen.
 - GUI-Tests benötigen gegebenenfalls interaktiven, entsperrten Windows-Desktop.
   Nach verifizierter Spezialmatrix J-20261203-02..06 enthält `--test-all`
   auch Recycle-Restore, Plugin-Load, PictView-F3, EFS/NearLimit und Cross-Volume-GUI.
-  Keine automatische Auswahl/Formatierung von Datenträgern, EFS-Schlüsselanlage oder
-  stillschweigende Plugin-Vertrauensfreigabe. Bereits explizit autorisierte eigene
-  Fixtures über Benutzer-Umgebungsvariablen konfigurieren:
+  Vor --test-all die Environment-Voraussetzungen prüfen. Fehlende/ungültige Werte
+  nach ausdrücklicher Zustimmung einrichten, validieren und benutzerspezifisch
+  speichern. Testvolume explizit aus geeigneten vorhandenen Volumes auswählen;
+  niemals Datenträger formatieren, Laufwerksbuchstaben ändern oder stillschweigend
+  EFS-Schlüssel bzw. Plugin-Vertrauen einrichten. Fehlende Software/Volumes oder
+  verweigerte Zustimmung blockieren den Testbeginn mit konkreter Diagnose.
+  Bereits explizit autorisierte eigene Fixtures über Benutzer-Umgebungsvariablen:
   `OPENSAL_CROSS_VOLUME_TEST_DIR`, `OPENSAL_RECURSIVE_TEST_DRIVE`,
   `OPENSAL_ADS_TEST_DRIVE`, `OPENSAL_EFS_TEST_FILE`; Prozesswerte haben Vorrang.
   Plugin-Load erfordert `OPENSAL_TEST_TRUST_PLUGIN_LOAD=1` oder explizit

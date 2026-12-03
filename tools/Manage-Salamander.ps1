@@ -51,6 +51,7 @@ Open Salamander – Verwaltung für Visual Studio 2026
                             JSON-Bericht; Exitcode 1 bei FAIL oder erforderlichem SKIP
                             Separate Abnahme-Gates/Aliase werden nicht als Tests gezählt.
                             Voraussetzungen: eigene EFS-Fixture, autorisierte Testvolumes, vertrauenswürdige Plugins.
+                            Fehlende oder ungültige Voraussetzungen werden vor Testbeginn interaktiv eingerichtet.
                             OPENSAL_EFS_TEST_FILE, OPENSAL_CROSS_VOLUME_TEST_DIR,
                             OPENSAL_RECURSIVE_TEST_DRIVE, OPENSAL_ADS_TEST_DRIVE und
                             OPENSAL_TEST_TRUST_PLUGIN_LOAD=1 können als Benutzer-Umgebungsvariablen gespeichert werden.
@@ -264,6 +265,7 @@ function Update-Branch {
     if ($before -ne $after) {
         $managedFiles = @('manage.cmd', 'tools/Manage-Salamander.ps1',
                           'tools/release/Test-RunCollection.ps1',
+                          'tools/release/Test-EnvironmentPreflight.ps1',
                           'tools/release/Gui-WaitTiming.ps1',
                           'tools/release/Package-Helpers.ps1',
                           'tools/release/Build-Helpers.ps1',
@@ -371,6 +373,11 @@ function Run-Tests {
     $registryTest = Join-Path $repository 'tools\release\tests\Test-TestRegistry.ps1'
     Invoke-TestCase -Name 'Test-TestRegistry.ps1' -BlocksGui -Action {
         Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $registryTest)
+    }
+
+    $environmentContract = Join-Path $repository 'tools\release\tests\Test-EnvironmentPreflightContract.ps1'
+    Invoke-TestCase -Name 'Test-EnvironmentPreflightContract.ps1' -BlocksGui -Action {
+        Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $environmentContract)
     }
 
     $testCollector = Join-Path $repository 'tools\release\tests\Test-Manage-TestAggregation.ps1'
@@ -711,17 +718,6 @@ try {
         }
 
         Expand-AutomatedTestActions -RequestedSet $requestedSet -AvailableOptions $validOptions
-        # Reuse explicitly configured user-scope prerequisites in existing shells.
-        # Never choose/format a drive, provision EFS keys or persist trust here.
-        if ($requestedSet.Contains('--test-all')) {
-            foreach ($setting in @('OPENSAL_CROSS_VOLUME_TEST_DIR', 'OPENSAL_RECURSIVE_TEST_DRIVE',
-                    'OPENSAL_ADS_TEST_DRIVE', 'OPENSAL_EFS_TEST_FILE', 'OPENSAL_TEST_TRUST_PLUGIN_LOAD')) {
-                if ($null -eq [Environment]::GetEnvironmentVariable($setting, 'Process')) {
-                    $saved = [Environment]::GetEnvironmentVariable($setting, 'User')
-                    if ($null -ne $saved) { [Environment]::SetEnvironmentVariable($setting, $saved, 'Process') }
-                }
-            }
-        }
         if ($requestedSet.Contains('--test-plugin-zip')) {
             foreach ($option in @('--test-zip-sfx','--test-gui-zip-host','--test-gui-zip-mutation')) {
                 [void]$requestedSet.Add($option)
@@ -765,7 +761,51 @@ try {
 
         if ($requestedSet.Contains('--update')) { Update-Branch }
         $buildMode = Get-BuildMode -RequestedSet $requestedSet
+        if ($hasManagedTests) {
+            . (Join-Path $repository 'tools\release\Test-EnvironmentPreflight.ps1')
+            if ($requestedSet.Contains('--test-all')) {
+                # Fail before any tests or fixture provisioning if an external
+                # toolchain is missing. Do not silently install software.
+                if (-not [Environment]::UserInteractive) { throw '--test-all benötigt einen interaktiven Windows-Desktop.' }
+                $vs = Get-VisualStudio2026
+                foreach ($tool in @('vcvars64.bat','vcvars32.bat')) {
+                    if (-not [IO.File]::Exists((Join-Path $vs ('VC\Auxiliary\Build\' + $tool)))) {
+                        throw "Visual Studio 2026 C++-Toolchain fehlt: $tool"
+                    }
+                }
+                $null = Find-Executable '7z.exe' @(
+                    (Join-Path ([Environment]::GetFolderPath('ProgramFiles')) '7-Zip\7z.exe'),
+                    (Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) '7-Zip\7z.exe'))
+            }
+            Initialize-SalamanderTestEnvironment -RequestedSet $requestedSet -ExplicitPluginLoad:('--test-plugin-load' -in $requestedActions)
+        }
+        if ($requestedSet.Contains('--test-all')) {
+            # Fresh checkout: offer the existing build pipeline if required
+            # test binaries are missing. Never force a rebuild of existing output.
+            $requiredBinaries = @('salamand.exe','lang\english.slg','plugins\unrar\unrar.dll',
+                'plugins\7zip\7za.dll','plugins\zip\zip2sfx\zip2sfx.exe','plugins\zip\sfx\english.sfx')
+            $requiredBinaries += @(Get-ReleasePayloadEntries | Where-Object { $_.Path.EndsWith('.spl',[StringComparison]::OrdinalIgnoreCase) } | ForEach-Object Path)
+            $missingBinaries = {
+                foreach ($variant in @(Get-AutomatedGuiModes -RequestedSet $requestedSet)) {
+                    $variantRoot = Get-VariantDirectory $variant
+                    foreach ($relative in $requiredBinaries) {
+                        $candidate = Join-Path $variantRoot $relative
+                        if (-not [IO.File]::Exists($candidate)) { $candidate }
+                    }
+                }
+            }
+            if ($buildMode -eq 'None' -and @(& $missingBinaries).Count -gt 0) {
+                if (-not (Confirm-TestSetup 'Testbinaries fehlen. Debug und Release mit dem vorhandenen Build-Prozess erstellen?')) {
+                    throw 'Testvorbereitung abgebrochen: benötigte Testbinaries fehlen.'
+                }
+                $buildMode = 'Delta'
+            }
+        }
         if ($buildMode -ne 'None') { Build-Variants -Mode $buildMode }
+        if ($requestedSet.Contains('--test-all')) {
+            $missing = @(& $missingBinaries)
+            if ($missing.Count -gt 0) { throw ('Testbinaries fehlen nach Vorbereitung: ' + ($missing -join '; ')) }
+        }
         # Enumerate and execute the same dispatch, without maintaining a second
         # registry of counts or capturing mutable loop variables in deferred actions.
         function Invoke-ManagedTestCases {

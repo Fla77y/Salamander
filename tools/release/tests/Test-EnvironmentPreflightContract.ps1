@@ -1,0 +1,80 @@
+#requires -Version 7.4
+# SPDX-FileCopyrightText: 2026 Open Salamander Authors
+# SPDX-License-Identifier: GPL-2.0-or-later
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '..\Test-EnvironmentPreflight.ps1')
+
+# Mock environment operations; no machine/user variables, drives, EFS keys,
+# files, prompts or installed plugins are changed by this self-test.
+$state = @{ Process = $null; User = $null; Writes = @(); Prompts = 0; Creates = 0; Approve = $true; Candidate = 'valid' }
+$argsForSetting = @{
+    Name = 'OPENSAL_PREFLIGHT_CONTRACT'
+    Validate = { param($v) $v -ceq 'valid' }
+    Configure = { $state.Creates++; $state.Candidate }
+    Question = 'synthetic'
+    ReadSetting = { param($key,$scope) $state[$scope] }
+    WriteSetting = { param($key,$value,$scope) $state[$scope] = $value; $state.Writes += $scope }
+    Confirm = { param($message) $state.Prompts++; $state.Approve }
+}
+function Assert-Contract {
+    param([bool]$Condition,[string]$Message)
+    if (-not $Condition) { throw $Message }
+}
+
+# Fresh, missing configuration is created only after consent and persisted
+# for both current execution and future invocations.
+$value = Resolve-TestEnvironmentSetting @argsForSetting 3>$null
+Assert-Contract ($value -ceq 'valid' -and $state.Prompts -eq 1 -and $state.Creates -eq 1 -and
+    ($state.Writes -join ',') -ceq 'User,Process') 'Fresh configuration did not create and persist exactly once.'
+# Configured values need no new prompt or write. Reopened shells import user values.
+$state.Writes = @()
+$null = Resolve-TestEnvironmentSetting @argsForSetting
+Assert-Contract ($state.Prompts -eq 1 -and $state.Creates -eq 1 -and $state.Writes.Count -eq 0) 'Valid process setting was modified.'
+$state.Process = $null
+$null = Resolve-TestEnvironmentSetting @argsForSetting
+Assert-Contract (($state.Writes -join ',') -ceq 'Process' -and $state.Prompts -eq 1 -and $state.Creates -eq 1) 'Saved setting not restored without prompt.'
+# Invalid process overrides saved user value; rejection must preserve both.
+$state.Process = 'invalid'
+$state.Approve = $false
+$state.Writes = @()
+$caught = $false
+try { $null = Resolve-TestEnvironmentSetting @argsForSetting 3>$null }
+catch { if ($_.Exception.Message -notmatch 'abgebrochen') { throw }; $caught = $true }
+Assert-Contract ($caught -and $state.Process -ceq 'invalid' -and $state.User -ceq 'valid' -and
+    $state.Creates -eq 1 -and $state.Writes.Count -eq 0) 'Declined setup modified configuration.'
+# A failed or invalid provisioning must never persist an unusable setting.
+$state.Approve = $true
+$state.Candidate = 'still invalid'
+$caught = $false
+try { $null = Resolve-TestEnvironmentSetting @argsForSetting 3>$null }
+catch { if ($_.Exception.Message -notmatch 'nach Einrichtung ungültig') { throw }; $caught = $true }
+Assert-Contract ($caught -and $state.Writes.Count -eq 0) 'Invalid replacement was persisted.'
+$state.Candidate = 'valid'
+$null = Resolve-TestEnvironmentSetting @argsForSetting 3>$null
+Assert-Contract ($state.Process -ceq 'valid' -and ($state.Writes -join ',') -ceq 'User,Process') 'Invalid process value was not repaired.'
+
+function New-SyntheticVolume {
+    param($Letter,$Id,$Fs,$Type,$Free)
+    [pscustomobject]@{ DriveLetter=$Letter; UniqueId=$Id; FileSystem=$Fs; DriveType=$Type; SizeRemaining=$Free }
+}
+$volumes = @(
+    (New-SyntheticVolume C source NTFS Fixed 1GB)
+    (New-SyntheticVolume D ntfs NTFS Fixed 1GB)
+    (New-SyntheticVolume E exfat exFAT Removable 1GB)
+    (New-SyntheticVolume F fat FAT32 Removable 1GB)
+    (New-SyntheticVolume G source NTFS Fixed 1GB)
+    (New-SyntheticVolume H small NTFS Fixed 1MB)
+    (New-SyntheticVolume I network NTFS Network 1GB)
+    (New-SyntheticVolume J '' NTFS Fixed 1GB)
+)
+$ntfs = @(Get-TestVolumeCandidates -Volumes $volumes -SourceId 'source' -FileSystems @('NTFS'))
+$ads = @(Get-TestVolumeCandidates -Volumes $volumes -SourceId 'source' -FileSystems @('exFAT','FAT32'))
+Assert-Contract (($ntfs.DriveLetter -join ',') -ceq 'D' -and ($ads.DriveLetter -join ',') -ceq 'E,F') 'Volume selector offered unsafe, same-volume or unsuitable candidates.'
+Assert-Contract (@(Get-TestVolumeCandidates -Volumes @($volumes[0]) -SourceId 'source' -FileSystems @('NTFS')).Count -eq 0) 'Single-volume machine was accepted as two-volume setup.'
+
+$manager = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\..\Manage-Salamander.ps1'))
+$setup = $manager.IndexOf('Initialize-SalamanderTestEnvironment -RequestedSet $requestedSet',[StringComparison]::Ordinal)
+$plan = $manager.IndexOf('Start-TestPlanning',[StringComparison]::Ordinal)
+Assert-Contract ($setup -ge 0 -and $plan -gt $setup) 'Environment setup must precede the actual test plan.'
+Write-Host 'PASS: fresh/saved/stale environment, consent/decline, invalid configuration, volume filters and pre-plan ordering.'
