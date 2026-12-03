@@ -213,6 +213,11 @@ if ([PictViewHostWindows]::IsCleanWelcomeState($true, 1, 0, 0) -or
     [PictViewHostWindows]::ConfirmCleanWelcomeDialog([IntPtr]::Zero, [uint32]0)) {
     throw 'Unsafe Welcome control state or HWND accepted.'
 }
+# Preserve every actual value in the refusal diagnostic, including CB_ERR.
+$welcomeState = [PictViewHostWindows]::DescribeWelcomeState($true, 2, -1, 1)
+if ($welcomeState -cne 'Welcome state: ImportEnabled=True; ImportCount=2; ImportSelection=-1; RemovalCount=1') {
+    throw 'Welcome refusal diagnostic omitted or changed actual control values.'
+}
 Write-Host 'PASS: Welcome default-only start rejects old configs, ambiguous dialogs and invalid HWND.'
 
 # Ensure the actual Save Copy encoder (not just suffix selection) is exercised

@@ -300,6 +300,13 @@ public static class PictViewHostWindows
         return !importEnabled && count == 1 && selection == 0 && removalCount == 0;
     }
 
+    public static string DescribeWelcomeState(bool importEnabled, long count,
+                                              long selection, long removalCount)
+    {
+        return String.Format("Welcome state: ImportEnabled={0}; ImportCount={1}; ImportSelection={2}; RemovalCount={3}",
+            importEnabled, count, selection, removalCount);
+    }
+
     private static bool IsOwnedControl(IntPtr hwnd, uint pid, int id, string name)
     {
         uint owner;
@@ -344,11 +351,16 @@ public static class PictViewHostWindows
 
         // CB_GETCOUNT, CB_GETCURSEL and LVM_GETITEMCOUNT return scalar values.
         // No pointers into the other process; all reads have bounded timeouts.
-        if (!IsCleanWelcomeState(IsWindowEnabled(combo),
-            ReadControlInteger(combo, 0x0146), ReadControlInteger(combo, 0x0147),
-            ReadControlInteger(removal, 0x1004)))
+        bool importEnabled = IsWindowEnabled(combo);
+        long importCount = ReadControlInteger(combo, 0x0146);
+        long importSelection = ReadControlInteger(combo, 0x0147);
+        long removalCount = ReadControlInteger(removal, 0x1004);
+        string state = DescribeWelcomeState(importEnabled, importCount, importSelection, removalCount);
+        if (!IsCleanWelcomeState(importEnabled, importCount, importSelection, removalCount))
             throw new InvalidOperationException(
-                "Refusing Welcome Start: old configurations or unexpected controls present. Use a disposable clean Windows profile.");
+                "Refusing Welcome Start: old configurations or unexpected controls present. " +
+                state + ". Use a disposable clean Windows profile.");
+        Console.WriteLine(state);
         return PostMessage(dialog, 0x0111, new IntPtr(1), start);
     }
 
