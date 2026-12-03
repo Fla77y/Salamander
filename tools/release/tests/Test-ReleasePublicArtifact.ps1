@@ -38,6 +38,27 @@ function Assert-Rejected {
     }
 }
 
+# The InstallerPath parameter is a typed string. Its resolved PathInfo must
+# not be assigned to that same case-insensitive variable. Exercise the actual
+# smoke preflight with a directory so no installer can ever be launched.
+function Assert-InstallerDirectoryRejected {
+    param([string]$Path, [string]$ExpectedPath)
+
+    $failure = $null
+    try {
+        & (Join-Path $PSScriptRoot 'Test-ReleaseInstaller.ps1') -InstallerPath $Path
+    }
+    catch {
+        $failure = $_
+    }
+    if ($null -eq $failure) {
+        throw 'Installer smoke accepted a directory instead of an executable.'
+    }
+    if ($failure.Exception.Message -cne "Release installer missing: $ExpectedPath") {
+        throw "Unexpected installer preflight error: $($failure.Exception.Message)"
+    }
+}
+
 try {
     # Arrange: an exact three-file public artifact, with two synthetic payloads.
     $names = @('OpenSalamander-Release-x64.7z', 'OpenSalamander-Release-x64-Setup.exe')
@@ -51,6 +72,12 @@ try {
 
     # Act / Assert: a valid artifact passes strict verification.
     & $verifier -DistributionDirectory $root -RequirePublicOnly
+    if ($IsWindows) {
+        Assert-InstallerDirectoryRejected -Path $root -ExpectedPath (Resolve-Path -LiteralPath $root).ProviderPath
+    }
+    else {
+        Write-Host 'SKIP: installer preflight regression requires Windows.'
+    }
 
     # Reproduce the reported mismatch between the PowerShell location and
     # the process current directory without touching any external files.
@@ -62,6 +89,10 @@ try {
             throw 'Relative-path regression prerequisite not established.'
         }
         & $verifier -DistributionDirectory '.' -RequirePublicOnly
+        if ($IsWindows) {
+            Assert-InstallerDirectoryRejected -Path '.' -ExpectedPath (Get-Location).ProviderPath
+            Write-Host 'PASS: installer preflight preserves PathInfo for absolute and relative paths; no installer executed.'
+        }
         Write-Host 'PASS: relative paths resolve against the PowerShell file-system location.'
     }
     finally {
