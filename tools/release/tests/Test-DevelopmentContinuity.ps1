@@ -32,11 +32,28 @@ foreach ($entry in $required.GetEnumerator()) {
     }
 }
 
-# The original owner requirements are immutable 0–7 constraints.
-foreach ($id in 0..7) {
-    if ($source.Requirements -notmatch "(?m)^### An(?:foarderung|forderung) ${id}:") {
-        throw "Required original product constraint A$id is missing."
+function Assert-RequirementHeadings {
+    param([Parameter(Mandatory)][string]$Text)
+
+    foreach ($id in 0..10) {
+        if ($Text -notmatch "(?m)^### An(?:foarderung|forderung) ${id}:") {
+            throw "Required owner requirement A$id is missing."
+        }
     }
+}
+
+Assert-RequirementHeadings -Text $source.Requirements
+foreach ($id in 8..10) {
+    $fixture = [regex]::Replace($source.Requirements, "(?m)^### Anforderung ${id}:[^\r\n]*", '')
+    $rejected = $false
+    try {
+        Assert-RequirementHeadings -Text $fixture
+    }
+    catch {
+        if ($_.Exception.Message -ne "Required owner requirement A$id is missing.") { throw }
+        $rejected = $true
+    }
+    if (-not $rejected) { throw "Removing requirement A$id was accepted." }
 }
 foreach ($requiredLink in @('Anforderungen.md',
     'Arbeitsstand-und-Uebergabe.md', 'Entwicklungsjournal.md',

@@ -7,12 +7,24 @@ on:
     branches:
       - bugfix/v5.2
     paths:
+      - 'Anforderungen.md'
+      - 'AGENTS.md'
+      - 'README.md'
+      - 'tools/Manage-Salamander.ps1'
+      - 'tools/tests/**'
+      - 'src/vcxproj/tests/**'
       - 'tools/release/**'
       - 'docs/maintenance/**'
       - '.github/workflows/pr-test-gap-preflight.yml'
   pull_request:
     branches: ["**"]
     paths:
+      - 'Anforderungen.md'
+      - 'AGENTS.md'
+      - 'README.md'
+      - 'tools/Manage-Salamander.ps1'
+      - 'tools/tests/**'
+      - 'src/vcxproj/tests/**'
       - 'tools/release/**'
       - 'docs/maintenance/**'
       - '.github/workflows/pr-test-gap-preflight.yml'
@@ -42,6 +54,8 @@ jobs:
             'Test-PluginCoverageInventory.ps1',
             'Test-PluginExport-Parser.ps1',
             'Test-TestGapTracker.ps1',
+            'Test-TestRegistry.ps1',
+            'Test-DevelopmentContinuity.ps1',
             'Test-VS2026-ProjectMetadata.ps1',
             'Test-ProductVersion.ps1'
           )
