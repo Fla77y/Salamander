@@ -68,3 +68,37 @@ if ($seen -notcontains 'MANAGE_NATIVE_STDOUT_FAIL' -or
            "messages=[$($seen -join ' | ')]; error=[$failure]")
 }
 Write-Host 'PASS: native child output survives a nonzero exit code and the failure propagates.'
+
+. (Join-Path $PSScriptRoot '..\Test-RunCollection.ps1')
+$guiChild = '& { param($driver, [int]$status) [Console]::WriteLine("SKIP: required fixture unavailable: $driver"); exit $status }'
+$guiArgs = @('-NoLogo', '-NoProfile', '-Command', $guiChild, 'Test-SalamanderGui-LongPaths.ps1')
+$reason = 'required fixture unavailable: Test-SalamanderGui-LongPaths.ps1'
+
+# An otherwise successful GUI child can explicitly refuse to run the test.
+Initialize-TestRun
+$failure = $null
+try {
+    Invoke-TestCase -Name 'GUI single case' -Action { Invoke-Native 'pwsh.exe' ($guiArgs + '0') } 6>$null
+}
+catch {
+    $failure = $_.Exception.Message
+}
+if ($null -eq $failure -or -not $failure.Contains($reason)) {
+    throw 'Required GUI SKIP allowed the individual run to return normally.'
+}
+
+Initialize-TestRun -CollectFailures
+Invoke-TestCase -Name 'GUI collected case' -Action { Invoke-Native 'pwsh.exe' ($guiArgs + '0') } 3>$null 6>$null
+if ($script:TestOutcomes.Count -ne 1 -or $script:TestOutcomes[0].Status -ne 'SKIP' -or
+    $script:TestOutcomes[0].PlannedExclusion -or $script:TestOutcomes[0].Detail -ne $reason) {
+    throw 'Required GUI SKIP did not produce exactly one required SKIP in collection mode.'
+}
+Write-Host 'PASS: required GUI SKIP fails the individual run and remains a required SKIP in the report.'
+
+Initialize-TestRun -CollectFailures
+Invoke-TestCase -Name 'GUI child error' -Action { Invoke-Native 'pwsh.exe' ($guiArgs + '17') } 6>$null
+if ($script:TestOutcomes.Count -ne 1 -or $script:TestOutcomes[0].Status -ne 'FAIL' -or
+    $script:TestOutcomes[0].Detail -notmatch 'Exitcode 17') {
+    throw 'GUI SKIP masked a nonzero child exit code.'
+}
+Write-Host 'PASS: nonzero GUI child exit code takes precedence over a SKIP marker.'

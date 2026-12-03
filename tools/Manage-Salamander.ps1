@@ -213,6 +213,10 @@ function Invoke-Native {
     # to the host without their output being captured by Start-Transcript.
     # Route both stdout and stderr back through this PowerShell host, keeping
     # each line visible live AND in the management log. Do not mask exit codes.
+    $isDirectGuiDriver = 'Test-SalamanderGui-LongPaths.ps1' -in ($Arguments | ForEach-Object {
+        [IO.Path]::GetFileName($_)
+    })
+    $guiSkipReason = $null
     & $Command @Arguments 2>&1 | ForEach-Object {
         $line = [string]$_
         Write-Host $line
@@ -224,18 +228,21 @@ function Invoke-Native {
                     $reason -eq 'ACP has no candidate non-question-mark best-fit mapping'
                 Skip-TestCase -Name "Native C++ subcase: $NativeTestName - $reason" -Reason $reason -Planned:$planned -WithoutProgress
             }
-            elseif (@($Arguments | Where-Object {
-                [IO.Path]::GetFileName($_) -eq 'Test-SalamanderGui-LongPaths.ps1'
-            }).Count -gt 0 -and $script:CollectTestFailures) {
-                # A direct GUI test can return success after an environment
-                # refusal. Do not turn its explicit SKIP into a PASS.
-                $script:CurrentTestSkipReason = $reason
+            elseif ($isDirectGuiDriver) {
+                # The driver can report an environment refusal with exit code 0.
+                $guiSkipReason = $reason
             }
         }
     }
     $status = $LASTEXITCODE
     if ($status -ne 0) {
         throw "'$Command' ist mit Exitcode $status fehlgeschlagen."
+    }
+    if ($guiSkipReason) {
+        if (-not $script:CollectTestFailures) {
+            throw "Erforderlicher GUI-Test übersprungen: $guiSkipReason"
+        }
+        $script:CurrentTestSkipReason = $guiSkipReason
     }
 }
 
