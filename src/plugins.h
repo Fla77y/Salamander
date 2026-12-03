@@ -2698,10 +2698,11 @@ public:
     // Bridge selected snapshot file rows to the existing staging transport.
     // Requires an already-open progress dialog and an existing destination.
     // The panel must supply rows belonging to its current live snapshot.
-    // Fresh directories are supported. One regular existing file may be
-    // replaced after the legacy overwrite decision; unsupported existing
-    // directory/multi-file/special-target cases retain no-replace behavior.
-    // skippedCount reports deliberate skips separately from publication.
+    // Existing ordinary directories can be merged; regular existing files
+    // can be replaced only after the legacy overwrite decision. Special
+    // target replacements remain unsupported. On success, publishedCount
+    // and skippedCount count selected top-level rows; on failure,
+    // publishedCount retains the number of files actually published.
     // failureDetail is null or a static technical diagnostic label.
     DWORD TryExtractArchiveSelectionW(CSalamanderForOperationsAbstract* operations,
                                       const Salamander::UnicodeArchiveSnapshot& snapshot,
