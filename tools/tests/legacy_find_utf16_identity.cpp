@@ -74,6 +74,30 @@ void ParseRoots_WhenPastMaxPath_PreservesEveryUtf16Unit()
     assert(parsed.size() == 1 && parsed.front() == root);
 }
 
+bool ParseRoots_WhenExplicitRootHasTrailingWhitespace_PreservesForValidation()
+{
+    const std::wstring invalidRoots[]{
+        L"\\\\?\\C:\\archive ",
+        L"\\\\?\\UNC\\server\\share\\name;part ",
+        L"\\\\?\\C:\\archive\t"
+    };
+    const std::wstring validRoot = L"C:\\control";
+    for (const auto& invalid : invalidRoots)
+    {
+        const auto roots = Salamander::ParseLegacyFindRoots(
+            L"  " + Salamander::EscapeLegacyFindRoot(invalid) + L"; " + validRoot + L"  ");
+        if (roots.size() != 2 || roots[0] != invalid || roots[1] != validRoot)
+            return false;
+
+        std::wstring resolved = validRoot;
+        DWORD error = ERROR_SUCCESS;
+        if (Salamander::TryResolveLegacyFindDirectory(roots[0], resolved, error) ||
+            !resolved.empty() || error != ERROR_INVALID_NAME)
+            return false;
+    }
+    return true;
+}
+
 void ParseRoots_WhenBlank_ReturnsNoRoots()
 {
     // Arrange
@@ -137,6 +161,11 @@ int main()
     ParseRoots_WhenEscapedAndSeparated_PreservesIndividualIdentities();
     ParseRoots_WhenPastMaxPath_PreservesEveryUtf16Unit();
     ParseRoots_WhenBlank_ReturnsNoRoots();
+    if (!ParseRoots_WhenExplicitRootHasTrailingWhitespace_PreservesForValidation())
+    {
+        std::cerr << "FAIL: an explicit Find root with trailing whitespace changed identity\n";
+        return 2;
+    }
     if (!ParseRoots_WhenMissingUncServer_DoesNotTurnIntoCurrentDriveRoot())
     {
         std::cerr << "FAIL: malformed UNC root must not become the current drive root\n";

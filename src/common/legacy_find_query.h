@@ -23,6 +23,15 @@ inline std::vector<std::wstring> ParseLegacyFindRoots(std::wstring_view text)
         const size_t begin = root.find_first_not_of(L' ');
         if (begin != std::wstring::npos)
         {
+            if (root.compare(begin, 4, L"\\\\?\\") == 0)
+            {
+                // Validate extended spellings as entered instead of redirecting a
+                // malformed name to a different directory by trimming it.
+                roots.emplace_back(root.substr(begin));
+                root.clear();
+                return;
+            }
+
             size_t end = root.size();
             while (end > begin && root[end - 1] <= L' ')
                 --end;

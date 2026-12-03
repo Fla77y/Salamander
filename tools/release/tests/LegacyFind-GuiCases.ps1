@@ -516,14 +516,8 @@ function Test-LegacyFindResultActions {
     Assert-True ([IO.File]::Exists($fileToHide)) 'Hide Selection leaves the file intact'
 }
 
-function Test-LegacyFindErrorLog {
-    param([string]$Fixture)
-
-    $existing = [IO.Directory]::CreateDirectory((Join-Path $Fixture 'log-valid')).FullName
-    $absent = Join-Path $Fixture 'log-missing'
-    [IO.File]::WriteAllText((Join-Path $existing 'surviving.txt'), 'retained result')
-    Set-LegacyFindQuery -SearchRoot "$existing;$absent" -Mask '*.txt'
-    Invoke-LegacyFindQuery -Expected 1 -Description 'Missing root does not suppress results from another root'
+function Assert-LegacyFindErrorLog {
+    param([string]$Description)
 
     $ownerPid = [uint32]$process.Id
     $window = @{ Handle = [SalamanderGuiNative]::FindLegacyModal($legacyWindow, $ownerPid, 'Find Log') }
@@ -535,9 +529,29 @@ function Test-LegacyFindErrorLog {
         return $window.Handle -ne [IntPtr]::Zero
     } 'Find Log opens for the failed enumeration'
     Assert-True ([SalamanderGuiNative]::LegacyFindListCount($window.Handle, $ownerPid, 2756) -gt 0) (
-        'Find Log contains a row for the inaccessible search root')
+        $Description)
     [SalamanderGuiNative]::PostFindButton($window.Handle, $ownerPid, 1)
     Wait-Until { -not [SalamanderGuiNative]::IsWindowVisible($window.Handle) } 'Find Log closed'
+}
+
+function Test-LegacyFindErrorLog {
+    param([string]$Fixture)
+
+    $existing = [IO.Directory]::CreateDirectory((Join-Path $Fixture 'log-valid')).FullName
+    $absent = Join-Path $Fixture 'log-missing'
+    $marker = Join-Path $existing 'surviving.txt'
+    [IO.File]::WriteAllText($marker, 'retained result')
+
+    $escaped = $existing.Replace(';', ';;')
+    $extended = if ($escaped.StartsWith('\\')) { '\\?\UNC\' + $escaped.Substring(2) } else { '\\?\' + $escaped }
+    Set-LegacyFindQuery -SearchRoot ($extended + ' ') -Mask 'surviving.txt'
+    Invoke-LegacyFindQuery -Expected 0 -Description 'Explicit root ending in a space does not search its neighbour'
+    Assert-LegacyFindErrorLog -Description 'Find Log records the rejected explicit search root'
+    Assert-True ([IO.File]::ReadAllText($marker) -ceq 'retained result') 'Neighbouring marker file remains intact'
+
+    Set-LegacyFindQuery -SearchRoot "$existing;$absent" -Mask '*.txt'
+    Invoke-LegacyFindQuery -Expected 1 -Description 'Missing root does not suppress results from another root'
+    Assert-LegacyFindErrorLog -Description 'Find Log contains a row for the inaccessible search root'
     Assert-True ((Read-LegacyFindResult -Index 0) -ceq (Join-Path $existing 'surviving.txt')) (
         'Find Log leaves the successful result usable')
 }
