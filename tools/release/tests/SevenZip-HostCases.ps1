@@ -496,3 +496,150 @@ function Test-SevenZipOverwriteHost {
     }
     finally { Write-SevenZipOverwriteEvidence -Fixture $Fixture -Phase After }
 }
+
+# Independent RED case for multiple colliding files within one selected
+# Unicode archive directory. Existing single-file/merge cases are unchanged.
+function Initialize-SevenZipDirectoryOverwriteFixture {
+    if ($root -match '[^\x20-\x7e]' -or $root.Length -ge 200) { throw '7z batch overwrite requires a short ASCII temporary root.' }
+    $module = Join-Path (Split-Path -Parent $SalamanderExe) 'plugins\7zip\7zip.spl'
+    if (-not (Test-Path -LiteralPath $module -PathType Leaf)) { throw "Missing built 7-Zip plugin: $module" }
+    if (-not (Test-Path -LiteralPath $ZipHostSevenZip -PathType Leaf)) { throw 'Missing independent 7-Zip fixture tool.' }
+    $unicode = [string][char]0x4E2D + [string][char]0x6587 + [char]::ConvertFromUtf32(0x1F680)
+    $directory = 'a-batch-' + $unicode
+    $seed = [IO.Directory]::CreateDirectory((Join-Path $root '7z-batch-input')).FullName
+    $reference = [IO.Directory]::CreateDirectory((Join-Path $root '7z-batch-reference')).FullName
+    $null = [IO.Directory]::CreateDirectory((Join-Path $seed $directory))
+    $null = [IO.Directory]::CreateDirectory((Join-Path $destination $directory))
+    $members = @()
+    foreach ($index in 1..3) {
+        $leaf = "file-$index-" + $unicode + '.txt'
+        $relative = $directory + '\' + $leaf
+        $incoming = Join-Path $seed $relative
+        $target = Join-Path $destination $relative
+        [IO.File]::WriteAllText($incoming, "Independent incoming member $index", [Text.Encoding]::ASCII)
+        $oldHash = $null
+        if ($index -le 2) {
+            [IO.File]::WriteAllText($target, "Original existing member $index, must not be silently changed", [Text.Encoding]::ASCII)
+            $oldHash = (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash
+        }
+        $newHash = (Get-FileHash -LiteralPath $incoming -Algorithm SHA256).Hash
+        Assert-True ($newHash -cne $oldHash) "Distinct original and incoming member $index"
+        $members += [pscustomobject]@{ Relative = $relative; Target = $target; Incoming = $incoming; OldHash = $oldHash; NewHash = $newHash }
+    }
+    $guardRelative = $directory + '\preexisting-guard.txt'
+    $guard = Join-Path $destination $guardRelative
+    [IO.File]::WriteAllText($guard, 'Independent existing target guard', [Text.Encoding]::ASCII)
+    $control = Join-Path $seed 'keep.txt'
+    [IO.File]::WriteAllText($control, 'Unselected root control', [Text.Encoding]::ASCII)
+    $archive = Join-Path $source 'fixture.7z'
+    $null = Invoke-ZipHostFixtureTool -Arguments @('a','-t7z','-m0=LZMA2','-bd','-y',$archive,'keep.txt',$directory) -Directory $seed
+    $null = Invoke-ZipHostFixtureTool -Arguments @('t','-bd',$archive) -Directory $seed
+    $null = Invoke-ZipHostFixtureTool -Arguments @('x','-bd','-y',"-o$reference",$archive) -Directory $seed
+    $expected = @('keep.txt', $directory) + @($members | ForEach-Object { $_.Relative })
+    $actual = @([IO.Directory]::EnumerateFileSystemEntries($reference, '*', [IO.SearchOption]::AllDirectories) |
+        ForEach-Object { [IO.Path]::GetRelativePath($reference, $_) })
+    Assert-True ((($actual | Sort-Object -CaseSensitive) -join [char]0) -ceq
+        (($expected | Sort-Object -CaseSensitive) -join [char]0)) 'Exact independent batch archive inventory'
+    foreach ($member in $members) {
+        Assert-True ((Get-FileHash -LiteralPath (Join-Path $reference $member.Relative) -Algorithm SHA256).Hash -ceq $member.NewHash) "Independent batch reference bytes: $($member.Relative)"
+    }
+    $controlHash = (Get-FileHash -LiteralPath $control -Algorithm SHA256).Hash
+    Assert-True ((Get-FileHash -LiteralPath (Join-Path $reference 'keep.txt') -Algorithm SHA256).Hash -ceq $controlHash) 'Independent root control bytes'
+    [pscustomobject]@{
+        Archive = $archive; ArchiveHash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
+        Plugin = [IO.Path]::GetFullPath($module); Directory = $directory; Members = $members
+        Guard = $guard; GuardRelative = $guardRelative; GuardHash = (Get-FileHash -LiteralPath $guard -Algorithm SHA256).Hash
+        Control = $control; ControlHash = $controlHash
+    }
+}
+
+function Test-SevenZipDirectoryOverwriteHost {
+    param([Parameter(Mandatory)]$Fixture)
+    Assert-True ((Read-PanelPath) -ceq $source) '7z batch source panel'
+    Send-Keys '{TAB}'
+    Assert-True ((Read-PanelPath) -ceq $destination) '7z batch target panel'
+    Send-Keys '{TAB}'
+    Assert-True ((Read-PanelPath) -ceq $source) '7z batch active source panel'
+    Send-Keys '{END}'
+    Assert-True ((Read-FocusedFullname) -ceq $Fixture.Archive) 'Exact batch archive selected'
+    Send-Keys '{ENTER}'
+    Wait-Until {
+        if ($process.HasExited) { throw 'Host exited opening batch archive.' }
+        if (Get-TestDialog) { throw "Unexpected batch archive dialog: $(Get-TestDialog)" }
+        (Read-PanelPath).TrimEnd([char]92) -ceq $Fixture.Archive
+    } '7z batch archive open'
+    $process.Refresh()
+    Assert-True (@($process.Modules | Where-Object {
+        [string]::Equals($_.FileName, $Fixture.Plugin, [StringComparison]::OrdinalIgnoreCase)
+    }).Count -eq 1) 'Exact built 7-Zip SPL loaded for batch'
+    Send-Keys '{END}'
+    Assert-True ((Read-FocusedFilename) -ceq 'keep.txt') 'Unselected batch root control visible'
+    Send-Keys '{UP}'
+    Assert-True ((Read-FocusedFilename) -ceq $Fixture.Directory) 'Exact Unicode batch directory selected'
+    Assert-True ((Read-PanelPath).TrimEnd([char]92) -ceq $Fixture.Archive) 'Exact batch archive panel before F5'
+    $collisions = @($Fixture.Members | Where-Object { $_.OldHash })
+    Assert-True ($collisions.Count -eq 2) 'Exactly two colliding batch files'
+    $before = @([IO.Directory]::EnumerateFileSystemEntries($destination, '*', [IO.SearchOption]::AllDirectories) |
+        ForEach-Object { [IO.Path]::GetRelativePath($destination, $_) })
+    $expectedBefore = @($Fixture.Directory, $Fixture.GuardRelative) + @($collisions | ForEach-Object { $_.Relative })
+    Assert-True ((($before | Sort-Object -CaseSensitive) -join [char]0) -ceq
+        (($expectedBefore | Sort-Object -CaseSensitive) -join [char]0)) 'Exact batch target inventory before F5'
+    foreach ($member in $collisions) {
+        Assert-True ((Get-FileHash -LiteralPath $member.Target -Algorithm SHA256).Hash -ceq $member.OldHash) "Original batch member: $($member.Relative)"
+    }
+    Assert-True ((Get-FileHash -LiteralPath $Fixture.Guard -Algorithm SHA256).Hash -ceq $Fixture.GuardHash) 'Batch guard before F5'
+    $decided = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    try {
+        [SalamanderGuiNative]::PostVerifiedLargeCopyCommand($mainWindowHandle, [uint32]$process.Id)
+        Wait-Until {
+            if ($process.HasExited) { throw 'Host exited before batch copy confirmation.' }
+            [ZipHostDialogs]::TryConfirm($mainWindowHandle, [uint32]$process.Id, $false, $destination, '', $Fixture.Directory)
+        } 'verified native 7z batch directory copy dialog'
+        Wait-Until {
+            if ($process.HasExited) { throw 'Host exited before batch overwrite decisions.' }
+            $errorText = [ZipHostDialogs]::ArchiveCopyError($mainWindowHandle, [uint32]$process.Id)
+            if ($errorText) { throw "Archive copy error before batch overwrite completion: $errorText" }
+            foreach ($member in $collisions) {
+                if ($decided.Contains($member.Relative)) { continue }
+                if ([ZipHostDialogs]::TryArchiveOverwrite($mainWindowHandle, [uint32]$process.Id, $member.Target, $member.Relative, 'Yes')) {
+                    [void]$decided.Add($member.Relative)
+                    Write-Host "Selected verified legacy Yes for: $($member.Relative)"
+                    break
+                }
+            }
+            $decided.Count -eq 2
+        } 'two individually verified overwrite decisions' -TimeoutSecondsOverride 60
+        Wait-Until {
+            if ($process.HasExited) { throw 'Host exited after batch overwrite decisions.' }
+            $errorText = [ZipHostDialogs]::ArchiveCopyError($mainWindowHandle, [uint32]$process.Id)
+            if ($errorText) { throw "Archive copy error after batch overwrite: $errorText" }
+            [SalamanderGuiNative]::IsWindowEnabled($mainWindowHandle) -and -not (Get-TestDialog)
+        } '7z batch overwrite finished' -TimeoutSecondsOverride 60
+        Wait-ForGuiResponsive
+        $actual = @([IO.Directory]::EnumerateFileSystemEntries($destination, '*', [IO.SearchOption]::AllDirectories) |
+            ForEach-Object { [IO.Path]::GetRelativePath($destination, $_) })
+        $expected = @($Fixture.Directory, $Fixture.GuardRelative) + @($Fixture.Members | ForEach-Object { $_.Relative })
+        Assert-True ((($actual | Sort-Object -CaseSensitive) -join [char]0) -ceq
+            (($expected | Sort-Object -CaseSensitive) -join [char]0)) 'Exact batch target inventory without staging residue'
+        foreach ($member in $Fixture.Members) {
+            Assert-True ((Get-FileHash -LiteralPath $member.Target -Algorithm SHA256).Hash -ceq $member.NewHash) "Exact extracted batch member: $($member.Relative)"
+            Assert-True ((Get-FileHash -LiteralPath $member.Incoming -Algorithm SHA256).Hash -ceq $member.NewHash) "Independent batch seed unchanged: $($member.Relative)"
+        }
+        Assert-True ((Get-FileHash -LiteralPath $Fixture.Guard -Algorithm SHA256).Hash -ceq $Fixture.GuardHash) 'Batch target guard unchanged'
+        Assert-True ((Get-FileHash -LiteralPath $Fixture.Control -Algorithm SHA256).Hash -ceq $Fixture.ControlHash) 'Unselected root control unchanged'
+        Assert-True ((Get-FileHash -LiteralPath $Fixture.Archive -Algorithm SHA256).Hash -ceq $Fixture.ArchiveHash) 'Batch archive unchanged'
+        Assert-True ((Read-PanelPath).TrimEnd([char]92) -ceq $Fixture.Archive) 'Archive remains open after batch overwrite'
+        Write-Host 'PASS: real 7-Zip F5 batch overwrite with two verified Yes decisions and three exact output hashes.'
+    }
+    finally {
+        Write-Host "7z batch overwrite decisions completed: $($decided.Count)/2"
+        try {
+            foreach ($member in $Fixture.Members) {
+                if (Test-Path -LiteralPath $member.Target -PathType Leaf) {
+                    Write-Host "Batch target $($member.Relative): $((Get-FileHash -LiteralPath $member.Target -Algorithm SHA256).Hash); old=$($member.OldHash); incoming=$($member.NewHash)"
+                } else { Write-Host "Batch target absent: $($member.Relative)" }
+            }
+            Write-Host "Batch guard SHA256: $((Get-FileHash -LiteralPath $Fixture.Guard -Algorithm SHA256).Hash); expected=$($Fixture.GuardHash)"
+        } catch { Write-Warning "Batch evidence unavailable: $($_.Exception.Message)" }
+    }
+}

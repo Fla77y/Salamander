@@ -1083,7 +1083,7 @@ try {
                 if ($requestedSet.Contains('--test-gui-7zip-host')) {
                     $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
                     $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
-                    foreach ($archiveCase in @('Extract','Cancel','LongPath','UnicodePath','UnicodeLongPath','UnicodeDirectory','OverwriteYes','OverwriteSkip','OverwriteCancel','UnicodeDirectoryMerge')) {
+                    foreach ($archiveCase in @('Extract','Cancel','LongPath','UnicodePath','UnicodeLongPath','UnicodeDirectory','OverwriteYes','OverwriteSkip','OverwriteCancel','UnicodeDirectoryMerge','UnicodeDirectoryOverwriteYes')) {
                         Invoke-TestCase -Name "7-Zip plugin host $guiMode $archiveCase" -RequiresGuiSafety -Action {
                             $sevenZip = Find-Executable '7z.exe' @(
                                 (Join-Path ([Environment]::GetFolderPath('ProgramFiles')) '7-Zip\7z.exe'),
