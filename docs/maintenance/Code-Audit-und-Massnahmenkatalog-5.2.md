@@ -62,7 +62,7 @@
 | [AUD-PLUGIN-PICTVIEW-0001](#aud-plugin-pictview-0001) | Optionaler W-Export und Kopie des Pfads im Viewerthread | P1 | SUPERSEDED | ADVANCED |
 | [AUD-TEST-PLUGIN-0001](#aud-test-plugin-0001) | ZIP-Baselines gruppieren und 7z/Renamer funktional absichern | P2 | READY | STANDARD |
 | [AUD-PLUGIN-7Z-0001](#aud-plugin-7z-0001) | Fehlgeschlagene Ermittlung der Eintragszahl meldet ein leeres erfolgreiches Listing | P1 | READY | STANDARD |
-| [AUD-PLUGIN-ZIP-0001](#aud-plugin-zip-0001) | ZIP-Listing verliert den Namen bereits im zentralen Verzeichniseintrag | P1 | BLOCKED | ADVANCED |
+| [AUD-PLUGIN-ZIP-0001](#aud-plugin-zip-0001) | ZIP-Listing verliert den Namen bereits im zentralen Verzeichniseintrag | P1 | OPEN | ADVANCED |
 | [AUD-PLUGIN-7Z-0002](#aud-plugin-7z-0002) | Von der Engine gelieferter W-Name wird vor der Panelübergabe verengt | P1 | BLOCKED | ADVANCED |
 | [AUD-PLUGIN-REN-0001](#aud-plugin-ren-0001) | Batch-Renamer benötigt einen exakten W-Schnappschuss der Auswahl | P1 | IMPLEMENTED_UNVERIFIED | ADVANCED |
 | [AUD-PLUGIN-REN-0012](audit-5.2/Renamer-Regeln.md#aud-plugin-ren-0012) | Überlauf einer Regex-Gruppenreferenz kann einen falschen Capture adressieren | P1 | IMPLEMENTED_UNVERIFIED | STANDARD |
@@ -533,6 +533,8 @@ Die Tabelle erfasst den SDK-Einstieg jedes Quellmoduls, die zuerst zu prüfende 
 <a id="aud-plugin-zip-0001"></a>
 
 ## AUD-PLUGIN-ZIP-0001 – ZIP-Listing verliert den Namen bereits im zentralen Verzeichniseintrag
+
+**04.12.2026 – J-20261204-03 (AUD-PLUGIN-ZIP-0001 / UP-03; A0/A1/A2/A8/A10).** Fortsetzungsauftrag auf `bugfix/v5.2`, sauberer Ausgangs-HEAD `b046d58ccc6d5c0fc3bbbc804f10cca41c35101b` gleich GitHub. Bei UTF-8-markierten ZIP-Einträgen lief die Pfadaufbereitung nach der ACP-Projektion byteweise. Auf einer DBCS-Codepage kann dabei ein Byte eines Namenszeichens als Trennzeichen gelesen werden. `src/plugins/zip/zip_utf8.h` bereitet den Pfad jetzt nach strikter Dekodierung in UTF-16 auf. `CZipCommon::ProcessName` projiziert erst das Ergebnis exakt nach ACP und setzt das Verzeichnisattribut erst nach Erfolg. Die bestehende Behandlung unmarkierter Einträge bleibt erhalten. `tools/tests/plugin_unicode_sdk.cpp` prüft Trennzeichen, Verzeichnismarker, CJK, Nicht-BMP und kombinierende Zeichen im vorhandenen Standard-/Volltestplan. RED mit dem ursprünglichen Decoder x64 Exit 9, GREEN x86/x64 Exit 0 mit MSVC 14.44 und /W4 /WX. VS 2026 ZIP-Builds Debug/Release × Win32/x64 und Test-Registry (108 Quellen) PASS auf NT 10.0.26300, Produkt- und Test-SHA `54fc83c65d3b79da549c01d4cde3eec4001fda9e`. Keine ZIP-Hostausführung oder neue Vollregression. Der aktive Legacy-Pfad verlangt weiterhin eine exakte ACP-Darstellung, und weitere schmale Aufrufstellen können DBCS-Grenzen verfehlen. W-Archivöffnung, W-Listing über den vorhandenen optionalen SDK-Vertrag und W-Operationen mit eigenem GUI-Nachweis bleiben offen. UP-03 bleibt offen, Release NO-GO.
 
 **02.12.2026 – J-20261202-30.** Explizit markiertes UTF-8 wird streng nach UTF-16 dekodiert. Der ANSI-Pfad lässt nur eine exakte Rückkonvertierung zu und bricht Listing, Auswahl und Mutation bei nicht darstellbaren Namen ab. Native Tests für Supplementary Characters, Nullbytes, Überlänge und Abbruchsequenzen sowie vier ZIP-Builds PASS. W-Namen bleiben für Listing und alle Aktionen nachzurüsten. Unmarkierte UNIX-/OEM-Pfade und Quervarianten bleiben in der Abnahmematrix.
 
