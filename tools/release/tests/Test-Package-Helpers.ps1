@@ -645,7 +645,8 @@ Assert-Throws {
     & (Join-Path $toolsDir 'tests\Test-ReleaseInstaller.ps1') -InstallerPath $missingInstaller
 } 'Installer smoke must fail closed for a nonexistent setup executable'
 
-$root = Join-Path $env:TEMP ('OpenSal-Package-Tests-' + [guid]::NewGuid().ToString('N'))
+$tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
+$root = Join-Path $tempRoot ('OpenSal-Package-Tests-' + [guid]::NewGuid().ToString('N'))
 $stage = Join-Path $root 'stage'
 New-Item -ItemType Directory -Path (Join-Path $stage 'help\english') -Force | Out-Null
 try {
@@ -918,7 +919,20 @@ exit /b 0
     Write-Host 'PASS: source parses; required help/runtime checks, release safety and SHA256 manifest work.'
 }
 finally {
-    if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force }
+    if (Test-Path -LiteralPath $root) {
+        $fixture = Get-Item -LiteralPath $root -Force
+        if ($fixture -isnot [IO.DirectoryInfo] -or
+            $fixture.Parent.FullName.TrimEnd('\') -ne $tempRoot.TrimEnd('\') -or
+            $fixture.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) {
+            throw "Refusing to remove unexpected package test directory: $root"
+        }
+
+        # The PowerShell provider can report ERROR_DIR_NOT_EMPTY while
+        # removing this fixture even when the reported child is empty.
+        [IO.Directory]::Delete($fixture.FullName, $true)
+        if (Test-Path -LiteralPath $root) { throw "Package test fixture was not removed: $root" }
+        Write-Host 'PASS: package test fixture removed.'
+    }
 }
 
 
