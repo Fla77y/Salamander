@@ -165,6 +165,31 @@ foreach ($required in @('PictViewHostWindows', 'GetWindowThreadProcessId',
     }
 }
 
+# Reproduce the exact clean-profile startup dialog from the VM report.
+$firstRunDialog = '[Open Salamander] [Static] Select one of the installed languages. | [Button] Get More &Languages... | [Button] &Refresh | [Button] About language version | [Static] Authors: | [Static] Web: | [Static] Comment: | [Static] English version | [Static] Help Directory: | [Static] ENGLISH | [Button] OK | [Button] &Exit'
+if (-not [PictViewHostWindows]::IsEnglishFirstRunLanguageDialog($firstRunDialog)) {
+    throw 'Observed English first-run dialog is not recognized.'
+}
+foreach ($invalid in @(
+    '[Open Salamander] [Button] OK',
+    $firstRunDialog.Replace('[Static] ENGLISH', '[Static] DEUTSCH'),
+    ($firstRunDialog + ' || [Error] [Button] OK')
+)) {
+    if ([PictViewHostWindows]::IsEnglishFirstRunLanguageDialog($invalid)) {
+        throw 'First-run dialog classifier accepted unknown or ambiguous dialog.'
+    }
+}
+if ([PictViewHostWindows]::ConfirmEnglishFirstRunLanguageDialog([IntPtr]::Zero, [uint32]0)) {
+    throw 'First-run dialog confirmation accepted invalid HWND/PID.'
+}
+foreach ($required in @('[switch]$AllowFirstRunLanguageSelection',
+                       'ConfirmEnglishFirstRunLanguageDialog',
+                       'SalamanderMainWindowVer25',
+                       'normal first-run test process shutdown')) {
+    if (-not $hostText.Contains($required)) { throw "Missing first-run safety contract: $required" }
+}
+Write-Host 'PASS: PictView first-run language dialog identity, opt-in and negative contracts.'
+
 # Ensure the actual Save Copy encoder (not just suffix selection) is exercised
 # for every format the WIC viewer offers for export.
 $writerSource = Get-Content -LiteralPath (Join-Path $root 'tools\tests\pictview_wic_writer.cpp') -Raw

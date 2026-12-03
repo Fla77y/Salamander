@@ -15,6 +15,8 @@ param(
     [ValidateSet('Bmp','Png','Jpeg','Gif','Tiff','Ico')]
     [string]$ImageFormat = 'Bmp',
     [switch]$UnicodeLongPath,
+    # Explicit opt-in for a disposable first-run Windows profile only.
+    [switch]$AllowFirstRunLanguageSelection,
     [ValidateRange(5, 120)][int]$TimeoutSeconds = 25
 )
 
@@ -246,6 +248,42 @@ public static class PictViewHostWindows
         return String.Join(" || ", messages);
     }
 
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetDlgItem(IntPtr parent, int id);
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowEnabled(IntPtr hwnd);
+
+    public static bool IsEnglishFirstRunLanguageDialog(string details)
+    {
+        return String.Equals(details,
+            "[Open Salamander] [Static] Select one of the installed languages. | [Button] Get More &Languages... | [Button] &Refresh | [Button] About language version | [Static] Authors: | [Static] Web: | [Static] Comment: | [Static] English version | [Static] Help Directory: | [Static] ENGLISH | [Button] OK | [Button] &Exit",
+            StringComparison.Ordinal);
+    }
+
+    // Never use a global Enter or acknowledge an arbitrary startup dialog.
+    public static bool ConfirmEnglishFirstRunLanguageDialog(IntPtr dialog, uint expectedPid)
+    {
+        if (dialog == IntPtr.Zero || expectedPid == 0) return false;
+        var dialogs = ForProcess(expectedPid).FindAll(w =>
+            w.ClassName == "#32770" && IsWindowVisible(w.Handle));
+        if (dialogs.Count != 1 || dialogs[0].Handle != dialog ||
+            !IsEnglishFirstRunLanguageDialog(GetDialogDetails(expectedPid)))
+            return false;
+        uint ownerPid;
+        if (!IsWindow(dialog) || !IsWindowEnabled(dialog) ||
+            GetWindowThreadProcessId(dialog, out ownerPid) == 0 || ownerPid != expectedPid)
+            return false;
+        IntPtr ok = GetDlgItem(dialog, 1); // IDOK
+        var cls = new StringBuilder(32);
+        if (ok == IntPtr.Zero || !IsWindowVisible(ok) || !IsWindowEnabled(ok) ||
+            GetWindowThreadProcessId(ok, out ownerPid) == 0 || ownerPid != expectedPid ||
+            GetClassName(ok, cls, cls.Capacity) == 0 || cls.ToString() != "Button" ||
+            GetDlgCtrlID(ok) != 1 || GetWindowCaption(ok) != "OK")
+            return false;
+        // The real dialog receives the normal IDOK/BN_CLICKED notification.
+        return PostMessage(dialog, 0x0111, new IntPtr(1), ok);
+    }
+
     // Always require the PID of our own freshly launched process.
     public static List<Window> ForProcess(uint processId)
     {
@@ -421,18 +459,49 @@ try {
     if ($fixtures.Count -ne 1 -or $fixtures[0].FullName -cne $fixture) {
         throw "Expected exactly one isolated $ImageFormat image fixture."
     }
+    $firstRun = @{ Acknowledged = $false; Dialog = [IntPtr]::Zero }
     Wait-For -Description 'test Salamander main HWND' -Condition {
         $process.Refresh()
         if ($process.HasExited) { throw 'Salamander exited before GUI readiness.' }
-        return @([PictViewHostWindows]::ForProcess([uint32]$process.Id) |
-                 Where-Object { $_.Title -match 'Open Salamander' -and
-                                [PictViewHostWindows]::IsWindowVisible($_.Handle) }).Count -gt 0
+        $windows = @([PictViewHostWindows]::ForProcess([uint32]$process.Id))
+        $dialogs = @($windows | Where-Object {
+            $_.ClassName -ceq '#32770' -and [PictViewHostWindows]::IsWindowVisible($_.Handle)
+        })
+        if ($dialogs.Count -gt 0) {
+            if ($firstRun.Acknowledged -and $dialogs.Count -eq 1 -and
+                $dialogs[0].Handle -eq $firstRun.Dialog) { return $false }
+            $details = [PictViewHostWindows]::GetDialogDetails([uint32]$process.Id)
+            if (-not $AllowFirstRunLanguageSelection -or $firstRun.Acknowledged -or
+                $dialogs.Count -ne 1 -or
+                -not [PictViewHostWindows]::IsEnglishFirstRunLanguageDialog($details)) {
+                throw "Unexpected modal dialog before F3: $details"
+            }
+            if (-not [PictViewHostWindows]::ConfirmEnglishFirstRunLanguageDialog(
+                    $dialogs[0].Handle, [uint32]$process.Id)) {
+                throw 'Refusing unverified first-run language dialog or IDOK control.'
+            }
+            $firstRun.Dialog = $dialogs[0].Handle
+            $firstRun.Acknowledged = $true
+            return $false
+        }
+        if ($firstRun.Acknowledged -and [PictViewHostWindows]::IsWindow($firstRun.Dialog)) {
+            return $false
+        }
+        return @($windows | Where-Object {
+            $_.ClassName -ceq 'SalamanderMainWindowVer25' -and
+            $_.Title -match 'Open Salamander' -and
+            [PictViewHostWindows]::IsWindowVisible($_.Handle)
+        }).Count -eq 1
+    }
+    if ($firstRun.Acknowledged) {
+        Write-Host 'PASS: verified English first-run language dialog closed; real main window appeared.'
     }
     if (-not $process.WaitForInputIdle(15000)) {
         throw 'Salamander did not reach input-idle before GUI interaction.'
     }
     $main = @([PictViewHostWindows]::ForProcess([uint32]$process.Id) |
-              Where-Object { $_.Title -match 'Open Salamander' -and
+              Where-Object { $_.ClassName -ceq 'SalamanderMainWindowVer25' -and
+                             $_.Title -match 'Open Salamander' -and
                              [PictViewHostWindows]::IsWindowVisible($_.Handle) })[0]
     # WaitForInputIdle is not sufficient: LoadConfig and command-line
     # panel navigation are completed after the main HWND appears.
@@ -649,6 +718,25 @@ try {
         Write-Host 'PASS: PictView F3 exact Unicode long path and unchanged image bytes.'
     }
     Write-Host "PASS: $ImageFormat F3: owned Salamander PID $($process.Id) loaded PictView SPL, opened/closed WIC viewer without changing the image."
+    if ($AllowFirstRunLanguageSelection) {
+        # Save the normal startup configuration on the disposable VM. Do not
+        # bypass unknown exit dialogs or silently count a forced kill as success.
+        [uint32]$closingPid = 0
+        if ([PictViewHostWindows]::GetWindowThreadProcessId($main.Handle, [ref]$closingPid) -eq 0 -or
+            $closingPid -ne [uint32]$process.Id -or
+            -not [PictViewHostWindows]::PostMessage($main.Handle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)) {
+            throw 'Could not close the verified test main window.'
+        }
+        Wait-For -Description 'normal first-run test process shutdown' -Condition {
+            $process.Refresh()
+            if ($process.HasExited) { return $true }
+            $dialog = [PictViewHostWindows]::GetDialogDetails([uint32]$process.Id)
+            if ($dialog) { throw "Unexpected modal dialog on normal shutdown: $dialog" }
+            return $false
+        }
+        if ($process.ExitCode -ne 0) { throw "Normal shutdown failed: $($process.ExitCode)" }
+        Write-Host 'PASS: disposable first-run test process closed normally.'
+    }
 }
 catch {
     if ($process -and -not $process.HasExited) {
