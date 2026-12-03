@@ -83,7 +83,8 @@ foreach ($option in $registry.AutomaticOptions) {
     if (-not $classified.Add($option)) { throw "Duplicate automatic test option: $option" }
 }
 foreach ($excluded in $registry.ScopeExclusions) {
-    if (-not $names.Add($excluded.Name) -or [string]::IsNullOrWhiteSpace($excluded.Reason)) {
+    if (-not $names.Add($excluded.Name) -or [string]::IsNullOrWhiteSpace($excluded.Reason) -or
+        $excluded.Kind -notin @('Gate','Alias') -or $excluded.PerVariant) {
         throw "Invalid scope exclusion: $($excluded.Name)"
     }
     if ($excluded.Option) {
@@ -122,12 +123,32 @@ try {
     Initialize-TestRun -CollectFailures
     Skip-TestCase -Name 'planned' -Reason 'explicit opt-in' -Planned 3>$null
     Invoke-TestCase -Name 'required pass' -Action { }
+    Add-TestScopeEntry -Name 'separate gate' -Reason 'separate environment' -Kind Gate
+    Add-TestScopeEntry -Name 'grouped alias' -Reason 'no independent case' -Kind Alias
     $log = Join-Path $temporary 'planned.log'
     Complete-TestRun -LogPath $log 3>$null 6>$null
     $report = Get-Content -LiteralPath ([IO.Path]::ChangeExtension($log,'.results.json')) -Raw | ConvertFrom-Json
     if ($report.Skipped -ne 1 -or $report.PlannedExclusions -ne 1 -or $report.RequiredSkipped -ne 0 -or $report.Passed -ne 1) {
         throw 'Planned exclusion lost its SKIP status or scope metadata.'
     }
+    if ($report.SeparateGates -ne 1 -or $report.Aliases -ne 1 -or
+        @($report.ScopeEntries).Count -ne 2 -or @($report.Results).Count -ne 2) {
+        throw 'Separate gates or aliases polluted the independent test results.'
+    }
+    Initialize-TestRun -CollectFailures
+    Start-TestPlanning
+    Invoke-TestCase -Name 'missing fixture' -Prerequisite { throw 'Planning evaluated a prerequisite.' } -Action { throw 'Planning executed the test.' }
+    Start-TestPlanExecution
+    Invoke-TestCase -Name 'missing fixture' -Prerequisite { 'missing authorized fixture' } -Action { throw 'Blocked test executed.' } 3>$null
+    Assert-TestPlanCompleted
+    if ($script:TestOutcomes.Count -ne 1 -or $script:TestOutcomes[0].Status -ne 'SKIP' -or
+        $script:TestOutcomes[0].PlannedExclusion -or $script:TestOutcomes[0].Detail -ne 'missing authorized fixture') {
+        throw 'Missing required fixture did not block the case before execution.'
+    }
+    $caught = $false
+    try { Complete-TestRun -LogPath (Join-Path $temporary 'prerequisite.log') 6>$null }
+    catch { if ($_.Exception.Message -notmatch '1 übersprungen') { throw }; $caught = $true }
+    if (-not $caught) { throw 'Missing required fixture must fail the aggregate.' }
     Initialize-TestRun -CollectFailures
     Invoke-TestCase -Name 'required skip' -Action {
         $script:CurrentTestSkipReason = 'missing required prerequisite'

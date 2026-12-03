@@ -480,13 +480,22 @@ widersprechen. Die einfachste korrekt funktionierende Lösung ist vorzuziehen.
 - Native Regressionen: `tools/tests/`; Vertrags-, Paket- und GUI-Tests:
   `tools/release/tests/`; CI-Aufrufe: `.github/workflows/`.
 - GUI-Tests benötigen gegebenenfalls interaktiven, entsperrten Windows-Desktop.
-  Recycle-Restore, Plugin-Load und PictView-Host sind nach bisherigem Stand
-  zusätzliche Opt-in-Prüfungen und **nicht automatisch in `--test-all` enthalten**.
+  Nach verifizierter Spezialmatrix J-20261203-02..06 enthält `--test-all`
+  auch Recycle-Restore, Plugin-Load, PictView-F3, EFS/NearLimit und Cross-Volume-GUI.
+  Keine automatische Auswahl/Formatierung von Datenträgern, EFS-Schlüsselanlage oder
+  stillschweigende Plugin-Vertrauensfreigabe. Bereits explizit autorisierte eigene
+  Fixtures über Benutzer-Umgebungsvariablen konfigurieren:
+  `OPENSAL_CROSS_VOLUME_TEST_DIR`, `OPENSAL_RECURSIVE_TEST_DRIVE`,
+  `OPENSAL_ADS_TEST_DRIVE`, `OPENSAL_EFS_TEST_FILE`; Prozesswerte haben Vorrang.
+  Plugin-Load erfordert `OPENSAL_TEST_TRUST_PLUGIN_LOAD=1` oder explizit
+  `--test-plugin-load` (alle installierten Module müssen vertrauenswürdig sein).
+  Bestehende Fixture-/Volume-/HWND-Prüfungen bleiben verpflichtend.
   `tools/release/Test-Registry.json` klassifiziert die projektinternen Testquellen;
   `Test-TestRegistry.ps1` muss neue/fehlende/doppelte Einträge erkennen. Neue Tests
-  im passenden Runner und in der Registry eintragen. `--test-all` meldet geplante
-  Scope-Ausschlüsse ausdrücklich als SKIP (nicht PASS); erforderliche SKIPs und FAIL
-  blockieren weiterhin den Lauf. Opt-ins können ausdrücklich kombiniert werden.
+  im passenden Runner und in der Registry eintragen. Fehlende erforderliche
+  Voraussetzungen sind echte SKIPs mit fehlerhaftem Exitcode, niemals PASS.
+  Separate Abnahme-Gates und Aufrufaliase werden außerhalb der Testzählung
+  dokumentiert; die fünf separaten Gates bleiben freigaberelevant.
 - Für C++-/Projektänderungen betroffene Debug/Release- und x86/x64-Konfigurationen
   prüfen. Nach bisheriger CI: Debug Win32/x64 mit Warnungen als Fehler;
   WIC x86/x64; Verwaltungsbuilds Debug/Release x64. Ein x64-Erfolg ersetzt

@@ -38,7 +38,7 @@ Open Salamander – Verwaltung für Visual Studio 2026
   manage.cmd --build-delta  Schneller inkrementeller Build (MSBuild Build)
   manage.cmd --build-clean  Output-Ordner loeschen und vollstaendig neu bauen
   manage.cmd --test         Windows-Dateisystem-/Namens-Tests und Projekt-Regressionstests
-  manage.cmd --test-all     Alle registrierten automatischen Standardtests; Opt-ins als begründete SKIPs
+  manage.cmd --test-all     Alle registrierten automatischen Funktionstests (inkl. bisheriger Spezialtests)
   manage.cmd --test-zip-sfx  Store/Deflate, ohne/mit ZipCrypto, beide Buildvarianten (7-Zip, Windows-Desktop; Passwort automatisch)
   manage.cmd --test-gui-zip-host  ZIP-Archivpanel und Deflate-Extraktion ohne/mit ZipCrypto (7-Zip, Windows-Desktop)
   manage.cmd --test-gui-zip-mutation  ZIP erstellen, hinzufügen, ersetzen, löschen (7-Zip, Windows-Desktop)
@@ -49,7 +49,12 @@ Open Salamander – Verwaltung für Visual Studio 2026
   manage.cmd --test-gui-renamer  Renamer-Hostmatrix; --debug --release prüft beide in einem Bericht
   manage.cmd --test-plugin-renamer-native  Native Renamer-Regel-/Puffergrenztests ohne GUI (Debug/Release, x64/Win32)
                             JSON-Bericht; Exitcode 1 bei FAIL oder erforderlichem SKIP
-                            Geplante Scope-Ausschlüsse sind kein PASS und keine Release-Abnahme.
+                            Separate Abnahme-Gates/Aliase werden nicht als Tests gezählt.
+                            Voraussetzungen: eigene EFS-Fixture, autorisierte Testvolumes, vertrauenswürdige Plugins.
+                            OPENSAL_EFS_TEST_FILE, OPENSAL_CROSS_VOLUME_TEST_DIR,
+                            OPENSAL_RECURSIVE_TEST_DRIVE, OPENSAL_ADS_TEST_DRIVE und
+                            OPENSAL_TEST_TRUST_PLUGIN_LOAD=1 können als Benutzer-Umgebungsvariablen gespeichert werden.
+                            Plugin-Load auch explizit mit --test-all --test-plugin-load autorisieren.
                             (Release und Debug x64; --release/--debug begrenzt die GUI-Modi)
                             Legacy-Suche und große Unicode-Kopien: isolierte Testbuilds im Worktree
                             GUI-Tests warten vor dem Start auf das reguläre Schließen vorhandener
@@ -81,9 +86,9 @@ Open Salamander – Verwaltung für Visual Studio 2026
   manage.cmd --test-gui-unicode-recycle  F8-Dateioperation mit UTF-16 und Windows-Papierkorb prüfen
   manage.cmd --test-gui-unicode-permanent-delete  Dauerhaftes F8 für eindeutig erkannte UTF-16-Datei prüfen
   manage.cmd --test-gui-unicode-parent  F5/F6 in kurzen Unicode-Elternverzeichnissen prüfen
-  manage.cmd --test-recycle-restore  Opt-in: echten Unicode-F8-Papierkorb und verlustfreie Wiederherstellung prüfen
+  manage.cmd --test-recycle-restore  Echten Unicode-F8-Papierkorb und verlustfreie Wiederherstellung prüfen
   manage.cmd --test-plugin-exports  x64-Debug/Release-Plugins auf PE-Exports und SDK-ABI prüfen (nur lesen)
-  manage.cmd --test-plugin-load  Opt-in: reale Plugin-Manager-Initialisierung aller deklarierten Plugins inkl. UnRAR
+  manage.cmd --test-plugin-load  Reale Plugin-Manager-Initialisierung inkl. UnRAR; alle installierten Plugins müssen vertrauenswürdig sein
   manage.cmd --test-cross-volume-recursive-refusal  Opt-in: NTFS->NTFS F6-Verzeichnis-Sicherheitsabbruch; OPENSAL_RECURSIVE_TEST_DRIVE (Laufwerksbuchstabe)
   manage.cmd --test-cross-volume-recursive-move  Opt-in: NTFS->NTFS F6-Verzeichnis-Positivfall; OPENSAL_RECURSIVE_TEST_DRIVE (Laufwerksbuchstabe)
   manage.cmd --test-cross-volume-ads  Opt-in: NTFS->exFAT/FAT32 F6; OPENSAL_ADS_TEST_DRIVE (Laufwerksbuchstabe), drei Fälle je Variante
@@ -147,6 +152,15 @@ function Expand-AutomatedTestActions {
     [void]$RequestedSet.Add('--test-zip-sfx')
     [void]$RequestedSet.Add('--test-clipboard-snapshot')
     [void]$RequestedSet.Add('--test-wer-build')
+    [void]$RequestedSet.Add('--test-cross-volume-recursive-refusal')
+    [void]$RequestedSet.Add('--test-cross-volume-recursive-move')
+    [void]$RequestedSet.Add('--test-cross-volume-ads')
+    [void]$RequestedSet.Add('--test-recycle-restore')
+    [void]$RequestedSet.Add('--test-plugin-load')
+    [void]$RequestedSet.Add('--test-pictview-host')
+    [void]$RequestedSet.Add('--test-plugin-pictview-unicode')
+    [void]$RequestedSet.Add('--test-legacy-find-efs')
+    [void]$RequestedSet.Add('--test-legacy-find-near-limit')
     foreach ($option in $AvailableOptions) {
         if ($option.StartsWith('--test-gui', [StringComparison]::OrdinalIgnoreCase) -and
             $option -ne '--test-gui-manual') {
@@ -204,9 +218,9 @@ function Invoke-Native {
         if ($line -match '^SKIP:\s*(?<reason>.+)$') {
             $reason = $Matches.reason
             if ($NativeTestName -and $script:CollectTestFailures) {
+                # Missing second-volume fixtures now block full acceptance.
                 $planned = $NativeTestName -eq 'long_path_io' -and
-                    $reason -in @('cross-volume UTF-16 move requires OPENSAL_CROSS_VOLUME_TEST_DIR',
-                                   'ACP has no candidate non-question-mark best-fit mapping')
+                    $reason -eq 'ACP has no candidate non-question-mark best-fit mapping'
                 Skip-TestCase -Name "Native C++ subcase: $NativeTestName - $reason" -Reason $reason -Planned:$planned -WithoutProgress
             }
             elseif (@($Arguments | Where-Object {
@@ -697,6 +711,17 @@ try {
         }
 
         Expand-AutomatedTestActions -RequestedSet $requestedSet -AvailableOptions $validOptions
+        # Reuse explicitly configured user-scope prerequisites in existing shells.
+        # Never choose/format a drive, provision EFS keys or persist trust here.
+        if ($requestedSet.Contains('--test-all')) {
+            foreach ($setting in @('OPENSAL_CROSS_VOLUME_TEST_DIR', 'OPENSAL_RECURSIVE_TEST_DRIVE',
+                    'OPENSAL_ADS_TEST_DRIVE', 'OPENSAL_EFS_TEST_FILE', 'OPENSAL_TEST_TRUST_PLUGIN_LOAD')) {
+                if ($null -eq [Environment]::GetEnvironmentVariable($setting, 'Process')) {
+                    $saved = [Environment]::GetEnvironmentVariable($setting, 'User')
+                    if ($null -ne $saved) { [Environment]::SetEnvironmentVariable($setting, $saved, 'Process') }
+                }
+            }
+        }
         if ($requestedSet.Contains('--test-plugin-zip')) {
             foreach ($option in @('--test-zip-sfx','--test-gui-zip-host','--test-gui-zip-mutation')) {
                 [void]$requestedSet.Add($option)
@@ -823,11 +848,16 @@ try {
                     }
                 }
             }
-            # Physical second NTFS volume: explicit opt-in.
+            # Physical second NTFS volume: only an explicitly configured test drive.
             if ($requestedSet.Contains('--test-cross-volume-recursive-refusal')) {
                 $recursiveRunner = Join-Path $repository 'tools\release\tests\Invoke-CrossVolumeRecursiveRefusal.ps1'
                 foreach ($recursiveMode in @(Get-AutomatedGuiModes -RequestedSet $requestedSet)) {
-                    Invoke-TestCase -Name "Cross-volume recursive F6 refusal $recursiveMode x64" -RequiresGuiSafety -Action {
+                    Invoke-TestCase -Name "Cross-volume recursive F6 refusal $recursiveMode x64" -RequiresGuiSafety -Prerequisite {
+                            if ($env:OPENSAL_RECURSIVE_TEST_DRIVE -notmatch '^[A-Za-z]$' -or
+                                -not [IO.Directory]::Exists(($env:OPENSAL_RECURSIVE_TEST_DRIVE + ':\'))) {
+                                'OPENSAL_RECURSIVE_TEST_DRIVE must identify an explicitly authorized, available test drive.'
+                            }
+                        } -Action {
                         Invoke-Native 'pwsh.exe' @('-NoProfile','-File',$recursiveRunner,
                             '-Configuration',$recursiveMode)
                     }
@@ -836,28 +866,38 @@ try {
             if ($requestedSet.Contains('--test-cross-volume-recursive-move')) {
                 $recursiveMoveRunner = Join-Path $repository 'tools\release\tests\Invoke-CrossVolumeRecursiveMove.ps1'
                 foreach ($recursiveMoveMode in @(Get-AutomatedGuiModes -RequestedSet $requestedSet)) {
-                    Invoke-TestCase -Name "Cross-volume recursive F6 move $recursiveMoveMode x64" -RequiresGuiSafety -Action {
+                    Invoke-TestCase -Name "Cross-volume recursive F6 move $recursiveMoveMode x64" -RequiresGuiSafety -Prerequisite {
+                            if ($env:OPENSAL_RECURSIVE_TEST_DRIVE -notmatch '^[A-Za-z]$' -or
+                                -not [IO.Directory]::Exists(($env:OPENSAL_RECURSIVE_TEST_DRIVE + ':\'))) {
+                                'OPENSAL_RECURSIVE_TEST_DRIVE must identify an explicitly authorized, available test drive.'
+                            }
+                        } -Action {
                         Invoke-Native 'pwsh.exe' @('-NoProfile','-File',$recursiveMoveRunner,
                             '-Configuration',$recursiveMoveMode)
                     }
                 }
             }
-            # Physical streamless volume: explicit opt-in, never auto-select a disk.
+            # Physical streamless volume: never auto-select a disk.
             if ($requestedSet.Contains('--test-cross-volume-ads')) {
                 $adsRunner = Join-Path $repository 'tools\release\tests\Invoke-CrossVolumeAds.ps1'
                 foreach ($adsMode in @(Get-AutomatedGuiModes -RequestedSet $requestedSet)) {
                     foreach ($adsCase in @('EmptyStream','DataStream','NoStream')) {
-                        Invoke-TestCase -Name "Cross-volume ADS $adsMode x64 $adsCase" -RequiresGuiSafety -Action {
+                        Invoke-TestCase -Name "Cross-volume ADS $adsMode x64 $adsCase" -RequiresGuiSafety -Prerequisite {
+                                if ($env:OPENSAL_ADS_TEST_DRIVE -notmatch '^[A-Za-z]$' -or
+                                    -not [IO.Directory]::Exists(($env:OPENSAL_ADS_TEST_DRIVE + ':\'))) {
+                                    'OPENSAL_ADS_TEST_DRIVE must identify an explicitly authorized, available test drive.'
+                                }
+                            } -Action {
                             Invoke-Native 'pwsh.exe' @('-NoProfile','-File',$adsRunner,
                                 '-Configuration',$adsMode,'-Case',$adsCase)
                         }
                     }
                 }
             }
-            # Explicit opt-in: this test executes a shell restore verb on its
-            # uniquely identified GUID-scoped fixture. Never included in --test-all.
+            # Restore only the uniquely identified GUID-scoped test fixture;
+            # the full-suite request now explicitly includes these scenarios.
             if ($requestedSet.Contains('--test-recycle-restore')) {
-                if (-not $script:PlanningTestRun) { Write-Host '=== OPT-IN: UNICODE F8 PAPIERKORB-WIEDERHERSTELLUNG ===' }
+                if (-not $script:PlanningTestRun) { Write-Host '=== UNICODE F8 PAPIERKORB-WIEDERHERSTELLUNG ===' }
                 $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
                 foreach ($optMode in @(Get-AutomatedGuiModes -RequestedSet $requestedSet)) {
                     $testedExe = Join-Path (Get-VariantDirectory $optMode) 'salamand.exe'
@@ -880,13 +920,17 @@ try {
                     }
                 }
             }
-            # Explicit opt-in: the Salamander plug-in manager's Test All action
-            # initializes every installed plug-in, including third-party modules.
-            # This must never run implicitly as part of --test-all.
+            # Test All initializes every installed plugin, including third-party
+            # modules. Actual loading requires persistent or explicit CLI trust.
             if ($requestedSet.Contains('--test-plugin-load')) {
-                if (-not $script:PlanningTestRun) { Write-Host '=== OPT-IN: ECHTE PLUGIN-MANAGER-INITIALISIERUNG ===' }
+                if (-not $script:PlanningTestRun) { Write-Host '=== ECHTE PLUGIN-MANAGER-INITIALISIERUNG ===' }
                 foreach ($optMode in @(Get-AutomatedGuiModes -RequestedSet $requestedSet)) {
-                    Invoke-TestCase -Name "Plugin initialization $optMode" -RequiresGuiSafety -Action {
+                    Invoke-TestCase -Name "Plugin initialization $optMode" -RequiresGuiSafety -Prerequisite {
+                        if ($requestedSet.Contains('--test-all') -and $env:OPENSAL_TEST_TRUST_PLUGIN_LOAD -ne '1' -and
+                            '--test-plugin-load' -notin $requestedActions) {
+                            'Explicit plugin trust required: OPENSAL_TEST_TRUST_PLUGIN_LOAD=1 or --test-plugin-load.'
+                        }
+                    } -Action {
                         . (Join-Path $repository 'tools\release\Plugin-Runtime-Prerequisites.ps1')
                         $pluginBuild = Get-VariantDirectory $optMode
                         Assert-UnrarRuntime -Directory $pluginBuild
@@ -949,7 +993,6 @@ try {
                 }
             }
             if ($requestedSet.Contains('--test-pictview-host')) {
-                # Explicit interactive opt-in, never part of --test-all.
                 # Each supported format gets a fresh verified child process.
                 $hostGui = Join-Path $repository 'tools\release\tests\Test-PictView-Host.ps1'
                 foreach ($optMode in @(Get-AutomatedGuiModes -RequestedSet $requestedSet)) {
@@ -1008,10 +1051,12 @@ try {
                 }
                 if ($requestedSet.Contains('--test-legacy-find-efs')) {
                     $legacySpecial = Join-Path $repository 'tools\release\tests\Invoke-IsolatedLegacyFind.ps1'
-                    Invoke-TestCase -Name "Legacy Find $guiMode EncryptedFixture" -RequiresGuiSafety -Action {
-                        if ([string]::IsNullOrWhiteSpace($env:OPENSAL_EFS_TEST_FILE)) {
-                            throw 'Explicit EFS test requires OPENSAL_EFS_TEST_FILE pointing to a disposable encrypted file.'
+                    Invoke-TestCase -Name "Legacy Find $guiMode EncryptedFixture" -RequiresGuiSafety -Prerequisite {
+                        if ([string]::IsNullOrWhiteSpace($env:OPENSAL_EFS_TEST_FILE) -or
+                            -not [IO.File]::Exists($env:OPENSAL_EFS_TEST_FILE)) {
+                            'OPENSAL_EFS_TEST_FILE must point to an existing disposable encrypted file.'
                         }
+                    } -Action {
                         Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $legacySpecial,
                             '-Configuration', $guiMode, '-SpecialScenario', 'EncryptedFixture',
                             '-EncryptedFixture', $env:OPENSAL_EFS_TEST_FILE)
@@ -1266,15 +1311,11 @@ try {
                 try {
                     $registry = Get-Content -LiteralPath (Join-Path $repository 'tools\release\Test-Registry.json') -Raw | ConvertFrom-Json
                     foreach ($excluded in $registry.ScopeExclusions) {
-                        if (-not $excluded.Option -or -not $requestedSet.Contains([string]$excluded.Option)) {
-                            if ($excluded.PerVariant) {
-                                foreach ($excludedMode in @(Get-AutomatedGuiModes -RequestedSet $requestedSet)) {
-                                    Skip-TestCase -Name "$($excluded.Name) $excludedMode x64" -Reason $excluded.Reason -Planned
-                                }
-                            }
-                            else {
-                                Skip-TestCase -Name $excluded.Name -Reason $excluded.Reason -Planned
-                            }
+                        if ($excluded.Kind -notin @('Gate','Alias') -or $excluded.PerVariant) {
+                            throw "Invalid non-test scope entry: $($excluded.Name)"
+                        }
+                        if (-not $script:PlanningTestRun) {
+                            Add-TestScopeEntry -Name $excluded.Name -Reason $excluded.Reason -Kind $excluded.Kind
                         }
                     }
                 }

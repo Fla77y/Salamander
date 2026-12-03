@@ -8,6 +8,7 @@ function Initialize-TestRun {
     $script:GuiTimingRoot = $GuiTimingRoot
     $script:CollectTestFailures = [bool]$CollectFailures
     $script:TestOutcomes = [System.Collections.Generic.List[object]]::new()
+    $script:TestScopeEntries = [System.Collections.Generic.List[object]]::new()
     $script:GuiTestsBlocked = $false
     $script:CurrentTestSkipReason = $null
     $script:TestPlan = [System.Collections.Generic.List[string]]::new()
@@ -95,10 +96,23 @@ function Skip-TestCase {
     Write-Warning "SKIP: $Name – $Reason"
 }
 
+# Separate acceptance gates and grouped CLI aliases are not test cases.
+function Add-TestScopeEntry {
+    param([Parameter(Mandatory)][string]$Name,
+          [Parameter(Mandatory)][string]$Reason,
+          [Parameter(Mandatory)][ValidateSet('Gate','Alias')][string]$Kind)
+    [void]$script:TestScopeEntries.Add([pscustomobject]@{
+        Name = $Name
+        Kind = $Kind
+        Detail = $Reason
+    })
+}
+
 function Invoke-TestCase {
     param(
         [Parameter(Mandatory)][string]$Name,
         [Parameter(Mandatory)][scriptblock]$Action,
+        [scriptblock]$Prerequisite,
         [switch]$BlocksGui,
         [switch]$RequiresGuiSafety
     )
@@ -114,7 +128,17 @@ function Invoke-TestCase {
     $timingPassed = $false
     $script:CurrentTestSkipReason = $null
     try {
-        & $Action
+        # Evaluate prerequisite probes only during execution. Missing required
+        # fixtures are SKIPs, never PASS, and never start the child.
+        if ($Prerequisite) {
+            $script:CurrentTestSkipReason = & $Prerequisite
+        }
+        if ($script:CurrentTestSkipReason) {
+            if (-not $script:CollectTestFailures) {
+                throw "Test '$Name' cannot run: $script:CurrentTestSkipReason"
+            }
+        }
+        else { & $Action }
         $timingPassed = -not $script:CurrentTestSkipReason
         if ($script:CollectTestFailures) {
             if ($script:CurrentTestSkipReason) {
@@ -164,6 +188,9 @@ function Complete-TestRun {
     $skipped = @($results | Where-Object Status -eq SKIP).Count
     $planned = @($results | Where-Object { $_.Status -eq 'SKIP' -and $_.PlannedExclusion }).Count
     $requiredSkipped = $skipped - $planned
+    $scopeEntries = @($script:TestScopeEntries.ToArray())
+    $gateCount = @($scopeEntries | Where-Object Kind -eq Gate).Count
+    $aliasCount = @($scopeEntries | Where-Object Kind -eq Alias).Count
     $summaryPath = [IO.Path]::ChangeExtension($LogPath, '.results.json')
     $summary = [pscustomobject]@{
         LogPath = $LogPath
@@ -172,6 +199,9 @@ function Complete-TestRun {
         Skipped = $skipped
         PlannedExclusions = $planned
         RequiredSkipped = $requiredSkipped
+        SeparateGates = $gateCount
+        Aliases = $aliasCount
+        ScopeEntries = $scopeEntries
         Results = $results
     }
     $summary | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $summaryPath -Encoding utf8
@@ -184,8 +214,17 @@ function Complete-TestRun {
         }
     }
     Write-Host "PASS: $passed | FAIL: $failed | SKIP: $skipped"
+    if ($scopeEntries.Count -gt 0) {
+        Write-Host "Separate Abnahme-Gates: $gateCount | Aufrufaliase (keine Tests): $aliasCount"
+        foreach ($entry in $scopeEntries) {
+            Write-Host ("{0}: {1} – {2}" -f $entry.Kind, $entry.Name, $entry.Detail)
+        }
+    }
     Write-Host "Maschinenlesbarer Bericht: $summaryPath"
 
+    if ($gateCount -gt 0) {
+        Write-Warning "$gateCount separate Abnahme-Gates; keine vollständige Release-Abnahme."
+    }
     if ($planned -gt 0) {
         Write-Warning "$planned geplante Scope-Ausschlüsse; keine vollständige Release-Abnahme."
     }

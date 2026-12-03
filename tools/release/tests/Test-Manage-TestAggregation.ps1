@@ -192,8 +192,39 @@ try {
         $releasePlan -ccontains 'Renamer plugin host Debug TreeAds' -or
         $debugPlan -cnotcontains 'Renamer plugin host Debug TreeAds' -or
         $debugPlan -ccontains 'Renamer plugin host Release TreeAds' -or
-        $fullPlan -cnotcontains 'Manual GUI acceptance') {
-        throw 'Full manager plan does not match the union of the two variant plans and scope exclusions.'
+        $fullPlan -ccontains 'Manual GUI acceptance' -or
+        @($fullPlan | Where-Object { $_ -like '*(alias)' }).Count -ne 0) {
+        throw 'Full manager plan must match both variant plans without non-test scope entries.'
+    }
+    # All previously excluded 38 independent GUI cases must be in the actual plan.
+    $specialCases = @(
+        'Cross-volume recursive F6 refusal {0} x64',
+        'Cross-volume recursive F6 move {0} x64',
+        'Cross-volume ADS {0} x64 EmptyStream',
+        'Cross-volume ADS {0} x64 DataStream',
+        'Cross-volume ADS {0} x64 NoStream',
+        'Recycle restore {0} short file',
+        'Recycle restore {0} RecycleFile',
+        'Recycle restore {0} RecycleDirectory',
+        'Legacy Find {0} RecycleRestore',
+        'Plugin initialization {0}',
+        'PictView F3 {0} Bmp',
+        'PictView F3 {0} Png',
+        'PictView F3 {0} Jpeg',
+        'PictView F3 {0} Gif',
+        'PictView F3 {0} Tiff',
+        'PictView F3 {0} Ico',
+        'PictView F3 {0} UnicodeLongPath',
+        'Legacy Find {0} EncryptedFixture',
+        'Legacy Find {0} NearLimit'
+    )
+    foreach ($case in $specialCases) {
+        if ($releasePlan -cnotcontains ($case -f 'Release') -or
+            $releasePlan -ccontains ($case -f 'Debug') -or
+            $debugPlan -cnotcontains ($case -f 'Debug') -or
+            $debugPlan -ccontains ($case -f 'Release')) {
+            throw "Full suite is missing a previously verified special case: $case"
+        }
     }
     $renamerPlan = @(Get-ManagerPlanForTest -Options @('--test-gui-renamer', '--debug', '--release'))
     $fullRenamer = @($fullPlan | Where-Object { $_ -like 'Renamer plugin host *' })

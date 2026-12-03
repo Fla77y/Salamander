@@ -1167,8 +1167,8 @@ Write-Host 'PASS: Unicode Find accepts only verified Recycle Bin transfer or byt
 
 
 
-# Explicit acceptance gates must remain separate from --test-all until the
-# native shell-restore and built plug-in checks have passed on real Windows.
+# Native shell-restore and built plug-in checks passed on real Windows
+# (J-20261203-02..06); the full suite now includes the verified cases.
 $recycleLookup = (Get-FunctionSource 'Find-VerifiedRecycledFixtureItem').Extent.Text
 $recycleRestore = (Get-FunctionSource 'Restore-VerifiedRecycledFixtureItem').Extent.Text
 $pluginContractPath = Join-Path $PSScriptRoot 'Test-PluginBinary-Contract.ps1'
@@ -1228,7 +1228,7 @@ if ($pluginLoadFixture -notmatch '\[switch\]\$PluginLoadSmokeOnly' -or
     $manager -notmatch "'-PluginLoadSmokeOnly'") {
     throw 'Opt-in plug-in load test must verify UI ownership, all declared real modules and UnRAR engine, successful Test All completion and unchanged source bytes.'
 }
-Write-Host 'PASS: opt-in plug-in initialization smoke is owned, bounded and excluded from automatic GUI mode selection.'
+Write-Host 'PASS: plug-in initialization smoke is owned and bounded; actual load requires explicit trust.'
 
 # A close request is asynchronous. Every Renamer host suite must wait for
 # destruction of the same verified HWND, not read captions of dying dialogs.

@@ -681,176 +681,80 @@
     "--test-gui-unicode-find",
     "--test-gui-temp-delete",
     "--test-pictview",
-    "--test-pictview-window"
+    "--test-pictview-window",
+    "--test-cross-volume-recursive-refusal",
+    "--test-cross-volume-recursive-move",
+    "--test-cross-volume-ads",
+    "--test-recycle-restore",
+    "--test-plugin-load",
+    "--test-pictview-host",
+    "--test-plugin-pictview-unicode",
+    "--test-legacy-find-efs",
+    "--test-legacy-find-near-limit"
   ],
   "ScopeExclusions": [
-    {
-      "Name": "Cross-volume recursive F6 refusal",
-      "Option": "--test-cross-volume-recursive-refusal",
-      "Reason": "Explicitly authorized second NTFS test drive required (OPENSAL_RECURSIVE_TEST_DRIVE).",
-      "PerVariant": true
-    },
-    {
-      "Name": "Cross-volume recursive F6 move",
-      "Option": "--test-cross-volume-recursive-move",
-      "Reason": "Explicitly authorized second NTFS test drive required (OPENSAL_RECURSIVE_TEST_DRIVE).",
-      "PerVariant": true
-    },
-    {
-      "Name": "Cross-volume ADS EmptyStream",
-      "Option": "--test-cross-volume-ads",
-      "Reason": "Explicitly authorized exFAT/FAT32 test drive required (OPENSAL_ADS_TEST_DRIVE).",
-      "PerVariant": true
-    },
-    {
-      "Name": "Cross-volume ADS DataStream",
-      "Option": "--test-cross-volume-ads",
-      "Reason": "Explicitly authorized exFAT/FAT32 test drive required (OPENSAL_ADS_TEST_DRIVE).",
-      "PerVariant": true
-    },
-    {
-      "Name": "Cross-volume ADS NoStream",
-      "Option": "--test-cross-volume-ads",
-      "Reason": "Explicitly authorized exFAT/FAT32 test drive required (OPENSAL_ADS_TEST_DRIVE).",
-      "PerVariant": true
-    },
-    {
-      "Name": "Recycle restore: short file",
-      "Option": "--test-recycle-restore",
-      "Reason": "Explicit authorization required for real Recycle Bin restore.",
-      "PerVariant": true
-    },
-    {
-      "Name": "Recycle restore: long file",
-      "Option": "--test-recycle-restore",
-      "Reason": "Explicit authorization required for real Recycle Bin restore.",
-      "PerVariant": true
-    },
-    {
-      "Name": "Recycle restore: long directory",
-      "Option": "--test-recycle-restore",
-      "Reason": "Explicit authorization required for real Recycle Bin restore.",
-      "PerVariant": true
-    },
-    {
-      "Name": "Recycle restore: Legacy Find RecycleRestore",
-      "Option": "--test-recycle-restore",
-      "Reason": "Explicit authorization required for real Recycle Bin restore.",
-      "PerVariant": true
-    },
-    {
-      "Name": "Plugin Manager initialization",
-      "Option": "--test-plugin-load",
-      "Reason": "May initialize all installed plugins, including third-party modules; explicit trust required.",
-      "PerVariant": true
-    },
-    {
-      "Name": "PictView F3 Bmp",
-      "Option": "--test-pictview-host",
-      "Reason": "Explicit interactive host acceptance per AGENTS.md.",
-      "PerVariant": true
-    },
-    {
-      "Name": "PictView F3 Png",
-      "Option": "--test-pictview-host",
-      "Reason": "Explicit interactive host acceptance per AGENTS.md.",
-      "PerVariant": true
-    },
-    {
-      "Name": "PictView F3 Jpeg",
-      "Option": "--test-pictview-host",
-      "Reason": "Explicit interactive host acceptance per AGENTS.md.",
-      "PerVariant": true
-    },
-    {
-      "Name": "PictView F3 Gif",
-      "Option": "--test-pictview-host",
-      "Reason": "Explicit interactive host acceptance per AGENTS.md.",
-      "PerVariant": true
-    },
-    {
-      "Name": "PictView F3 Tiff",
-      "Option": "--test-pictview-host",
-      "Reason": "Explicit interactive host acceptance per AGENTS.md.",
-      "PerVariant": true
-    },
-    {
-      "Name": "PictView F3 Ico",
-      "Option": "--test-pictview-host",
-      "Reason": "Explicit interactive host acceptance per AGENTS.md.",
-      "PerVariant": true
-    },
-    {
-      "Name": "Legacy Find EncryptedFixture",
-      "Option": "--test-legacy-find-efs",
-      "Reason": "Requires explicitly supplied disposable EFS file (OPENSAL_EFS_TEST_FILE).",
-      "PerVariant": true
-    },
-    {
-      "Name": "Legacy Find NearLimit",
-      "Option": "--test-legacy-find-near-limit",
-      "Reason": "Explicit near-limit fixture test; previously blocked by Windows error 998.",
-      "PerVariant": true
-    },
     {
       "Name": "Manual GUI acceptance",
       "Option": "--test-gui-manual",
       "Reason": "Requires human interaction; --test-gui-manual is not an automated assertion.",
-      "PerVariant": false
+      "PerVariant": false,
+      "Kind": "Gate"
     },
     {
       "Name": "GUI A/B diagnostic",
       "Option": "",
       "Reason": "Recursive diagnostic run; --diagnose-gui is separate and may capture dumps.",
-      "PerVariant": false
+      "PerVariant": false,
+      "Kind": "Gate"
     },
     {
       "Name": "WER GUI follow-up",
       "Option": "",
       "Reason": "Requires private WER build path, explicit desktop authorization and selected scenario.",
-      "PerVariant": false
+      "PerVariant": false,
+      "Kind": "Gate"
     },
     {
       "Name": "Release artifact and installer acceptance",
       "Option": "",
       "Reason": "Requires generated release artifacts and disposable CI/VM; synthetic validators run in --test.",
-      "PerVariant": false
+      "PerVariant": false,
+      "Kind": "Gate"
     },
     {
       "Name": "Clean VM and full plugin functionality acceptance",
       "Option": "",
       "Reason": "Requires separate controlled environment and additional functional coverage.",
-      "PerVariant": false
+      "PerVariant": false,
+      "Kind": "Gate"
     },
     {
       "Name": "Grouped ZIP baseline (alias)",
       "Option": "--test-plugin-zip",
       "Reason": "Explicit alias for automatically selected ZIP actions; no additional independent scenario.",
-      "PerVariant": false
+      "PerVariant": false,
+      "Kind": "Alias"
     },
     {
       "Name": "Grouped 7-Zip host matrix (alias)",
       "Option": "--test-plugin-7z",
       "Reason": "Explicit alias for automatically selected 7-Zip host cases; no additional independent scenario.",
-      "PerVariant": false
+      "PerVariant": false,
+      "Kind": "Alias"
     },
     {
       "Name": "Grouped Renamer baseline (alias)",
       "Option": "--test-plugin-renamer",
       "Reason": "Explicit alias for automatically selected Renamer native contracts and host matrix; no additional independent scenario.",
-      "PerVariant": false
+      "PerVariant": false,
+      "Kind": "Alias"
     },
     {
       "Name": "Grouped PictView baseline (alias)",
       "Option": "--test-plugin-pictview",
-      "Reason": "Explicit grouped alias for native tests and existing F3 host opt-ins; no additional independent scenario.",
-      "PerVariant": false
-    },
-    {
-      "Name": "PictView F3 UnicodeLongPath",
-      "Option": "--test-plugin-pictview-unicode",
-      "Reason": "Explicit interactive host acceptance of new UTF-16 SDK integration; targeted RED/GREEN test before migration.",
-      "PerVariant": true
+      "Reason": "Grouped alias for automatically selected WIC and F3 host actions; no additional independent scenario.",
+      "PerVariant": false,
+      "Kind": "Alias"
     }
   ]
 }
