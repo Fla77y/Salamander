@@ -165,6 +165,14 @@ foreach ($required in @('PictViewHostWindows', 'GetWindowThreadProcessId',
     }
 }
 
+# J-20261203-31: real full-suite failure in GetDialogDetails. The Win32
+# EnumChildWindows return value is documented as unused; reject the erroneous
+# conditional without weakening the exact classifiers below.
+if ($hostText -match 'if\s*\(\s*!\s*EnumChildWindows\s*\(' -or
+    -not $hostText.Contains('EnumChildWindows(window.Handle, callback, IntPtr.Zero);')) {
+    throw 'Dialog observations must not treat EnumChildWindows BOOL as a success result.'
+}
+
 # Reproduce the exact clean-profile startup dialog from the VM report.
 $firstRunDialog = '[Open Salamander] [Static] Select one of the installed languages. | [Button] Get More &Languages... | [Button] &Refresh | [Button] About language version | [Static] Authors: | [Static] Web: | [Static] Comment: | [Static] English version | [Static] Help Directory: | [Static] ENGLISH | [Button] OK | [Button] &Exit'
 if (-not [PictViewHostWindows]::IsEnglishFirstRunLanguageDialog($firstRunDialog)) {

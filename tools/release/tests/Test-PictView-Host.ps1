@@ -241,8 +241,11 @@ public static class PictViewHostWindows
                     parts.Add("[" + cls + "] " + value);
                 return true;
             };
-            if (!EnumChildWindows(window.Handle, callback, IntPtr.Zero))
-                throw new InvalidOperationException("Could not enumerate dialog child windows.");
+            // Win32 EnumChildWindows documents its BOOL return as unused.
+            // Only the callback supplies observations; a zero return is not
+            // evidence of failed enumeration. Empty/incomplete details still
+            // fail the exact dialog classifiers and cannot authorize input.
+            EnumChildWindows(window.Handle, callback, IntPtr.Zero);
             messages.Add("[" + window.Title + "] " + String.Join(" | ", parts));
         }
         return String.Join(" || ", messages);
