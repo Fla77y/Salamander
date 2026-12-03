@@ -1336,19 +1336,23 @@ try
     sour = (char*)fileHeader + sizeof(CFileHeader);
     size_t len = fileHeader->NameLen;
 
-    std::string exactEncoding;
-    char* sourLocEnc = NULL;
     if (fileHeader->Flag & GPF_UTF8)
     {
-        std::wstring exactName;
-        if (!ZipName::DecodeExplicitUtf8(sour, static_cast<int>(len), exactName) ||
-            !ZipName::ToLegacyNameExact(exactName, exactEncoding) || exactEncoding.size() > len)
-            return -1; // Never publish or match a replacement name in the legacy route.
-        sour = exactEncoding.data();
-        len = exactEncoding.size();
+        std::wstring path;
+        bool directory;
+        std::string exactEncoding;
+        if (!ZipName::DecodeExplicitUtf8Path(sour, static_cast<int>(len), path, directory) ||
+            !ZipName::ToLegacyNameExact(path, exactEncoding) || exactEncoding.size() > len)
+            return -1; // Never publish or match a replacement-codepage name in the legacy route.
+        memcpy(outputName, exactEncoding.c_str(), exactEncoding.size() + 1);
+        if (directory)
+            fileHeader->ExternAttr |= FILE_ATTRIBUTE_DIRECTORY;
+        return static_cast<int>(exactEncoding.size());
     }
+
+    char* sourLocEnc = NULL;
     // Keep the historical encoding heuristic for unflagged UNIX members.
-    else if (fileHeader->Version >> 8 == HS_UNIX)
+    if (fileHeader->Version >> 8 == HS_UNIX)
     {
         void* zero = memchr(sour, 0, len);
         if (zero)
@@ -1442,11 +1446,9 @@ try
     *dest = 0;
     if (dest == outputName)
         return -1;
-    if (!(fileHeader->Flag & GPF_UTF8) && ((fileHeader->Version >> 8 == HS_FAT /*0*/) ||
-                                           (fileHeader->Version >> 8 == HS_HPFS /*6*/) ||
-                                           //       ((fileHeader->Version >> 8 == HS_NTFS/*11*/) && ((fileHeader->Version & 0x0F) == 0x50)) // Patera 2010.03.30: This doesn't make sense -> disabled
-                                           // The following line was inspired by the MultiArc plugin for FAR
-                                           ((fileHeader->Version >> 8 == HS_NTFS /*11*/) && (((fileHeader->Version & 0xFF) <= 20) || ((fileHeader->Version & 0xFF) >= 25)))))
+    if (fileHeader->Version >> 8 == HS_FAT || fileHeader->Version >> 8 == HS_HPFS ||
+        (fileHeader->Version >> 8 == HS_NTFS &&
+         ((fileHeader->Version & 0xFF) <= 20 || (fileHeader->Version & 0xFF) >= 25)))
         // ZIP built-in to WinXP writes Version 0x0b14 and uses OEM
         // AS writes version 0x0016 and uses OEM
         OemToChar(outputName, outputName);

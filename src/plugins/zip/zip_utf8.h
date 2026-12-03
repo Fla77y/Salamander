@@ -4,7 +4,9 @@
 
 #include <windows.h>
 #include <cstring>
+#include <cwchar>
 #include <string>
+#include <string_view>
 
 namespace ZipName
 {
@@ -27,6 +29,44 @@ inline bool DecodeExplicitUtf8(const char* bytes, int length, std::wstring& name
         return false;
     name.swap(decoded);
     return true;
+}
+
+// Build the ZIP panel path in UTF-16 before an optional legacy projection.
+// Keep the original ZIP bytes and exact decoded name available to callers of DecodeExplicitUtf8.
+inline bool DecodeExplicitUtf8Path(const char* bytes, int length, std::wstring& path, bool& directory)
+{
+    path.clear();
+    directory = false;
+    std::wstring name;
+    if (!DecodeExplicitUtf8(bytes, length, name))
+        return false;
+
+    constexpr WCHAR separators[] = L"/\\";
+    path.reserve(name.size());
+    std::size_t start = name.find_first_not_of(separators);
+    while (start != std::wstring::npos)
+    {
+        if (!path.empty())
+            path.push_back(L'\\');
+
+        const std::size_t end = name.find_first_of(separators, start);
+        const std::wstring_view component = std::wstring_view(name).substr(start, end - start);
+        const std::size_t first = component.find_first_not_of(L' ');
+        const std::size_t last = component.find_last_not_of(L' ');
+        for (std::size_t index = 0; index < component.size(); ++index)
+        {
+            const WCHAR value = component[index];
+            const bool edgeSpace = value == L' ' && (index < first || index > last);
+            const bool illegal = value < 32 || std::wcschr(L"*?<>|\":", value) != nullptr;
+            path.push_back(edgeSpace || illegal ? L'_' : value);
+        }
+
+        if (end == std::wstring::npos)
+            break;
+        start = name.find_first_not_of(separators, end);
+        directory = start == std::wstring::npos;
+    }
+    return !path.empty();
 }
 
 inline bool ToLegacyNameExact(const std::wstring& name, std::string& encoded)

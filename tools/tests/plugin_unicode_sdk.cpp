@@ -38,8 +38,43 @@ static BOOL WINAPI Query(DWORD version, DWORD capacity, UnicodeViewerV1* table)
     return TRUE;
 }
 
+static bool ZipExplicitUtf8Path_PreservesUnicodeAndAppliesLegacyPathRules()
+{
+    const char member[] = "// folder //\xE8\xA1\xA8/\xF0\x9F\x9A\x80/e\xCC\x81?.txt ";
+    std::wstring name;
+    bool directory = true;
+    return ZipName::DecodeExplicitUtf8Path(member, sizeof(member) - 1, name, directory) &&
+           name == L"_folder_\\\u8868\\\U0001F680\\e\u0301_.txt_" && !directory;
+}
+
+static bool ZipExplicitUtf8Path_DistinguishesDirectoryMarkerFromNameBytes()
+{
+    const char member[] = "\xE8\xA1\xA8\\ //";
+    const char separators[] = "/\\/";
+
+    std::wstring name;
+    bool directory = false;
+    if (!ZipName::DecodeExplicitUtf8Path(member, sizeof(member) - 1, name, directory) ||
+        name != L"\u8868\\_" || !directory)
+        return false;
+
+    return !ZipName::DecodeExplicitUtf8Path(separators, sizeof(separators) - 1, name, directory) &&
+           name.empty() && !directory;
+}
+
 int main()
 {
+    if (!ZipExplicitUtf8Path_PreservesUnicodeAndAppliesLegacyPathRules())
+    {
+        std::fputs("FAIL: explicit ZIP UTF-8 path normalization lost the expected name\n", stderr);
+        return 9;
+    }
+    if (!ZipExplicitUtf8Path_DistinguishesDirectoryMarkerFromNameBytes())
+    {
+        std::fputs("FAIL: explicit ZIP UTF-8 directory marker was misread\n", stderr);
+        return 10;
+    }
+    std::puts("PASS: explicit ZIP UTF-8 paths preserve exact UTF-16 characters and ZIP path rules");
     const char astral[] = "\xF0\x9F\x9A\x80";
     const char embeddedNull[] = {'a', '\0', 'b'};
     const char overlong[] = "\xC0\xAF";
