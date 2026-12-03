@@ -1316,12 +1316,9 @@ try {
         }
         # Always publish every independent outcome before packaging or starting the app.
         # A failed/blocked --test-all must never permit later release actions.
-        if ($requestedSet.Contains('--test-all')) {
-            Complete-TestRun -LogPath $logPath
-        }
-        elseif ($requestedSet.Contains('--test-gui-renamer') -or $requestedSet.Contains('--test-plugin-renamer-native') -or $requestedSet.Contains('--test-cross-volume-ads') -or $requestedSet.Contains('--test-cross-volume-recursive-refusal') -or $requestedSet.Contains('--test-cross-volume-recursive-move')) {
-            # Publish every independently attempted Renamer case, including RED
-            # outcomes, even without --test-all. A failure still blocks setup/run.
+        if ($hasManagedTests -and $script:CollectTestFailures) {
+            # Use the same state that enabled collection, including isolated
+            # plug-in suites; never report success before checking outcomes.
             Complete-TestRun -LogPath $logPath
         }
         if ($requestedSet.Contains('--setup')) {

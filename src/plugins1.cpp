@@ -4843,6 +4843,18 @@ public:
                 return ERROR_ALREADY_EXISTS;
             auto& handle = insertion.first->second;
             error = Salamander::CreateOwnedUnicodeDirectory(path, handle);
+            if ((error == ERROR_ALREADY_EXISTS || error == ERROR_FILE_EXISTS) &&
+                handle == INVALID_HANDLE_VALUE)
+            {
+                // An existing directory is a borrowed parent, not an owned
+                // output. Pin and validate it without following a reparse
+                // point; never apply archive metadata or delete it on cleanup.
+                Parents.erase(insertion.first);
+                error = PinOneDirectory(path);
+                if (error != ERROR_SUCCESS)
+                    return error;
+                continue;
+            }
             if (error != ERROR_SUCCESS)
                 return error;
             Directories.push_back({&handle, entry.HasMember ? &entry.Member.Metadata : nullptr});
