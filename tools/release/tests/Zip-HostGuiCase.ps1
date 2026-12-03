@@ -313,6 +313,30 @@ public static class ZipHostDialogs
             throw new InvalidOperationException("Verified archive overwrite decision failed.");
         return true;
     }
+    public static bool TryArchiveOverwriteBatchPolicy(IntPtr main, uint pid, string target, string member, string decision)
+    {
+        int id = decision == "All" ? 185 : decision == "Skip All" ? 174 : 0;
+        if (id == 0) throw new ArgumentException("Unknown overwrite decision.");
+        var candidates = new List<IntPtr>();
+        if (!EnumWindows((hwnd, arg) => {
+            if (Dialog(hwnd, main, pid)) candidates.Add(hwnd);
+            return true;
+        }, IntPtr.Zero)) throw new InvalidOperationException("Archive overwrite enumeration failed.");
+        IntPtr found = IntPtr.Zero;
+        foreach (var hwnd in candidates)
+        {
+            if (!ArchiveOverwriteMatch(hwnd, main, pid, target, member)) continue;
+            if (found != IntPtr.Zero) throw new InvalidOperationException("Ambiguous archive overwrite dialog.");
+            found = hwnd;
+        }
+        if (found == IntPtr.Zero) return false;
+        var button = Control(found, id, pid, "Button");
+        if (!ArchiveOverwriteMatch(found, main, pid, target, member) || button == IntPtr.Zero ||
+            Text(button).Replace("&", "") != decision || !IsWindowEnabled(button) || !IsWindowVisible(button) ||
+            !PostMessage(found, 0x0111, new IntPtr(id), button))
+            throw new InvalidOperationException("Verified archive overwrite decision failed.");
+        return true;
+    }
     public static string ArchiveCopyError(IntPtr main, uint pid)
     {
         var candidates = new List<IntPtr>();
