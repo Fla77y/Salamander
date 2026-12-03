@@ -4681,12 +4681,10 @@ class CUnicodeArchiveStagingBatch
                                           static_cast<DWORD>(buffer.size()));
     }
 
-    // No overwrite-by-name. Rename the exact approved old object aside
-    // using its retained handle; publish the fully decoded staging object
-    // with no-replace. If publication fails, restore the old object with
-    // no-replace or keep it under its explicitly reported recovery name.
-    // Allocate all buffers before moving either object.
-    DWORD PublishReplacement(File& file, DWORD& published)
+    // Validate the approved target and prepare the owned staging metadata
+    // without changing any final pathname. Run for every replacement before
+    // the first publication, and again immediately before its own rename.
+    DWORD PrepareReplacement(File& file)
     {
         BY_HANDLE_FILE_INFORMATION current{};
         DWORD error = CheckOrdinaryTarget(file.Original, current);
@@ -4730,6 +4728,21 @@ class CUnicodeArchiveStagingBatch
         FailureDetail = "Overwrite: preserve original creation/access time";
         if (!SetFileTime(file.Handle, &current.ftCreationTime, &current.ftLastAccessTime, nullptr))
             return GetLastError();
+
+        FailureDetail = nullptr;
+        return ERROR_SUCCESS;
+    }
+
+    // No overwrite-by-name. Rename the exact approved old object aside
+    // using its retained handle; publish the fully decoded staging object
+    // with no-replace. If publication fails, restore the old object with
+    // no-replace or keep it under its explicitly reported recovery name.
+    // Allocate all buffers before moving either object.
+    DWORD PublishReplacement(File& file, DWORD& published)
+    {
+        const DWORD error = PrepareReplacement(file);
+        if (error != ERROR_SUCCESS)
+            return error;
 
         auto backup = MakeNoReplaceRename(file.RecoveryPath);
         auto destination = MakeNoReplaceRename(file.Target);
@@ -5013,8 +5026,22 @@ public:
             }
         }
 
-        // Each rename is no-replace. A batch is NOT atomic; if a later
-        // rename fails, report how many complete files were published
+        // Reject predictable replacement failures across the entire batch
+        // before any final file is published. In particular, a later ACL
+        // mismatch must not leave an earlier approved target overwritten.
+        // Skipped targets never enter replacement preparation.
+        for (auto& file : Files)
+        {
+            if (file.Skipped || file.Original == INVALID_HANDLE_VALUE)
+                continue;
+            const DWORD error = PrepareReplacement(file);
+            if (error != ERROR_SUCCESS)
+                return error;
+        }
+
+        // Each rename is no-replace. A batch is NOT atomic; conditions can
+        // still change after preflight or a rename can fail. Revalidate each
+        // replacement immediately before moving it, report completed files,
         // and never delete a published file during error cleanup.
         for (auto& file : Files)
         {
