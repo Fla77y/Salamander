@@ -224,7 +224,7 @@ DWORD FindArchiveRecoveryConflict(const std::wstring& parent, TargetLookup looku
     if (parent.empty() || parent.back() != L'\\')
         return ERROR_INVALID_PARAMETER;
     WIN32_FIND_DATAW data{};
-    FindHandle find(FindFirstFileW((parent + L".opensal-7z-*.tmp.record").c_str(), &data));
+    FindHandle find(FindFirstFileW((parent + L".opensal-7z-*.tmp.record*").c_str(), &data));
     if (find.Value == INVALID_HANDLE_VALUE)
     {
         const DWORD error = GetLastError();
@@ -232,20 +232,32 @@ DWORD FindArchiveRecoveryConflict(const std::wstring& parent, TargetLookup looku
     }
     do
     {
-        if (!IsRecordName(data.cFileName))
+        std::wstring_view name(data.cFileName);
+        constexpr std::wstring_view resolvedSuffix = L".resolved";
+        const bool archived = name.size() > resolvedSuffix.size() &&
+            name.substr(name.size() - resolvedSuffix.size()) == resolvedSuffix;
+        if (archived)
+            name.remove_suffix(resolvedSuffix.size());
+        if (!IsRecordName(name))
             continue;
-        const std::wstring record = parent + data.cFileName;
+        const std::wstring record = parent + std::wstring(name);
         const std::wstring stage = record.substr(0, record.size() - 7);
         const std::wstring backup = stage + L".previous";
-        // An archive member must not overwrite an existing recovery artifact.
+        const std::wstring resolved = record + L".resolved";
+        // Reserve the exact generated sibling names even after explicit
+        // record archival. Never trust an archived record to select a
+        // normal target, and never read its contents for this check.
         const std::wstring* selected = lookup(record);
         if (!selected) selected = lookup(stage);
         if (!selected) selected = lookup(backup);
+        if (!selected) selected = lookup(resolved);
         if (selected)
         {
-            inspection = {ArchiveRecoveryState::Ambiguous, record, *selected};
+            inspection = {ArchiveRecoveryState::Ambiguous, archived ? resolved : record, *selected};
             return ERROR_SUCCESS;
         }
+        if (archived)
+            continue;
 
         std::wstring text;
         RecordFields fields;
