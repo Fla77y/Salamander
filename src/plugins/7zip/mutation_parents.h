@@ -11,8 +11,10 @@ namespace Salamander
 {
 // Retain the ordinary directory chain before resolving a mutation file.
 // FILE_LIST_DIRECTORY participates in Win32 sharing checks (attribute-only
-// access need not). Do not share write or delete access. This excludes
-// ordinary directory mutation, not changes to external drive/share mappings.
+// access need not). Share writes because a file rename may internally open
+// its destination directory for FILE_WRITE_DATA. Never share DELETE: the
+// directory itself must not be renamed or removed while pinned. This is
+// not protection against all attribute changes or external drive/share mappings.
 class ArchiveMutationParentPins
 {
     std::vector<HANDLE> Handles;
@@ -22,7 +24,7 @@ class ArchiveMutationParentPins
         Handles.push_back(INVALID_HANDLE_VALUE);
         HANDLE& handle = Handles.back();
         handle = CreateFileW(path.c_str(), FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES,
-            FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+            FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
             FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
         if (handle == INVALID_HANDLE_VALUE)
             return GetLastError();
