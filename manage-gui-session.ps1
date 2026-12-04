@@ -172,6 +172,13 @@ $PSScriptRoot = $sessionDriverRoot'
         try {
             $process.Refresh()
             if (-not $process.HasExited) {
+                # The original refusal cases intentionally leave their verified
+                # terminal error open for isolated-process teardown. Reuse
+                # requires acknowledging only that error after all assertions.
+                if ($passed -and [string]::IsNullOrEmpty($primaryGuiFailure) -and
+                    $SevenZipHostCase -in @(''UnicodeDirectoryOverwriteLockedTarget'',''UnicodeDirectoryOverwriteAdsTarget'',''UnicodeDirectoryOverwriteAclPreflight'')) {
+                    Complete-SessionArchiveRefusal -Case $SevenZipHostCase
+                }
                 Set-SessionPanels -LeftPath $sessionSpec.Left -RightPath $sessionSpec.Right
                 $testConfigurationCleanupAllowed = $true
                 $script:sessionResetOk = $true
@@ -282,6 +289,38 @@ function Get-SessionProcess($Spec) {
     }
     catch { $app.Dispose(); throw }
 }
+function Complete-SessionArchiveRefusal([string]$Case) {
+    $expectedCode = if ($Case -ceq 'UnicodeDirectoryOverwriteLockedTarget') { '0x00000020' } else { '0x00000032' }
+    $expectedDetail = switch -CaseSensitive ($Case) {
+        'UnicodeDirectoryOverwriteLockedTarget' { 'Overwrite: open existing target' }
+        'UnicodeDirectoryOverwriteAdsTarget' { 'Overwrite: target contains named data streams' }
+        'UnicodeDirectoryOverwriteAclPreflight' { 'Overwrite: original and staged security descriptor bytes differ' }
+        default { throw 'No reviewed archive refusal cleanup for this case.' }
+    }
+    $ownerId = [uint32]$process.Id
+    $observed = [ZipHostDialogs]::ArchiveCopyError($mainWindowHandle,$ownerId)
+    $prefix = 'Copy Error | '
+    if ([string]::IsNullOrEmpty($observed) -or -not $observed.StartsWith($prefix,[StringComparison]::Ordinal)) {
+        throw 'Expected verified terminal archive refusal missing; no dialog acknowledged.'
+    }
+    $message = $observed.Substring($prefix.Length)
+    if (-not $message.Contains($expectedCode,[StringComparison]::OrdinalIgnoreCase) -or
+        -not $message.TrimEnd().EndsWith($expectedDetail,[StringComparison]::Ordinal)) {
+        throw "Unexpected terminal archive refusal; no dialog acknowledged: $observed"
+    }
+    # Reuse the driver's exact-message, PID, owner, class and IDOK checks.
+    # No keyboard input, no retry of the mutation, no generic dialog dismissal.
+    $dialog = [SalamanderGuiNative]::FindVerifiedRegressionPrompt($mainWindowHandle,$ownerId,'Copy Error',$message)
+    if ($dialog -eq [IntPtr]::Zero) { throw 'Cannot identify exact archive refusal OK dialog.' }
+    [SalamanderGuiNative]::ConfirmVerifiedRegressionPrompt($mainWindowHandle,$ownerId,$dialog,'Copy Error',$message)
+    Wait-Until {
+        $process.Refresh()
+        if ($process.HasExited) { throw 'Host exited after archive refusal acknowledgement.' }
+        [OpenSalSharedSession]::State($ownerId) -eq 'Ready'
+    } 'shared session idle after verified archive refusal' -TimeoutSecondsOverride 15
+    Write-Host "PASS: shared session acknowledged verified $Case refusal; host ready."
+}
+
 function Set-SessionPanels {
     param([string]$LeftPath,[string]$RightPath)
     if ([OpenSalSharedSession]::State([uint32]$process.Id) -ne 'Ready') {
