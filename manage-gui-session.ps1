@@ -22,6 +22,7 @@
 .EXAMPLE
     pwsh -Sta -NoProfile -File .\manage-gui-session.ps1 --test-gui-renamer --test-gui-zip-mutation --debug
 #>
+$sessionWatch=[Diagnostics.Stopwatch]::StartNew()
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
@@ -782,7 +783,6 @@ $null=[IO.Directory]::CreateDirectory($sessionLogs)
 $sessionReport=Join-Path $sessionLogs 'results.json'
 $sessionResults=[Collections.Generic.List[object]]::new()
 $sessionStarts=[Collections.Generic.List[object]]::new()
-$sessionWatch=[Diagnostics.Stopwatch]::StartNew()
 $sessionApp=$null
 $sessionWorker=$null
 $sessionClipboard=$null
@@ -923,7 +923,6 @@ finally {
         catch { $sessionFailure += '; Clipboard restoration: '+$_.Exception.Message }
         finally { $sessionClipboard.Dispose() }
     }
-    $sessionWatch.Stop()
     $finishedNames=@($sessionResults | ForEach-Object Name)
     foreach ($case in $sessionPlan) {
         if ($case.Name -notin $finishedNames) {
@@ -936,9 +935,15 @@ finally {
         try { [IO.Directory]::Delete($sessionRoot,$true) }
         catch { $sessionFailure='Session TEMP cleanup failed: '+$_.Exception.Message }
     } else { Write-Host "Session diagnostics retained: $sessionRoot" }
+    $sessionWatch.Stop()
     Write-SessionReport
     Write-Host "JSON: $sessionReport"
     Write-Host "Starts: $($sessionStarts.Count); PASS: $(@($sessionResults | Where-Object Status -eq 'PASS').Count); FAIL: $(@($sessionResults | Where-Object Status -eq 'FAIL').Count); BLOCKED: $(@($sessionResults | Where-Object Status -eq 'BLOCKED').Count)"
+    $elapsed = $sessionWatch.Elapsed
+    # Match the regular manager; total hours must not wrap at midnight.
+    Write-Host ('Gesamtlaufzeit: {0:00}:{1:00}:{2:00}.{3:000}' -f
+        [long][Math]::Floor($elapsed.TotalHours), $elapsed.Minutes,
+        $elapsed.Seconds, $elapsed.Milliseconds)
 }
 if ($sessionFailure -or @($sessionResults | Where-Object Status -ne 'PASS').Count -ne 0) { exit 1 }
 exit 0
