@@ -1337,9 +1337,12 @@ function Test-SevenZipResolvedRecoveryHost {
     }
     Wait-Until {
         if ($process.HasExited) { throw 'Host exited during resolved recovery extraction.' }
+        # The exact terminal text and its owned HWND were verified before
+        # posting OK. Wait for that window to disappear; reading its child
+        # labels during destruction can time out. Do not ignore other errors.
+        if ($Fixture.Blocked -and [SalamanderGuiNative]::IsWindowVisible($evidence.Terminal)) { return $false }
         $errorText = [ZipHostDialogs]::ArchiveCopyError($mainWindowHandle,$pidValue)
         if ($errorText) {
-            if ($Fixture.Blocked -and $errorText -ceq ('Copy Error | ' + $evidence.Text)) { return $false }
             throw "Unexpected copy error during resolved recovery extraction: $errorText"
         }
         if (-not [SalamanderGuiNative]::IsWindowEnabled($mainWindowHandle) -or (Get-TestDialog) -or
