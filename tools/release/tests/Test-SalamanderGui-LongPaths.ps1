@@ -1246,12 +1246,16 @@ public static class SalamanderGuiNative
     {
         if (virtualKey != 0x24 && virtualKey != 0x28) // HOME / DOWN only
             throw new ArgumentOutOfRangeException("virtualKey");
-        uint ownerPid;
-        if (mainWindow == IntPtr.Zero || processId == 0 ||
-            GetWindowThreadProcessId(mainWindow, out ownerPid) == 0 ||
-            ownerPid != processId || !IsWindowEnabled(mainWindow) ||
-            ClassName(mainWindow) != "SalamanderMainWindowVer25")
-            throw new InvalidOperationException("Main window identity or enabled state invalid");
+        uint ownerPid = 0;
+        uint thread = mainWindow == IntPtr.Zero ? 0 : GetWindowThreadProcessId(mainWindow, out ownerPid);
+        bool ownWindow = thread != 0 && processId != 0 && ownerPid == processId;
+        bool enabled = ownWindow && IsWindowEnabled(mainWindow);
+        string windowClass = ownWindow ? ClassName(mainWindow) : "<unverified>";
+        if (!ownWindow || !enabled || windowClass != "SalamanderMainWindowVer25")
+            throw new InvalidOperationException(
+                $"Cannot select a row: HWND=0x{mainWindow.ToInt64():X}; " +
+                $"expectedPid={processId}; observedPid={ownerPid}; thread={thread}; " +
+                $"enabled={enabled}; class={windowClass}");
 
         List<IntPtr> lists = new List<IntPtr>();
         WindowCallback callback = (child, context) =>
@@ -3550,8 +3554,12 @@ function Read-FocusedClipboardValue {
             throw 'Refusing background clipboard read while Salamander main window is disabled.'
         }
 
-        Set-ClipboardText $Sentinel
-        if ((Get-ClipboardText) -cne $Sentinel) {
+        $lastSequenceBefore = [SalamanderGuiNative]::GetClipboardSequenceNumber()
+        Set-NativeNavigationClipboard -Text $Sentinel
+        $probe = Get-ClipboardText
+        if ($probe -cne $Sentinel) {
+            $lastSequenceAfter = [SalamanderGuiNative]::GetClipboardSequenceNumber()
+            $lastObservedLength = if ($null -eq $probe) { -1 } else { $probe.Length }
             $lastFailure = 'Clipboard sentinel did not round-trip'
         }
         else {
@@ -6032,7 +6040,15 @@ try {
     Assert-True ((Read-PanelPath) -cne $deep) 'TAB switches away from long path without terminating Salamander'
     Go-ToPath $destination
     Send-Keys '{TAB}'
-    Assert-True ((Read-PanelPath) -ceq $deep) 'Source panel still shows long path'
+    $afterTabPath = Read-PanelPath
+    $sourceCheck = 'Source panel still shows long path'
+    if ($afterTabPath -cne $deep) {
+        $focus = [SalamanderGuiNative]::GetInputFocusSummary($mainWindowHandle, [uint32]$process.Id)
+        $sourceCheck += ("; expected={0}; observed={1}; destination={2}; focus=[{3}]; foreground=[{4}]" -f
+            (Format-GuiDiagnosticPath $deep), (Format-GuiDiagnosticPath $afterTabPath),
+            (Format-GuiDiagnosticPath $destination), $focus, (Get-ForegroundWindowSummary))
+    }
+    Assert-True ($afterTabPath -ceq $deep) $sourceCheck
     Send-Keys '{END}'
     Assert-True ((Read-FocusedFilename) -ceq $utfName) 'Correct source selected before copy'
     Send-Keys '{F5}'
@@ -6231,10 +6247,14 @@ try {
     Go-ToPath $deep
     Restore-FilePanelFocus -ExpectedPath $deep
     $script:clipboardOwner.SetFileDrop($clipboardSource)
+    $sequenceBeforePaste = [SalamanderGuiNative]::GetClipboardSequenceNumber()
     Send-Keys '^v'
     Wait-Until {
         $dialog = Get-TestDialog
-        if ($dialog) { throw "Unicode clipboard paste displayed an error: $dialog" }
+        if ($dialog) {
+            throw ("Unicode clipboard paste displayed an error: {0}; clipboard sequence before Ctrl+V={1}, after={2}" -f
+                $dialog, $sequenceBeforePaste, [SalamanderGuiNative]::GetClipboardSequenceNumber())
+        }
         (Test-Content $clipboardTarget) -and (Test-Content $clipboardSource)
     } 'CF_HDROP copies a Unicode filename into a long panel path without changing the source'
 

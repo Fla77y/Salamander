@@ -598,6 +598,10 @@ if ($focusedReadSource -notmatch '\$maxAttempts\s*=\s*2' -or
     $focusedFull -notmatch 'Read-FocusedClipboardValue -CommandId 709') {
     throw 'Focused-name clipboard reads must retry bounded, read-only requests and report the panel state on failure.'
 }
+if ($focusedReadSource -notmatch '(?s)Set-NativeNavigationClipboard -Text \$Sentinel\s+\$probe = Get-ClipboardText\s+if \(\$probe -cne \$Sentinel\).*?else \{.*?Invoke-SalamanderCommand -CommandId \$CommandId' -or
+    $focusedReadSource -match 'Set-ClipboardText \$Sentinel') {
+    throw 'The focused clipboard probe must round-trip a native Unicode sentinel before dispatch.'
+}
 # A foreign foreground window may interrupt between an already dispatched
 # selection key and a subsequent clipboard observation. Recover only the
 # verified Salamander process and confirm that its file list still has focus.
@@ -997,6 +1001,22 @@ if ($interopSource.Groups[1].Value -match 'System.Windows.Forms\.') {
     throw 'GUI C# interop must not depend on WinForms compiler assemblies.'
 }
 Add-Type -TypeDefinition $interopSource.Groups[1].Value -ErrorAction Stop
+
+$nullWindowFailure = try {
+    [SalamanderGuiNative]::SendVerifiedFileListKey([IntPtr]::Zero, 42, [uint32]0x24)
+    ''
+}
+catch {
+    $_.Exception.GetBaseException().Message
+}
+if ($nullWindowFailure -notmatch 'HWND=0x0\b' -or
+    $nullWindowFailure -notmatch 'expectedPid=42\b' -or
+    $nullWindowFailure -notmatch 'observedPid=0\b' -or
+    $nullWindowFailure -notmatch 'thread=0\b' -or
+    $nullWindowFailure -notmatch 'enabled=False\b') {
+    throw 'Background row selection must report which main-window verification failed before sending input.'
+}
+Write-Host 'PASS: rejected background row selection records verified main-window diagnostics.'
 # Arrange / Act / Assert: exercise the real PowerShell -> C# string boundary.
 # $null is converted to String.Empty; an unspecified caption must match Yes.
 if (-not [SalamanderGuiNative]::MatchesRequestedCopyDialogText('&Yes', $null) -or
