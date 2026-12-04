@@ -21,6 +21,7 @@
 #include "common/win32_unicode_panel_name.h"
 #include "common/win32_unicode_file_ops.h"
 #include "common/win32_owned_directory.h"
+#include "common/archive_publication.h"
 #include <tuple>
 
 CPlugins Plugins;
@@ -4487,6 +4488,8 @@ class CUnicodeArchiveStagingBatch
     {
         std::wstring Target;
         std::wstring RecoveryPath;
+        std::wstring RecoveryMessage;
+        Salamander::ArchiveReplacementRecovery Recovery;
         HANDLE Handle = INVALID_HANDLE_VALUE;
         HANDLE Original = INVALID_HANDLE_VALUE;
         BY_HANDLE_FILE_INFORMATION OriginalInfo{};
@@ -4746,38 +4749,31 @@ class CUnicodeArchiveStagingBatch
 
         auto backup = MakeNoReplaceRename(file.RecoveryPath);
         auto destination = MakeNoReplaceRename(file.Target);
-        const std::wstring recoveryMessage =
-            L"The original destination was preserved at this recovery path:\n\n" + file.RecoveryPath;
+        file.RecoveryMessage = L"The original destination was preserved at this recovery path:\n\n" +
+            file.RecoveryPath + L"\n\nOriginal destination:\n" + file.Target;
 
-        FailureDetail = "Overwrite: move original to recovery name";
-        if (!RenameWithBuffer(file.Original, backup))
-            return GetLastError();
-        FailureDetail = "Overwrite: publish staging file (no replace)";
-        if (!RenameWithBuffer(file.Handle, destination))
-        {
-            const DWORD publicationError = GetLastError();
-            if (!RenameWithBuffer(file.Original, destination))
-            {
+        const DWORD publicationError = file.Recovery.Publish(
+            [&]() -> DWORD {
+                FailureDetail = "Overwrite: move original to recovery name";
+                return RenameWithBuffer(file.Original, backup) ? ERROR_SUCCESS : GetLastError();
+            },
+            [&]() -> DWORD {
+                FailureDetail = "Overwrite: publish staging file (no replace)";
+                return RenameWithBuffer(file.Handle, destination) ? ERROR_SUCCESS : GetLastError();
+            },
+            [&]() -> DWORD {
+                if (RenameWithBuffer(file.Original, destination))
+                    return ERROR_SUCCESS;
                 const DWORD rollbackError = GetLastError();
                 FailureDetail = "Overwrite: restore original after publication failure";
-                MessageBoxW(file.DialogParent, recoveryMessage.c_str(), L"Copy Error", MB_OK | MB_ICONWARNING);
                 return rollbackError;
-            }
+            });
+        if (publicationError != ERROR_SUCCESS)
             return publicationError;
-        }
 
         file.Published = true;
         ++published;
-        // The new complete file is now visible. Discard only the original
-        // approved object, never whatever happens to occupy its old name.
-        FailureDetail = "Overwrite: remove original recovery object after publication";
-        FILE_DISPOSITION_INFO remove{TRUE};
-        if (!SetFileInformationByHandle(file.Original, FileDispositionInfo, &remove, sizeof(remove)))
-        {
-            const DWORD cleanup = GetLastError();
-            MessageBoxW(file.DialogParent, recoveryMessage.c_str(), L"Copy Error", MB_OK | MB_ICONWARNING);
-            return cleanup;
-        }
+        // The original remains recoverable until the entire batch succeeds.
         return ERROR_SUCCESS;
     }
 
@@ -5039,53 +5035,74 @@ public:
                 return error;
         }
 
-        // Each rename is no-replace. A batch is NOT atomic; conditions can
-        // still change after preflight or a rename can fail. Revalidate each
-        // replacement immediately before moving it, report completed files,
-        // and never delete a published file during error cleanup.
-        for (auto& file : Files)
-        {
-            if (file.Skipped)
-                continue;
-            if (file.Original != INVALID_HANDLE_VALUE)
+        // Keep every approved original until all file renames and directory
+        // metadata succeed. A batch is NOT atomic: already published files
+        // stay visible on failure, but their originals remain recoverable.
+        return Salamander::CompleteArchivePublication(
+            [&]() -> DWORD {
+            for (auto& file : Files)
             {
-                const DWORD error = PublishReplacement(file, published);
-                if (error != ERROR_SUCCESS)
-                    return error;
-                FailureDetail = nullptr;
+                if (file.Skipped)
+                    continue;
+                if (file.Original != INVALID_HANDLE_VALUE)
+                {
+                    const DWORD error = PublishReplacement(file, published);
+                    if (error != ERROR_SUCCESS)
+                        return error;
+                    FailureDetail = nullptr;
+                }
+                else
+                {
+                    DWORD error = ERROR_SUCCESS;
+                    if (!Salamander::UnicodeFileOperationsDetail::TryRenameOpenFileNoOverwrite(
+                            file.Handle, file.Target, error))
+                        return error;
+                    file.Published = true;
+                    ++published;
+                }
             }
-            else
+                return ERROR_SUCCESS;
+            },
+            [&]() -> DWORD {
+            // Child file publication updates parent timestamps, so directory
+            // metadata belongs after the file commits, in reverse tree order.
+            for (auto dir = Directories.rbegin(); dir != Directories.rend(); ++dir)
             {
-                DWORD error = ERROR_SUCCESS;
-                if (!Salamander::UnicodeFileOperationsDetail::TryRenameOpenFileNoOverwrite(
-                        file.Handle, file.Target, error))
-                    return error;
-                file.Published = true;
-                ++published;
-            }
-        }
-        // Child file publication updates parent timestamps, so directory
-        // metadata belongs after the file commits, in reverse tree order.
-        for (auto dir = Directories.rbegin(); dir != Directories.rend(); ++dir)
-        {
-            const auto* member = dir->Metadata;
-            if (member == nullptr)
-                continue;
-            if (member->LastWriteDefined && !SetFileTime(*dir->Handle, nullptr, nullptr, &member->LastWrite))
-                return GetLastError();
-            if (member->AttributesDefined)
-            {
-                FILE_BASIC_INFO info{};
-                info.FileAttributes = member->Attributes &
-                    (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_ARCHIVE);
-                if (!info.FileAttributes)
-                    info.FileAttributes = FILE_ATTRIBUTE_NORMAL;
-                if (!SetFileInformationByHandle(*dir->Handle, FileBasicInfo, &info, sizeof(info)))
+                const auto* member = dir->Metadata;
+                if (member == nullptr)
+                    continue;
+                if (member->LastWriteDefined && !SetFileTime(*dir->Handle, nullptr, nullptr, &member->LastWrite))
                     return GetLastError();
+                if (member->AttributesDefined)
+                {
+                    FILE_BASIC_INFO info{};
+                    info.FileAttributes = member->Attributes &
+                        (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_ARCHIVE);
+                    if (!info.FileAttributes)
+                        info.FileAttributes = FILE_ATTRIBUTE_NORMAL;
+                    if (!SetFileInformationByHandle(*dir->Handle, FileBasicInfo, &info, sizeof(info)))
+                        return GetLastError();
+                }
             }
-        }
-        KeepDirectories = true;
-        return ERROR_SUCCESS;
+                KeepDirectories = true;
+                return ERROR_SUCCESS;
+            },
+            [&]() -> DWORD {
+                for (auto& file : Files)
+                {
+                    const DWORD error = file.Recovery.Retire([&]() -> DWORD {
+                        // Only the retained original handle may be disposed.
+                        FailureDetail = "Overwrite: remove original recovery object after publication";
+                        FILE_DISPOSITION_INFO remove{TRUE};
+                        return SetFileInformationByHandle(file.Original, FileDispositionInfo,
+                            &remove, sizeof(remove)) ? ERROR_SUCCESS : GetLastError();
+                    });
+                    if (error != ERROR_SUCCESS)
+                        return error;
+                }
+                FailureDetail = nullptr;
+                return ERROR_SUCCESS;
+            });
     }
 
     DWORD Close() noexcept
@@ -5095,8 +5112,11 @@ public:
         {
             if (file.Original != INVALID_HANDLE_VALUE)
             {
-                // A failed rollback or backup deletion deliberately leaves
-                // the original object at its recovery path.
+                // On partial publication, failed rollback or retirement,
+                // preserve and report every original still at its recovery name.
+                // The message was allocated before moving the original.
+                if (file.Recovery.OriginalAtRecoveryPath)
+                    MessageBoxW(file.DialogParent, file.RecoveryMessage.c_str(), L"Copy Error", MB_OK | MB_ICONWARNING);
                 if (!CloseHandle(file.Original))
                     RecordCleanupError(error, GetLastError());
                 file.Original = INVALID_HANDLE_VALUE;
