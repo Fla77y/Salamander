@@ -1009,11 +1009,28 @@ int CZipCommon::FindZip64EOCentrDirLocator()
             return err;
     }
 
-    CZip64EOCentrDirRecord zip64Record;
+    // The locator bounds this record on a single disk. On a split archive
+    // the locator can be on a different disk than the one just opened.
+    const QWORD recordLimit = MultiVol ? ZipFile->Size : EOCentrDirOffs - sizeof(zip64Locator);
+    if (zip64Locator.Zip64Offset > recordLimit)
+        return IDS_ERRFORMAT;
 
+    CZip64EOCentrDirRecord zip64Record;
     ZipFile->FilePointer = Zip64EOCentrDirOffs = zip64Locator.Zip64Offset;
-    if (Read(ZipFile, &zip64Record, sizeof(zip64Record), NULL, NULL))
+    const auto readRecord = [this](auto& record) {
+        return Read(ZipFile, &record, sizeof(record), NULL, NULL) == 0;
+    };
+    switch (Zip64::ReadEndRecord(readRecord, recordLimit - zip64Locator.Zip64Offset, zip64Record))
+    {
+    case Zip64::EndRecordResult::Complete:
+        break;
+    case Zip64::EndRecordResult::ReadFailed:
         return IDS_NODISPLAY;
+    case Zip64::EndRecordResult::UnsupportedDirectoryEncoding:
+        return IDS_UNSUP_CD_ENCRYPTION;
+    default:
+        return IDS_ERRFORMAT;
+    }
 
     // replace the data with corrected values
     Zip64 = true;
@@ -1047,19 +1064,6 @@ int CZipCommon::FindZip64EOCentrDirLocator()
         CentrDirOffs = zip64Record.CentrDirOffs;
         if (CentrDirOffs < 0xFFFFFFFF)
             EOCentrDir.CentrDirOffs = __UINT32(CentrDirOffs);
-    }
-
-    // Refuse files with encrypted Central Directory
-    if (zip64Record.Size >= sizeof(CZip64EOCentrDirRecord) + sizeof(CZip64EOCentrDirRecordVer2) - sizeof(zip64Record.Signature) - sizeof(zip64Record.Size))
-    {
-        CZip64EOCentrDirRecordVer2 zip64RecordVer2;
-
-        if (Read(ZipFile, &zip64RecordVer2, sizeof(zip64Record), NULL, NULL))
-            return IDS_NODISPLAY;
-        if ((zip64RecordVer2.Method != CM_STORED) || (zip64RecordVer2.AlgID != 0))
-        {
-            return IDS_UNSUP_CD_ENCRYPTION;
-        }
     }
 
     return 0;

@@ -4,6 +4,7 @@
 #pragma once
 
 #include "selfextr/comdefs.h"
+#include "zip64_records.h"
 
 //types defintions
 
@@ -118,52 +119,6 @@ typedef struct
     __UINT64 CompSize;  // compressed size
     __UINT64 Size;      // uncompressed size
 } CZip64DataDescriptor;
-
-typedef struct
-{
-    __UINT32 Signature; // 0x06064b50
-    __UINT64 Size;      // size of zip64 end of central
-    // directory record, excluding Signature and Size,
-    // possibly including CZip64EOCentrDirRecordVer2
-    __UINT16 Version;          // version made by
-    __UINT16 VersionExtr;      // version needed to extract
-    __UINT32 DiskNum;          // number of this disk
-    __UINT32 StartDisk;        // number of the disk with the
-                               // start of the central directory
-    __UINT64 DiskTotalEntries; // total number of entries in the
-                               // central directory on this disk
-    __UINT64 TotalEntries;     // total number of entries in the
-                               // central directory
-    __UINT64 CentrDirSize;     // size of the central directory
-    __UINT64 CentrDirOffs;     // offset of start of central
-    // directory with respect to
-    // the starting disk number
-    // [variable size] zip64 extensible data sector
-} CZip64EOCentrDirRecord;
-
-typedef struct // May immediatelly follow (actually be included in) CZip64EOCentrDirRecord
-{
-    __UINT16 Method;     // compression method
-    __UINT64 CompSize;   // compressed size
-    __UINT64 Size;       // uncompressed size
-    __UINT16 AlgID;      // Encryption algorithm ID - see ALGID_xxx
-    __UINT16 BitLen;     // Encryption key length
-    __UINT16 Flags;      // Encryption flags - see SEH_FLAG_xxx
-    __UINT16 HashID;     // Hash algorithm identifier
-    __UINT16 HashLength; // Length of hash data
-    //  __UINT8  HashData[0]; // Hash data
-} CZip64EOCentrDirRecordVer2;
-
-typedef struct
-{
-    __UINT32 Signature;      // 0x07064b50
-    __UINT32 Zip64StartDisk; // number of the disk with the
-                             // start of the zip64 end of
-                             // central directory
-    __UINT64 Zip64Offset;    // relative offset of the zip64
-                             // end of central directory record
-    __UINT32 TotalDisks;     // total number of disks
-} CZip64EOCentrDirLocator;
 
 typedef struct
 {
@@ -351,7 +306,6 @@ extern const SYSTEMTIME MinZipTime;
 #define SIG_DATADESCR 0x08074b50       //data descriptor signature
 #define SIG_CENTRFH 0x02014b50         //central file header signature
 #define SIG_EOCENTRDIR 0x06054b50      //end of central dir signature
-#define SIG_ZIP64EOCENTRDIR 0x06064b50 //zip64 end of central dir
 #define SIG_ZIP64LOCATOR 0x07064b50    //zip64 end of central dir locator
 
 #define ZIP64_HEADER_ID 0x0001 //zip64 extra header id

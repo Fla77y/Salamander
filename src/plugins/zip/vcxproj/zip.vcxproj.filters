@@ -200,6 +200,9 @@
     <ClInclude Include="..\typecons.h">
       <Filter>h</Filter>
     </ClInclude>
+    <ClInclude Include="..\zip64_records.h">
+      <Filter>h</Filter>
+    </ClInclude>
     <ClInclude Include="..\unbzip2.h">
       <Filter>h</Filter>
     </ClInclude>

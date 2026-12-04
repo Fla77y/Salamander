@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "../../src/plugins/shared/spl_unicode.h"
 #include "../../src/plugins/zip/zip_utf8.h"
-#include <string>
+#include "../../src/plugins/zip/zip64_records.h"
 #include <cstdio>
+#include <cstring>
+#include <string>
 
 using namespace SalamanderSdk;
 static std::wstring expected;
@@ -62,8 +64,52 @@ static bool ZipExplicitUtf8Path_DistinguishesDirectoryMarkerFromNameBytes()
            name.empty() && !directory;
 }
 
+static bool Zip64EndRecord_ReadsOnlyItsDeclaredFixedRecords()
+{
+    using Zip64::EndRecordResult;
+    CZip64EOCentrDirRecord header{};
+    header.Signature = SIG_ZIP64EOCENTRDIR;
+    header.Size = 44;
+    CZip64EOCentrDirRecordVer2 extension{};
+    CZip64EOCentrDirRecord actual{};
+    unsigned reads = 0;
+
+    const auto read = [&](auto& destination) {
+        ++reads;
+        if (reads == 1 && sizeof(destination) == 56)
+            std::memcpy(&destination, &header, sizeof(header));
+        else if (reads == 2 && sizeof(destination) == 28)
+            std::memcpy(&destination, &extension, sizeof(extension));
+        else
+            return false;
+        return true;
+    };
+    if (Zip64::ReadEndRecord(read, 56, actual) != EndRecordResult::Complete || reads != 1)
+        return false;
+
+    header.Size = 72;
+    reads = 0;
+    if (Zip64::ReadEndRecord(read, 84, actual) != EndRecordResult::Complete || reads != 2)
+        return false;
+
+    reads = 0;
+    if (Zip64::ReadEndRecord(read, 83, actual) != EndRecordResult::Invalid || reads != 1)
+        return false;
+
+    extension.AlgID = 0x660e;
+    reads = 0;
+    return Zip64::ReadEndRecord(read, 84, actual) == EndRecordResult::UnsupportedDirectoryEncoding &&
+           reads == 2;
+}
+
 int main()
 {
+    if (!Zip64EndRecord_ReadsOnlyItsDeclaredFixedRecords())
+    {
+        std::fputs("FAIL: ZIP64 reader requested a wrong record size or accepted an incomplete record\n", stderr);
+        return 11;
+    }
+    std::puts("PASS: ZIP64 fixed records are read within declared and available bytes");
     if (!ZipExplicitUtf8Path_PreservesUnicodeAndAppliesLegacyPathRules())
     {
         std::fputs("FAIL: explicit ZIP UTF-8 path normalization lost the expected name\n", stderr);

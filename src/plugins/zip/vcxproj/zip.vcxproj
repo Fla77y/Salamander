@@ -249,6 +249,7 @@
     </ClInclude>
     <ClInclude Include="..\typecons.h">
     </ClInclude>
+    <ClInclude Include="..\zip64_records.h" />
     <ClInclude Include="..\unbzip2.h">
     </ClInclude>
     <ClInclude Include="..\unreduce.h">
