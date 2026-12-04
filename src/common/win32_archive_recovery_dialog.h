@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include "win32_archive_recovery_restore.h"
+#include "win32_archive_recovery_resolve.h"
 #include <shellapi.h>
 #include <new>
 
@@ -31,19 +31,27 @@ inline HWND AddControl(HWND dialog, DWORD exStyle, const wchar_t* type,
     return control;
 }
 
+struct ConfirmationContent
+{
+    const wchar_t* Heading;
+    const wchar_t* Action;
+    const wchar_t* Details;
+};
+
 inline INT_PTR CALLBACK DialogProc(HWND dialog, UINT message, WPARAM wParam, LPARAM lParam) noexcept
 {
     switch (message)
     {
     case WM_INITDIALOG:
     {
-        const auto* details = reinterpret_cast<const wchar_t*>(lParam);
+        const auto* content = reinterpret_cast<const ConfirmationContent*>(lParam);
+        const auto* details = content->Details;
         const HWND label = AddControl(dialog, 0, L"STATIC",
-            L"Review the complete paths before restoring the original.", 0, -1, 8, 8, 304, 12);
+            content->Heading, 0, -1, 8, 8, 304, 12);
         const HWND edit = AddControl(dialog, WS_EX_CLIENTEDGE, L"EDIT", L"",
             WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY,
             DetailsId, 8, 22, 304, 126);
-        const HWND restore = AddControl(dialog, 0, L"BUTTON", L"Restore original",
+        const HWND restore = AddControl(dialog, 0, L"BUTTON", content->Action,
             WS_TABSTOP | BS_PUSHBUTTON, IDYES, 148, 156, 80, 16);
         const HWND cancel = AddControl(dialog, 0, L"BUTTON", L"Cancel",
             WS_TABSTOP | BS_DEFPUSHBUTTON, IDCANCEL, 236, 156, 76, 16);
@@ -80,6 +88,23 @@ inline INT_PTR CALLBACK DialogProc(HWND dialog, UINT message, WPARAM wParam, LPA
     return FALSE;
 }
 
+inline bool ConfirmAction(HWND owner, const ConfirmationContent& content)
+{
+    // Empty standard modal template, followed by menu/class/title WORDs.
+    // The controls are created with wide APIs in WM_INITDIALOG.
+    struct alignas(DWORD) Template
+    {
+        DLGTEMPLATE Dialog;
+        WORD Menu, Class, Caption;
+    } data{};
+    static_assert(offsetof(Template, Menu) == sizeof(DLGTEMPLATE), "dialog template layout");
+    data.Dialog.style = WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME | DS_CENTER;
+    data.Dialog.cx = 320;
+    data.Dialog.cy = 180;
+    return DialogBoxIndirectParamW(GetModuleHandleW(nullptr), &data.Dialog, owner,
+        DialogProc, reinterpret_cast<LPARAM>(&content)) == IDYES;
+}
+
 inline bool Confirm(HWND owner, const ArchiveRecoveryRestorePlan& plan)
 {
     const std::wstring details =
@@ -94,19 +119,29 @@ inline bool Confirm(HWND owner, const ArchiveRecoveryRestorePlan& plan)
         L"Retained record:\r\n" + plan.Record + L"\r\n\r\n"
         L"Volume-bound target:\r\n" + plan.VolumeTarget + L"\r\n\r\n"
         L"Restore this original only if these are the files you intended to recover.";
-    // Empty standard modal template, followed by menu/class/title WORDs.
-    // The controls are created with wide APIs in WM_INITDIALOG.
-    struct alignas(DWORD) Template
-    {
-        DLGTEMPLATE Dialog;
-        WORD Menu, Class, Caption;
-    } data{};
-    static_assert(offsetof(Template, Menu) == sizeof(DLGTEMPLATE), "dialog template layout");
-    data.Dialog.style = WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME | DS_CENTER;
-    data.Dialog.cx = 320;
-    data.Dialog.cy = 180;
-    return DialogBoxIndirectParamW(GetModuleHandleW(nullptr), &data.Dialog, owner,
-        DialogProc, reinterpret_cast<LPARAM>(details.c_str())) == IDYES;
+    return ConfirmAction(owner, {L"Review the complete paths before restoring the original.",
+        L"Restore original", details.c_str()});
+}
+
+inline bool ConfirmArchive(HWND owner, const std::wstring& target,
+    const std::wstring& stage, const std::wstring& record,
+    const std::wstring& archived, const std::wstring& volume)
+{
+    const std::wstring details =
+        L"The recovery record is untrusted. Matching file identities do not prove file contents "
+        L"or transaction completion.\r\n\r\n"
+        L"Only archive the recovery record after the original is back at its target. "
+        L"No existing file will be replaced. The original and staging file will remain. "
+        L"The archived record will no longer block ordinary extraction to the original target. "
+        L"Extraction will not be retried.\r\n\r\n"
+        L"Original at target:\r\n" + target + L"\r\n\r\n"
+        L"Retained staging:\r\n" + stage + L"\r\n\r\n"
+        L"Record to move:\r\n" + record + L"\r\n\r\n"
+        L"Archived record:\r\n" + archived + L"\r\n\r\n"
+        L"Volume-bound archived record:\r\n" + volume + L"\r\n\r\n"
+        L"Archive this record only if these are the files you intended to retain.";
+    return ConfirmAction(owner, {L"Review the complete paths before archiving the record.",
+        L"Archive record", details.c_str()});
 }
 
 struct Arguments
@@ -127,14 +162,23 @@ inline bool TryRunArchiveRecoveryCommand(int& exitCode)
     using namespace ArchiveRecoveryDialogDetail;
     int count = 0;
     const Arguments args(CommandLineToArgvW(GetCommandLineW(), &count));
-    if (!args.Values || count < 2 ||
-        std::wstring_view(args.Values[1]) != L"--restore-archive-original")
+    if (!args.Values || count < 2)
+        return false;
+    const std::wstring_view command(args.Values[1]);
+    const bool archive = command == L"--archive-resolved-recovery";
+    if (!archive && command != L"--restore-archive-original")
         return false;
 
     DWORD result = ERROR_INVALID_PARAMETER;
     try
     {
-        if (count == 4)
+        if (archive && count == 5)
+            result = ArchiveResolvedRecoveryRecord(args.Values[2], args.Values[3], args.Values[4],
+                [](const std::wstring& target, const std::wstring& stage, const std::wstring& record,
+                    const std::wstring& archived, const std::wstring& volume) {
+                    return ConfirmArchive(nullptr, target, stage, record, archived, volume);
+                });
+        else if (!archive && count == 4)
             result = RestoreMissingArchiveOriginal(args.Values[2], args.Values[3],
                 [](const ArchiveRecoveryRestorePlan& plan) { return Confirm(nullptr, plan); });
     }
@@ -148,7 +192,8 @@ inline bool TryRunArchiveRecoveryCommand(int& exitCode)
     }
     exitCode = static_cast<int>(result);
     if (result == ERROR_SUCCESS)
-        MessageBoxW(nullptr,
+        MessageBoxW(nullptr, archive ?
+            L"Recovery record archived. The original and staging file remain. No extraction has been retried." :
             L"Original restored. The recovery record and staging file remain. "
             L"No extraction has been retried.", Title, MB_OK | MB_ICONINFORMATION);
     else if (result != ERROR_CANCELLED)
