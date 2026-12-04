@@ -14,6 +14,7 @@
 #include "dialogs.h" // PASSWORD_LEN shared with WM_7ZIP_PASSWORD and CEnterPasswordDialog
 #include "FStreams.h"
 #include "mutation_metadata.h"
+#include "mutation_publication.h"
 #include "../../common/win32_long_path.h"
 #include "../../common/legacy_archive_panel_path.h"
 #include <map>
@@ -1603,6 +1604,7 @@ int C7zClient::Delete(CSalamanderForOperationsAbstract* salamander, const char* 
     //  TRACE_I("TempName: " << tmpName);
 
     int ret = OPER_CANCEL;
+    bool keepCompletedStage = false;
     TIndirectArray<CArchiveItem>* archiveItems = NULL;
 
     try
@@ -1677,24 +1679,23 @@ int C7zClient::Delete(CSalamanderForOperationsAbstract* salamander, const char* 
         outStream.Release();
 
         //    if (result == E_ABORT) throw OPER_CANCEL;
-        if (ret == S_OK)
+        if (ret == OPER_OK)
         {
-            // close the open archive
-            inArchive->Close();
-            // delete it
-            if (::DeleteFile(archiveName))
+            // The decoder succeeded. From here on, never delete the
+            // completed staging name, even on a publication failure.
+            keepCompletedStage = true;
+            if (inArchive->Close() != S_OK)
             {
-                DWORD err2;
-                // rename the tmp file to the archive
-                if (!SalamanderGeneral->SalMoveFile(tmpName, archiveName, &err2))
-                {
-                    SysError(IDS_CANT_MOVE_TMPARCHIVE, err2, FALSE, tmpName);
-                    throw OPER_CANCEL;
-                }
+                SysError(IDS_CANT_MOVE_TMPARCHIVE, ERROR_INVALID_DATA, FALSE, tmpName);
+                throw OPER_CANCEL;
             }
-            else
+            const UString staging = GetUnicodeString(tmpName);
+            const UString target = GetUnicodeString(archiveName);
+            const DWORD publicationError = Salamander::PublishArchiveMutation(
+                staging.Ptr(), target.Ptr(), true);
+            if (publicationError != ERROR_SUCCESS)
             {
-                Error(IDS_CANT_UPDATE_ARCHIVE, FALSE, archiveName);
+                SysError(IDS_CANT_MOVE_TMPARCHIVE, publicationError, FALSE, tmpName);
                 throw OPER_CANCEL;
             }
         }
@@ -1727,7 +1728,8 @@ int C7zClient::Delete(CSalamanderForOperationsAbstract* salamander, const char* 
     }
 
     delete archiveItems;
-    ::DeleteFile(tmpName);
+    if (!keepCompletedStage)
+        ::DeleteFile(tmpName);
 
     return ret;
 } /* C7zClient::Delete */
@@ -2044,6 +2046,7 @@ int C7zClient::Update(CSalamanderForOperationsAbstract* salamander, const char* 
     TIndirectArray<CArchiveItem>* archiveItems = NULL;
     TIndirectArray<CUpdateInfo>* updateList = NULL;
     int ret = OPER_CANCEL;
+    bool keepCompletedStage = false;
     CMyComPtr<IInArchive> inArchive;
 
     try
@@ -2154,24 +2157,20 @@ int C7zClient::Update(CSalamanderForOperationsAbstract* salamander, const char* 
 
         if (ret == OPER_OK)
         {
-            // finally rename the tmp file
-            if (!isNewArchive)
+            keepCompletedStage = true;
+            if (!isNewArchive && inArchive->Close() != S_OK)
             {
-                // close the open archive
-                inArchive->Close();
-                // delete it
-                if (!::DeleteFile(archiveName))
-                {
-                    Error(IDS_CANT_UPDATE_ARCHIVE, FALSE, archiveName);
-                    throw OPER_CANCEL;
-                }
+                SysError(IDS_CANT_MOVE_TMPARCHIVE, ERROR_INVALID_DATA, FALSE, tmpName);
+                throw OPER_CANCEL;
             }
 
-            DWORD err2;
-            // rename the tmp file to the archive
-            if (!SalamanderGeneral->SalMoveFile(tmpName, archiveName, &err2))
+            const UString staging = GetUnicodeString(tmpName);
+            const UString target = GetUnicodeString(archiveName);
+            const DWORD publicationError = Salamander::PublishArchiveMutation(
+                staging.Ptr(), target.Ptr(), !isNewArchive);
+            if (publicationError != ERROR_SUCCESS)
             {
-                SysError(IDS_CANT_MOVE_TMPARCHIVE, err2, FALSE, tmpName);
+                SysError(IDS_CANT_MOVE_TMPARCHIVE, publicationError, FALSE, tmpName);
                 throw OPER_CANCEL;
             }
         }
@@ -2228,7 +2227,8 @@ int C7zClient::Update(CSalamanderForOperationsAbstract* salamander, const char* 
     delete archiveItems;
     delete updateList;
 
-    ::DeleteFile(tmpName);
+    if (!keepCompletedStage)
+        ::DeleteFile(tmpName);
 
     return ret;
 } /* C7zClient::Update */

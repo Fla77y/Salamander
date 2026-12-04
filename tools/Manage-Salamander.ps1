@@ -575,6 +575,7 @@ function Run-Tests {
         'tools\tests\plugin_unicode_sdk.cpp',
         'tools\tests\archive_publication.cpp',
         'tools\tests\archive_mutation_metadata.cpp',
+        'tools\tests\archive_mutation_publication.cpp',
         'tools\tests\archive_rollback.cpp',
         'tools\tests\archive_crash_recovery.cpp',
         'tools\tests\archive_recovery_inspection.cpp',
