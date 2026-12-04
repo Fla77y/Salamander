@@ -4489,11 +4489,14 @@ class CUnicodeArchiveStagingBatch
     {
         std::wstring Target;
         std::wstring RecoveryPath;
+        std::wstring StagingPath;
+        std::wstring RecoveryRecordPath;
         std::wstring RecoveryMessage;
         Salamander::ArchiveReplacementRecovery Recovery;
         std::vector<BYTE> StagingRename, DestinationRename, RecoveryRename;
         HANDLE Handle = INVALID_HANDLE_VALUE;
         HANDLE Original = INVALID_HANDLE_VALUE;
+        HANDLE RecoveryRecord = INVALID_HANDLE_VALUE;
         BY_HANDLE_FILE_INFORMATION OriginalInfo{};
         HWND DialogParent = nullptr;
         bool Published = false;
@@ -4971,7 +4974,9 @@ public:
                     file.RecoveryPath = temporary + L".previous";
                     if (file.RecoveryPath.size() >= 32767)
                         return ERROR_FILENAME_EXCED_RANGE;
-                    if (TargetNames.find(file.RecoveryPath) != TargetNames.end())
+                    file.RecoveryRecordPath = temporary + L".record";
+                    if (TargetNames.find(file.RecoveryPath) != TargetNames.end() ||
+                        TargetNames.find(file.RecoveryRecordPath) != TargetNames.end())
                         continue;
                 }
 
@@ -4987,9 +4992,11 @@ public:
                     file.DestinationRename = Salamander::MakeArchiveNoReplaceRename(file.Target);
                     if (file.Original != INVALID_HANDLE_VALUE)
                     {
+                        file.StagingPath = temporary;
                         file.RecoveryRename = Salamander::MakeArchiveNoReplaceRename(file.RecoveryPath);
                         file.RecoveryMessage = L"The original destination was preserved at this recovery path:\n\n" +
-                            file.RecoveryPath + L"\n\nOriginal destination:\n" + file.Target;
+                            file.RecoveryPath + L"\n\nOriginal destination:\n" + file.Target +
+                            L"\n\nRecovery record:\n" + file.RecoveryRecordPath;
                     }
                     break;
                 }
@@ -5043,6 +5050,22 @@ public:
             if (error != ERROR_SUCCESS)
                 return error;
         }
+
+        // Persist the mapping for every approved original before moving
+        // any final name. A terminated process cannot show RecoveryMessage.
+        // Records are intent only; stale records must never authorize a rename.
+        for (auto& file : Files)
+        {
+            if (file.Skipped || file.Original == INVALID_HANDLE_VALUE)
+                continue;
+            FailureDetail = "Overwrite: create and flush recovery record";
+            const DWORD error = Salamander::CreateArchiveRecoveryRecord(file.RecoveryRecordPath,
+                file.Target, file.StagingPath, file.RecoveryPath, file.Original, file.Handle,
+                file.RecoveryRecord);
+            if (error != ERROR_SUCCESS)
+                return error;
+        }
+        FailureDetail = nullptr;
 
         // Keep every approved original until all file renames and directory
         // metadata succeed. On a pre-retirement error, try reverse rollback;
@@ -5120,6 +5143,7 @@ public:
         RollbackError = ERROR_SUCCESS;
         for (auto& file : Files)
         {
+            bool preserveRecord = file.Recovery.OriginalAtRecoveryPath;
             if (file.Original != INVALID_HANDLE_VALUE)
             {
                 // On partial publication, failed rollback or retirement,
@@ -5128,9 +5152,19 @@ public:
                 if (file.Recovery.OriginalAtRecoveryPath)
                     MessageBoxW(file.DialogParent, file.RecoveryMessage.c_str(), L"Copy Error", MB_OK | MB_ICONWARNING);
                 if (!CloseHandle(file.Original))
+                {
                     RecordCleanupError(error, GetLastError());
+                    preserveRecord = true;
+                }
                 file.Original = INVALID_HANDLE_VALUE;
             }
+            // Only retire the owned intent after the original is resolved
+            // and its handle is closed. Leave it on unresolved rollback.
+            const DWORD recordError = Salamander::CloseArchiveRecoveryRecord(file.RecoveryRecord, preserveRecord);
+            if (recordError != ERROR_SUCCESS)
+                RecordCleanupError(error, recordError);
+            if (preserveRecord || recordError != ERROR_SUCCESS)
+                KeepDirectories = true;
             if (file.Handle == INVALID_HANDLE_VALUE)
                 continue;
             if (!file.Published)
