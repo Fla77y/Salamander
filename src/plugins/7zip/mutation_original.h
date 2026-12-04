@@ -63,6 +63,12 @@ public:
             error = Parents.Open(ExtendedTarget);
             if (error != ERROR_SUCCESS)
                 return error;
+            error = CheckArchiveMutationRecovery(ExtendedTarget);
+            if (error != ERROR_SUCCESS)
+            {
+                Parents.Reset();
+                return error;
+            }
             Handle = CreateFileW(ExtendedTarget.c_str(), GENERIC_READ | DELETE,
                 FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
             if (Handle == INVALID_HANDLE_VALUE)
@@ -134,6 +140,10 @@ public:
 
             if (!Parents.StillOrdinary() || !stage.Parents.StillOrdinary())
                 return ERROR_ACCESS_DENIED;
+
+            error = CheckArchiveMutationRecovery(ExtendedTarget);
+            if (error != ERROR_SUCCESS)
+                return error;
 
             // Allocate all buffers, then persist the intent before moving
             // the original. The record is not a commit marker or authority

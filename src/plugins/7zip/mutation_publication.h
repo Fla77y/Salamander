@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include "../../common/win32_archive_publication.h"
+#include "../../common/win32_archive_recovery.h"
 #include "../../common/win32_long_path.h"
 #include "mutation_parents.h"
 #include <atomic>
@@ -11,6 +11,35 @@
 
 namespace Salamander
 {
+// Observational guard only. A matching unresolved record or a protected
+// recovery artifact is never a mutation destination. The directory pins
+// prevent normal directory renames, not concurrent record creation.
+inline DWORD CheckArchiveMutationRecovery(const std::wstring& extended) noexcept
+{
+    try
+    {
+        const auto separator = extended.find_last_of(L'\\');
+        if (separator == std::wstring::npos || separator + 1 == extended.size())
+            return ERROR_INVALID_NAME;
+        ArchiveRecoveryInspection inspection;
+        const DWORD error = FindArchiveRecoveryConflict(extended.substr(0, separator + 1),
+            [&](const std::wstring& candidate) -> const std::wstring* {
+                return ArchiveRecoveryDetail::SamePath(candidate, extended) ? &extended : nullptr;
+            }, inspection);
+        if (error != ERROR_SUCCESS)
+            return error;
+        return inspection.State == ArchiveRecoveryState::None ? ERROR_SUCCESS : ERROR_BUSY;
+    }
+    catch (const std::bad_alloc&)
+    {
+        return ERROR_NOT_ENOUGH_MEMORY;
+    }
+    catch (...)
+    {
+        return ERROR_INVALID_DATA;
+    }
+}
+
 // Rename the actual retained staging object, never a reopened pathname.
 // The destination is still resolved by name: original identity and parent
 // directory pinning belong to the next transaction step.
@@ -145,6 +174,17 @@ public:
             if (separator == std::wstring::npos || separator + 1 == path.size())
                 return ERROR_INVALID_NAME;
             const auto parent = path.substr(0, separator + 1);
+            std::wstring extendedTarget;
+            DWORD targetError = ERROR_SUCCESS;
+            if (!TryMakeExtendedLengthPath(target, extendedTarget, targetError))
+                return targetError;
+            ArchiveMutationParentPins targetParents;
+            targetError = targetParents.Open(extendedTarget);
+            if (targetError != ERROR_SUCCESS)
+                return targetError;
+            targetError = CheckArchiveMutationRecovery(extendedTarget);
+            if (targetError != ERROR_SUCCESS)
+                return targetError;
             const DWORD seed = GetTickCount() ^ GetCurrentProcessId();
             // Replacements use the same persistent recovery namespace as
             // extraction; new archives keep the short temporary leaf.
@@ -220,6 +260,9 @@ public:
                 return error;
             if (!Parents.StillOrdinary() || !destination.StillOrdinary())
                 return ERROR_ACCESS_DENIED;
+            error = CheckArchiveMutationRecovery(extended);
+            if (error != ERROR_SUCCESS)
+                return error;
             error = PublishArchiveMutation(Handle, target, replaceExisting);
             if (error == ERROR_SUCCESS)
                 Flushed = false;

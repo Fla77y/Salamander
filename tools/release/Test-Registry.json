@@ -692,6 +692,12 @@
       "Reason": "Archive mutation parent-chain pins, competing DELETE handles and cleanup."
     },
     {
+      "Path": "tools/tests/archive_mutation_recovery.cpp",
+      "Kind": "Automatic",
+      "Owner": "tools/Manage-Salamander.ps1",
+      "Reason": "Existing and late archive mutation recovery conflicts, reserved artifacts and preserved output."
+    },
+    {
       "Path": "tools/tests/archive_rollback.cpp",
       "Kind": "Automatic",
       "Owner": "tools/Manage-Salamander.ps1",
