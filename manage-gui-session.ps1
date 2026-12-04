@@ -32,7 +32,7 @@ $sessionRepo = $PSScriptRoot
 $sessionDriverRelative = 'tools/release/tests/Test-SalamanderGui-LongPaths.ps1'
 $sessionDriver = Join-Path $sessionRepo $sessionDriverRelative
 $sessionDriverRoot = Split-Path -Parent $sessionDriver
-$sessionExpectedBlob = '5f151eb2037346677e7c19137e25948ef3a47f5e'
+$sessionExpectedBlob = '8d1f81f2728e78ee349667c7a0a1ca24faa85f71'
 
 function Replace-SessionLiteral([string]$Text,[string]$Old,[string]$New) {
     # Get-SessionDriver normalizes the source to LF. Multiline literals in
@@ -707,7 +707,7 @@ if ($sessionSet.Contains('--check')) {
     $renamer=@(Get-ValidatedCases RenamerHostCase)
     $seven=@(Get-ValidatedCases SevenZipHostCase)
     $zip=@(Get-ValidatedCases ZipHostMutation)
-    if ($renamer.Count -ne 124 -or $seven.Count -ne 18 -or $zip.Count -ne 4) { throw 'Pinned GUI matrix count mismatch.' }
+    if ($renamer.Count -ne 124 -or $seven.Count -ne 19 -or $zip.Count -ne 4) { throw 'Pinned GUI matrix count mismatch.' }
     Write-Host "PASS: adapter parses; Renamer=$($renamer.Count), 7-Zip=$($seven.Count), ZIP mutations=$($zip.Count)"
     exit 0
 }

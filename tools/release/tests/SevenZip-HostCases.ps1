@@ -983,3 +983,162 @@ function Test-SevenZipDirectoryOverwriteAclPreflightHost {
     Write-Host 'PASS: real 7-Zip F5 ACL mismatch is detected before any final file publication.'
 }
 
+# Independent identity reader for the simulated interrupted publication.
+function Get-SevenZipRecoveryFixtureIdentity {
+    param([Parameter(Mandatory)][string]$Path)
+    if (-not ('OpenSalRecoveryFixtureIdentity' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+public static class OpenSalRecoveryFixtureIdentity {
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Info {
+        public uint Attributes, CreatedLow, CreatedHigh, AccessLow, AccessHigh,
+            WriteLow, WriteHigh, Volume, SizeHigh, SizeLow, Links, IndexHigh, IndexLow;
+    }
+    [DllImport("kernel32.dll", SetLastError=true)]
+    private static extern bool GetFileInformationByHandle(SafeFileHandle h, out Info i);
+    public static string Read(string path) {
+        using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read)) {
+            Info i;
+            if (!GetFileInformationByHandle(stream.SafeFileHandle, out i))
+                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+            if ((i.Attributes & 0x410) != 0 || i.Links != 1 || (i.IndexHigh == 0 && i.IndexLow == 0))
+                throw new InvalidOperationException("Fixture file is not an ordinary identifiable single-link file.");
+            return FormattableString.Invariant($"{i.Volume}:{i.IndexHigh}:{i.IndexLow}");
+        }
+    }
+}
+'@
+    }
+    [OpenSalRecoveryFixtureIdentity]::Read($Path)
+}
+
+function Test-SevenZipDirectoryRecoveryRecordHost {
+    param([Parameter(Mandatory)]$Fixture)
+    $first = $Fixture.Members[0]
+    $second = $Fixture.Members[1]
+    $third = $Fixture.Members[2]
+    Assert-True ($first.OldHash -and $second.OldHash -and -not $third.OldHash) 'Recovery fixture has two originals and one new member'
+    $parent = Split-Path -Parent $first.Target
+    $stage = Join-Path $parent '.opensal-7z-12345678-0000000000000001-0000000000000002.tmp'
+    $backup = $stage + '.previous'
+    $record = $stage + '.record'
+    foreach ($artifact in @($stage,$backup,$record)) {
+        Assert-True (-not (Test-Path -LiteralPath $artifact)) "Recovery artifact initially absent: $artifact"
+    }
+    # Reconstruct a real on-disk checkpoint, not a killed GUI host.
+    [IO.File]::Copy($first.Incoming,$stage,$false)
+    $oldIdentity = Get-SevenZipRecoveryFixtureIdentity -Path $first.Target
+    $newIdentity = Get-SevenZipRecoveryFixtureIdentity -Path $stage
+    Assert-True ($oldIdentity -cne $newIdentity) 'Distinct original and staging identities'
+    [IO.File]::Move($first.Target,$backup)
+    Assert-True ((Get-SevenZipRecoveryFixtureIdentity -Path $backup) -ceq $oldIdentity) 'Original identity retained at recovery name'
+    Assert-True ((Get-FileHash -LiteralPath $backup -Algorithm SHA256).Hash -ceq $first.OldHash) 'Original bytes retained at recovery name'
+    Assert-True ((Get-FileHash -LiteralPath $stage -Algorithm SHA256).Hash -ceq $first.NewHash) 'Staging bytes match independent incoming member'
+    Assert-True ($first.Target -match '^[A-Za-z]:\\') 'Fixture uses an absolute local drive path'
+    $targetW = '\\?\' + $first.Target
+    $stageW = '\\?\' + $stage
+    $backupW = '\\?\' + $backup
+    $recordW = '\\?\' + $record
+    $recordText = @(
+        'Open Salamander archive recovery record v1'
+        'Intent only; not a commit marker. Do not overwrite or delete by name alone.'
+        "Target: $targetW"
+        "Staging: $stageW"
+        "Original recovery: $backupW"
+        "Original identity (volume:index-high:index-low): $oldIdentity"
+        "Staging identity (volume:index-high:index-low): $newIdentity"
+    ) -join "`r`n"
+    [IO.File]::WriteAllText($record, $recordText + "`r`n", [Text.UnicodeEncoding]::new($false,$true,$true))
+    $recordHash = (Get-FileHash -LiteralPath $record -Algorithm SHA256).Hash
+    $expectedInventory = @($Fixture.Directory,$Fixture.GuardRelative,$second.Relative) +
+        @(@($stage,$backup,$record) | ForEach-Object { [IO.Path]::GetRelativePath($destination,$_) })
+    $before = @([IO.Directory]::EnumerateFileSystemEntries($destination, '*', [IO.SearchOption]::AllDirectories) |
+        ForEach-Object { [IO.Path]::GetRelativePath($destination, $_) })
+    Assert-True ((($before | Sort-Object -CaseSensitive) -join [char]0) -ceq
+        (($expectedInventory | Sort-Object -CaseSensitive) -join [char]0)) 'Exact independent interrupted-publication inventory before F5'
+    Assert-True ((Get-FileHash -LiteralPath $second.Target -Algorithm SHA256).Hash -ceq $second.OldHash) 'Second original unchanged before F5'
+    Assert-True ((Read-PanelPath) -ceq $source) '7z recovery source panel'
+    Send-Keys '{TAB}'
+    Assert-True ((Read-PanelPath) -ceq $destination) '7z recovery target panel'
+    Send-Keys '{TAB}'
+    Assert-True ((Read-PanelPath) -ceq $source) '7z recovery active source panel'
+    Send-Keys '{END}'
+    Assert-True ((Read-FocusedFullname) -ceq $Fixture.Archive) 'Exact recovery archive selected'
+    Send-Keys '{ENTER}'
+    Wait-Until {
+        if ($process.HasExited) { throw 'Host exited opening recovery archive.' }
+        if (Get-TestDialog) { throw "Unexpected recovery archive dialog: $(Get-TestDialog)" }
+        (Read-PanelPath).TrimEnd([char]92) -ceq $Fixture.Archive
+    } '7z recovery archive open'
+    $process.Refresh()
+    Assert-True (@($process.Modules | Where-Object {
+        [string]::Equals($_.FileName, $Fixture.Plugin, [StringComparison]::OrdinalIgnoreCase)
+    }).Count -eq 1) 'Exact built 7-Zip SPL loaded for recovery'
+    Send-Keys '{END}'
+    Assert-True ((Read-FocusedFilename) -ceq 'keep.txt') 'Unselected recovery root control visible'
+    Send-Keys '{UP}'
+    Assert-True ((Read-FocusedFilename) -ceq $Fixture.Directory) 'Exact Unicode recovery directory selected'
+    Assert-True ((Read-PanelPath).TrimEnd([char]92) -ceq $Fixture.Archive) 'Exact recovery archive panel before F5'
+    $ownerId = [uint32]$process.Id
+    [SalamanderGuiNative]::PostVerifiedLargeCopyCommand($mainWindowHandle, $ownerId)
+    Wait-Until {
+        if ($process.HasExited) { throw 'Host exited before recovery copy confirmation.' }
+        [ZipHostDialogs]::TryConfirm($mainWindowHandle, $ownerId, $false, $destination, '', $Fixture.Directory)
+    } 'verified native 7z recovery directory copy dialog'
+    $warning = "An earlier archive extraction left a recovery record.`n`n$recordW`n`nSelected destination:`n$targetW`n`nThe target is absent; the original and staging identities match their recovery names.`n`nNo recovery files were changed. Inspect the record and files before retrying."
+    $evidence = [pscustomobject]@{ Warning = [IntPtr]::Zero; Terminal = [IntPtr]::Zero; Text = '' }
+    Wait-Until {
+        if ($process.HasExited) { throw 'Host exited before recovery warning.' }
+        $evidence.Warning = [SalamanderGuiNative]::FindVerifiedRegressionPrompt($mainWindowHandle,$ownerId,'Copy Error',$warning)
+        if ($evidence.Warning -ne [IntPtr]::Zero) { return $true }
+        return $false
+    } 'exact owned recovery warning before any overwrite decision' -TimeoutSecondsOverride 60
+    [SalamanderGuiNative]::ConfirmVerifiedRegressionPrompt($mainWindowHandle,$ownerId,$evidence.Warning,'Copy Error',$warning)
+    Write-Host "PASS: exact recovery warning acknowledged: $recordW"
+    Wait-Until {
+        if ($process.HasExited) { throw 'Host exited before terminal recovery refusal.' }
+        if ([SalamanderGuiNative]::FindVerifiedRegressionPrompt($mainWindowHandle,$ownerId,'Copy Error',$warning) -ne [IntPtr]::Zero) { return $false }
+        $observed = [ZipHostDialogs]::ArchiveCopyError($mainWindowHandle,$ownerId)
+        if (-not $observed) { return $false }
+        $prefix = 'Copy Error | '
+        if (-not $observed.StartsWith($prefix,[StringComparison]::Ordinal)) { throw "Unexpected terminal recovery title: $observed" }
+        $message = $observed.Substring($prefix.Length)
+        if (-not $message.Contains('0x00000050',[StringComparison]::OrdinalIgnoreCase) -or
+            -not $message.TrimEnd().EndsWith('Archive: selected destination has an unresolved recovery record',[StringComparison]::Ordinal)) {
+            throw "Unexpected terminal recovery refusal: $observed"
+        }
+        $evidence.Terminal = [SalamanderGuiNative]::FindVerifiedRegressionPrompt($mainWindowHandle,$ownerId,'Copy Error',$message)
+        $evidence.Text = $message
+        return $evidence.Terminal -ne [IntPtr]::Zero
+    } 'verified terminal recovery refusal after staging cleanup' -TimeoutSecondsOverride 60
+    Write-Host "PASS: exact terminal recovery refusal: $($evidence.Text)"
+    [SalamanderGuiNative]::ConfirmVerifiedRegressionPrompt($mainWindowHandle,$ownerId,$evidence.Terminal,'Copy Error',$evidence.Text)
+    Wait-Until {
+        if ($process.HasExited) { throw 'Host exited after recovery refusal.' }
+        [SalamanderGuiNative]::IsWindowEnabled($mainWindowHandle) -and -not (Get-TestDialog)
+    } '7z recovery refusal finished' -TimeoutSecondsOverride 60
+    Wait-ForGuiResponsive
+    $actual = @([IO.Directory]::EnumerateFileSystemEntries($destination, '*', [IO.SearchOption]::AllDirectories) |
+        ForEach-Object { [IO.Path]::GetRelativePath($destination, $_) })
+    Assert-True ((($actual | Sort-Object -CaseSensitive) -join [char]0) -ceq
+        (($expectedInventory | Sort-Object -CaseSensitive) -join [char]0)) 'Exact recovery inventory unchanged after refusal'
+    Assert-True (-not (Test-Path -LiteralPath $first.Target) -and -not (Test-Path -LiteralPath $third.Target)) 'Neither missing original target nor new member published'
+    Assert-True ((Get-FileHash -LiteralPath $second.Target -Algorithm SHA256).Hash -ceq $second.OldHash) 'Second original bytes unchanged'
+    Assert-True ((Get-FileHash -LiteralPath $backup -Algorithm SHA256).Hash -ceq $first.OldHash) 'Recovery original bytes unchanged'
+    Assert-True ((Get-FileHash -LiteralPath $stage -Algorithm SHA256).Hash -ceq $first.NewHash) 'Recovery staging bytes unchanged'
+    Assert-True ((Get-FileHash -LiteralPath $record -Algorithm SHA256).Hash -ceq $recordHash) 'Recovery record bytes unchanged'
+    Assert-True ((Get-SevenZipRecoveryFixtureIdentity -Path $backup) -ceq $oldIdentity -and
+        (Get-SevenZipRecoveryFixtureIdentity -Path $stage) -ceq $newIdentity) 'Recovery file identities unchanged'
+    foreach ($member in $Fixture.Members) {
+        Assert-True ((Get-FileHash -LiteralPath $member.Incoming -Algorithm SHA256).Hash -ceq $member.NewHash) "Independent seed unchanged: $($member.Relative)"
+    }
+    Assert-True ((Get-FileHash -LiteralPath $Fixture.Guard -Algorithm SHA256).Hash -ceq $Fixture.GuardHash) 'Recovery guard unchanged'
+    Assert-True ((Get-FileHash -LiteralPath $Fixture.Control -Algorithm SHA256).Hash -ceq $Fixture.ControlHash) 'Recovery unselected root control unchanged'
+    Assert-True ((Get-FileHash -LiteralPath $Fixture.Archive -Algorithm SHA256).Hash -ceq $Fixture.ArchiveHash) 'Recovery source archive unchanged'
+    Assert-True ((Read-PanelPath).TrimEnd([char]92) -ceq $Fixture.Archive) 'Archive remains open after recovery refusal'
+    Write-Host 'PASS: real 7-Zip F5 refuses an unresolved recovery record without publishing or modifying any recovery artifact.'
+}
