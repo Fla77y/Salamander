@@ -1333,6 +1333,17 @@ if (-not $mutationList.Success -or $mutationList.Value -notmatch
 }
 Write-Host 'PASS: 7-Zip delete/update rejects invalid counts before building a mutation list.'
 
+# The legacy SDK ignores the failure output, but the plugin must only publish
+# an interface it has transferred to the caller.
+$sevenZipPlugin = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\..\..\src\plugins\7zip\7zip.cpp') -Raw
+$legacyListing = [regex]::Match($sevenZipPlugin, '(?s)BOOL CPluginInterfaceForArchiver::ListArchive\(.*?\n\}')
+if (-not $legacyListing.Success -or $legacyListing.Value -notmatch
+    '(?s)\{\s*CALL_STACK_MESSAGE2\([^\r\n]*\);\s*pluginDataPar = NULL;.*?if \(!client->ListArchive\([^\r\n]*\)\)\s*\{\s*delete pluginData;\s*return FALSE;\s*\}\s*pluginDataPar = pluginData;\s*return TRUE;' -or
+    [regex]::Matches($legacyListing.Value, 'pluginDataPar\s*=').Count -ne 2) {
+    throw '7-Zip legacy listing must leave pluginData null until a successful ownership transfer.'
+}
+Write-Host 'PASS: 7-Zip legacy listing publishes plugin data only on success.'
+
 # Compile the actual archive dialog interop and guard the nonblocking caption
 # filter: unrelated windows must never receive synchronous WM_GETTEXT.
 $zipSource = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Zip-HostGuiCase.ps1'))

@@ -840,12 +840,13 @@ BOOL CPluginInterfaceForArchiver::ListArchive(CSalamanderForOperationsAbstract* 
 {
     CALL_STACK_MESSAGE2("CPluginInterfaceForArchiver::ListArchive(, %s, ,)", fileName);
 
+    pluginDataPar = NULL;
+
     C7zClient* client = new C7zClient();
     if (client == NULL)
         return Error(IDS_INSUFFICIENT_MEMORY);
 
-    CPluginDataInterface* pluginData;
-    pluginDataPar = pluginData = new CPluginDataInterface(client);
+    CPluginDataInterface* pluginData = new CPluginDataInterface(client);
     if (pluginData == NULL)
     {
         delete client;
@@ -860,6 +861,7 @@ BOOL CPluginInterfaceForArchiver::ListArchive(CSalamanderForOperationsAbstract* 
         return FALSE;
     }
 
+    pluginDataPar = pluginData;
     return TRUE;
 }
 
