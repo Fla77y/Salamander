@@ -39,6 +39,7 @@ public static class RecoveryGuiProbe {
     }
     delegate bool EnumProc(IntPtr h, IntPtr p);
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr p);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumProc cb, IntPtr p);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
@@ -82,6 +83,27 @@ public static class RecoveryGuiProbe {
             result.ToUInt64() != n)
             throw new InvalidOperationException("WM_GETTEXT failed or text changed");
         return b.ToString();
+    }
+    public static IntPtr[] VisibleChildren(IntPtr parent, string kind) {
+        var list = new List<IntPtr>();
+        EnumChildWindows(parent, (h,p) => {
+            if (IsWindowVisible(h) && ClassName(h) == kind) list.Add(h);
+            return true;
+        }, IntPtr.Zero);
+        return list.ToArray();
+    }
+    public static int SoleOkId(IntPtr dialog) {
+        var buttons = VisibleChildren(dialog, "Button");
+        if (buttons.Length != 1 || !IsWindowEnabled(buttons[0])) return 0;
+        int id = GetDlgCtrlID(buttons[0]);
+        return (id == 1 || id == 2) && Text(buttons[0]) == "OK" ? id : 0;
+    }
+    public static string StatusText(IntPtr dialog, string expected) {
+        int matches = 0;
+        foreach (var child in VisibleChildren(dialog, "Static"))
+            if (Text(child) == expected) ++matches;
+        if (matches != 1) throw new InvalidOperationException("Exact status text not found");
+        return expected;
     }
     public static void CheckDefaultCancel(IntPtr h) {
         UIntPtr result;
@@ -136,8 +158,7 @@ function Wait-Dialog($Process, [bool]$Confirmation) {
                 [RecoveryGuiProbe]::IsWindowVisible($edit) -and
                 [RecoveryGuiProbe]::Text($edit).Length -gt 0) { return $dialog }
             if (-not $Confirmation -and $edit -eq [IntPtr]::Zero) {
-                $ok = [RecoveryGuiProbe]::GetDlgItem($dialog, 1)
-                if ($ok -ne [IntPtr]::Zero -and [RecoveryGuiProbe]::IsWindowEnabled($ok)) { return $dialog }
+                if ([RecoveryGuiProbe]::SoleOkId($dialog) -ne 0) { return $dialog }
             }
         }
         Start-Sleep -Milliseconds 50
@@ -219,13 +240,15 @@ try {
     }
     if ($Case -ne 'Cancel') {
         $status = Wait-Dialog $process $false
-        $text = [RecoveryGuiProbe]::Text([RecoveryGuiProbe]::GetDlgItem($status,65535))
-        if ($Case -eq 'Restore') {
-            Assert-True ($text.Contains('Original restored.')) 'Exact successful recovery notification'
+        $message = if ($Case -eq 'Restore') {
+            'Original restored. The recovery record and staging file remain. No extraction has been retried.'
         } else {
-            Assert-True ($text.Contains('Win32 error 80)')) 'Exact occupied target refusal notification'
+            'Recovery refused or failed (Win32 error 80). No retry will be attempted.'
         }
-        [RecoveryGuiProbe]::Click($status,$process.Id,1,'OK')
+        Assert-True ([RecoveryGuiProbe]::StatusText($status,$message) -ceq $message) 'Exact recovery status notification'
+        $ok = [RecoveryGuiProbe]::SoleOkId($status)
+        Assert-True ($ok -in 1,2) 'Exactly one verified status OK button'
+        [RecoveryGuiProbe]::Click($status,$process.Id,$ok,'OK')
     }
     if (-not $process.WaitForExit(15000)) { throw 'Recovery process did not exit' }
     $expectedExit = if ($Case -eq 'Restore') { 0 } elseif ($Case -eq 'Cancel') { 1223 } else { 80 }
