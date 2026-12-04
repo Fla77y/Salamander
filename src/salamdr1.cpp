@@ -27,6 +27,7 @@
 #include "gui.h"
 #include "tasklist.h"
 #include "common/win32_unicode_panel_name.h"
+#include "common/win32_archive_recovery_dialog.h"
 #include <uxtheme.h>
 #include "olespy.h"
 #include "geticon.h"
@@ -3609,6 +3610,12 @@ int WinMainBody(HINSTANCE hInstance, HINSTANCE /*hPrevInstance*/, LPSTR cmdLine,
 
     //--- I do not want any critical errors such as "no disk in drive A:"
     SetErrorMode(SetErrorMode(0) | SEM_FAILCRITICALERRORS);
+
+    // Explicit recovery is a separate process mode, not a normal F5 retry.
+    // Dispatch before configuration discovery, IPC and normal host startup.
+    int recoveryExitCode = 0;
+    if (Salamander::TryRunArchiveRecoveryCommand(recoveryExitCode))
+        return recoveryExitCode;
 
     // seed the random number generator
     srand((unsigned)time(NULL) ^ (unsigned)_getpid());
