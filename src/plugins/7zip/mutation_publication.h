@@ -4,6 +4,7 @@
 
 #include "../../common/win32_archive_publication.h"
 #include "../../common/win32_long_path.h"
+#include <atomic>
 #include <cwchar>
 #include <new>
 
@@ -79,8 +80,11 @@ inline DWORD PublishArchiveMutation(const WCHAR* staging, const WCHAR* target,
 // A stage is created exclusively, with DELETE access, and is never closed
 // and reopened by name between creation, writing, flush and publication.
 // The legacy 7-Zip stream receives a duplicate of the same file handle.
+class ArchiveMutationOriginal;
+
 class ArchiveMutationStage
 {
+    friend class ArchiveMutationOriginal;
     HANDLE Handle = INVALID_HANDLE_VALUE;
     std::wstring Name;
     bool Preserve = false;
@@ -119,7 +123,7 @@ public:
         }
     }
 
-    DWORD CreateForTarget(const WCHAR* target) noexcept
+    DWORD CreateForTarget(const WCHAR* target, bool recoveryNames = false) noexcept
     {
         if (!target || !*target || Handle != INVALID_HANDLE_VALUE || Preserve)
             return ERROR_INVALID_PARAMETER;
@@ -131,12 +135,19 @@ public:
                 return ERROR_INVALID_NAME;
             const auto parent = path.substr(0, separator + 1);
             const DWORD seed = GetTickCount() ^ GetCurrentProcessId();
-            // The 8.3 leaf keeps the legacy temporary-path length budget.
+            // Replacements use the same persistent recovery namespace as
+            // extraction; new archives keep the short temporary leaf.
+            static std::atomic<unsigned long long> sequence{0};
             for (DWORD i = 0; i != 256; ++i)
             {
-                WCHAR leaf[12]{};
-                if (swprintf_s(leaf, _countof(leaf), L"sal%04lX.tmp",
-                    static_cast<unsigned long>((seed + i) & 0xffff)) < 0)
+                WCHAR leaf[80]{};
+                const int length = recoveryNames ?
+                    swprintf_s(leaf, _countof(leaf), L".opensal-7z-%08lX-%016llX-%016llX.tmp",
+                        static_cast<unsigned long>(GetCurrentProcessId()),
+                        static_cast<unsigned long long>(GetTickCount64()), ++sequence) :
+                    swprintf_s(leaf, _countof(leaf), L"sal%04lX.tmp",
+                        static_cast<unsigned long>((seed + i) & 0xffff));
+                if (length <= 0)
                     return ERROR_INVALID_DATA;
                 const auto candidate = parent + leaf;
                 if (CompareStringOrdinal(candidate.c_str(), -1, target, -1, TRUE) == CSTR_EQUAL)

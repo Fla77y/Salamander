@@ -680,6 +680,12 @@
       "Reason": "Exclusive archive stage creation, duplicate writer, handle cleanup and exact published file identity."
     },
     {
+      "Path": "tools/tests/archive_mutation_original.cpp",
+      "Kind": "Automatic",
+      "Owner": "tools/Manage-Salamander.ps1",
+      "Reason": "Pinned 7-Zip mutation original, decoder-handle identity, foreign recovery-name collisions and no-replace publication."
+    },
+    {
       "Path": "tools/tests/archive_rollback.cpp",
       "Kind": "Automatic",
       "Owner": "tools/Manage-Salamander.ps1",

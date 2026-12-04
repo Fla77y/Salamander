@@ -68,6 +68,8 @@ struct CArchiveItemInfo
 // C7zClient
 //
 
+namespace Salamander { class ArchiveMutationOriginal; }
+
 class C7zClient : public NWindows::NDLL::CLibrary
 {
 public:
@@ -127,7 +129,8 @@ protected:
                                  BOOL requireComplete, BOOL allowExtendedPanelPaths);
     BOOL ListOpenedPanelW(IInArchive* archive, UINT32 count, const WCHAR* archiveName,
                           SalamanderSdk::UnicodeArchivePanelMemberSinkV1 sink, void* context);
-    BOOL OpenArchive(const char* fileName, IInArchive** archive, UString& password, BOOL quiet = FALSE);
+    BOOL OpenArchive(const char* fileName, IInArchive** archive, UString& password, BOOL quiet = FALSE,
+                     Salamander::ArchiveMutationOriginal* mutationOriginal = NULL);
     BOOL OpenArchiveW(const WCHAR* fileName, IInArchive** archive, UString& password);
 
     // A numeric member index from a previous listing is not a persistent identity.

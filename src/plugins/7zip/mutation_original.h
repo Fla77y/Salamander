@@ -1,0 +1,185 @@
+// SPDX-FileCopyrightText: 2026 Open Salamander Authors
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+
+#include "mutation_publication.h"
+#include "../../common/archive_publication.h"
+
+namespace Salamander
+{
+// Own the input object before the decoder opens it. The decoder receives
+// a duplicate, not a second pathname lookup. The original is never removed
+// by name, and a competing destination is never replaced during publication
+// or rollback. Pinning the complete parent namespace remains a separate
+// requirement; this is not a power-loss-atomic transaction.
+class ArchiveMutationOriginal
+{
+    HANDLE Handle = INVALID_HANDLE_VALUE;
+    std::wstring Target;
+    std::wstring ExtendedTarget;
+    std::wstring RecoveryName;
+    std::wstring RecordName;
+    HANDLE Record = INVALID_HANDLE_VALUE;
+    ArchiveReplacementRecovery Recovery;
+    bool RecordRetained = false;
+    bool Attempted = false;
+
+    DWORD CloseRecord(bool preserve) noexcept
+    {
+        if (Record == INVALID_HANDLE_VALUE)
+            return ERROR_SUCCESS;
+        const DWORD error = CloseArchiveRecoveryRecord(Record, preserve);
+        RecordRetained = preserve || error != ERROR_SUCCESS;
+        return error;
+    }
+
+public:
+    ArchiveMutationOriginal() = default;
+    ArchiveMutationOriginal(const ArchiveMutationOriginal&) = delete;
+    ArchiveMutationOriginal& operator=(const ArchiveMutationOriginal&) = delete;
+
+    ~ArchiveMutationOriginal()
+    {
+        CloseRecord(Recovery.OriginalAtRecoveryPath);
+        if (Handle != INVALID_HANDLE_VALUE)
+            CloseHandle(Handle);
+    }
+
+    bool NeedsRecovery() const noexcept { return Recovery.OriginalAtRecoveryPath || RecordRetained; }
+    const std::wstring& RecoveryPath() const noexcept { return RecoveryName; }
+    const std::wstring& RecordPath() const noexcept { return RecordName; }
+
+    DWORD Open(const WCHAR* path) noexcept
+    {
+        if (Handle != INVALID_HANDLE_VALUE || Attempted || !path || !*path)
+            return ERROR_INVALID_PARAMETER;
+        try
+        {
+            DWORD error = ERROR_SUCCESS;
+            if (!TryMakeExtendedLengthPath(path, ExtendedTarget, error))
+                return error;
+            Target = path;
+            Handle = CreateFileW(ExtendedTarget.c_str(), GENERIC_READ | DELETE,
+                FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+            if (Handle == INVALID_HANDLE_VALUE)
+                return GetLastError();
+            BY_HANDLE_FILE_INFORMATION info{};
+            if (!GetFileInformationByHandle(Handle, &info))
+                error = GetLastError();
+            else if ((info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) ||
+                info.nNumberOfLinks != 1 || !(info.nFileIndexHigh || info.nFileIndexLow))
+                error = ERROR_NOT_SUPPORTED;
+            else if (info.dwFileAttributes & FILE_ATTRIBUTE_READONLY)
+                error = ERROR_ACCESS_DENIED;
+            if (error != ERROR_SUCCESS)
+            {
+                CloseHandle(Handle);
+                Handle = INVALID_HANDLE_VALUE;
+            }
+            return error;
+        }
+        catch (const std::bad_alloc&)
+        {
+            return ERROR_NOT_ENOUGH_MEMORY;
+        }
+        catch (...)
+        {
+            return ERROR_INVALID_DATA;
+        }
+    }
+
+    DWORD DuplicateForReader(HANDLE& reader) const noexcept
+    {
+        if (Handle == INVALID_HANDLE_VALUE || Attempted || reader != INVALID_HANDLE_VALUE)
+            return ERROR_INVALID_PARAMETER;
+        HANDLE duplicate = INVALID_HANDLE_VALUE;
+        if (!DuplicateHandle(GetCurrentProcess(), Handle, GetCurrentProcess(), &duplicate,
+            0, FALSE, DUPLICATE_SAME_ACCESS))
+            return GetLastError();
+        reader = duplicate;
+        return ERROR_SUCCESS;
+    }
+
+    DWORD Replace(ArchiveMutationStage& stage) noexcept
+    {
+        if (Handle == INVALID_HANDLE_VALUE || Attempted || !stage.Flushed ||
+            stage.Handle == INVALID_HANDLE_VALUE)
+            return ERROR_INVALID_PARAMETER;
+        Attempted = true;
+        try
+        {
+            const auto slash = Target.find_last_of(L'\\');
+            const auto stageSlash = stage.Name.find_last_of(L'\\');
+            if (slash == std::wstring::npos || stageSlash != slash ||
+                Target.compare(0, slash + 1, stage.Name, 0, slash + 1) != 0 ||
+                stage.Name.compare(stageSlash + 1, 12, L".opensal-7z-") != 0)
+                return ERROR_INVALID_NAME;
+            const std::wstring recovery = stage.Name + L".previous";
+            const std::wstring record = stage.Name + L".record";
+            DWORD error = ERROR_SUCCESS;
+            std::wstring extendedStage;
+            if (!TryMakeExtendedLengthPath(stage.Name.c_str(), extendedStage, error) ||
+                !TryMakeExtendedLengthPath(recovery.c_str(), RecoveryName, error) ||
+                !TryMakeExtendedLengthPath(record.c_str(), RecordName, error))
+                return error;
+
+            // Allocate all buffers, then persist the intent before moving
+            // the original. The record is not a commit marker or authority
+            // for a later process to mutate anything by name.
+            auto backupRename = MakeArchiveNoReplaceRename(RecoveryName);
+            auto targetRename = MakeArchiveNoReplaceRename(ExtendedTarget);
+            error = CreateArchiveRecoveryRecord(RecordName, ExtendedTarget,
+                extendedStage, RecoveryName, Handle, stage.Handle, Record);
+            if (error != ERROR_SUCCESS)
+            {
+                const DWORD cleanup = CloseRecord(false);
+                return cleanup != ERROR_SUCCESS ? cleanup : error;
+            }
+
+            error = Recovery.Publish(
+                [&]() { return RenameArchiveObject(Handle, backupRename); },
+                [&]() { return RenameArchiveObject(stage.Handle, targetRename); },
+                [&]() { return RenameArchiveObject(Handle, targetRename); });
+            if (error != ERROR_SUCCESS)
+            {
+                const DWORD cleanup = CloseRecord(Recovery.OriginalAtRecoveryPath);
+                return cleanup != ERROR_SUCCESS ? cleanup : error;
+            }
+
+            // The staged object is at the final name. Only now is the
+            // retained original eligible for retirement. A retirement error
+            // preserves both the recovery object and its record.
+            stage.Flushed = false;
+            error = Recovery.Retire([&]() -> DWORD {
+                FILE_DISPOSITION_INFO remove{TRUE};
+                return SetFileInformationByHandle(Handle, FileDispositionInfo, &remove,
+                    sizeof(remove)) ? ERROR_SUCCESS : GetLastError();
+            });
+            if (error != ERROR_SUCCESS)
+            {
+                CloseRecord(true);
+                return error;
+            }
+
+            if (!CloseHandle(Handle))
+            {
+                error = GetLastError();
+                CloseRecord(true);
+                return error;
+            }
+            Handle = INVALID_HANDLE_VALUE;
+            return CloseRecord(false);
+        }
+        catch (const std::bad_alloc&)
+        {
+            CloseRecord(Recovery.OriginalAtRecoveryPath);
+            return ERROR_NOT_ENOUGH_MEMORY;
+        }
+        catch (...)
+        {
+            CloseRecord(Recovery.OriginalAtRecoveryPath);
+            return ERROR_INVALID_DATA;
+        }
+    }
+};
+} // namespace Salamander
