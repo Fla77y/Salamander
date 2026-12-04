@@ -733,6 +733,8 @@ Technische Maßnahmen: [AUD-ARCH-0001](Code-Audit-und-Massnahmenkatalog-5.2.md#a
 
 ### [ ] UP-03 – Archive und externe/virtuelle Dateisysteme (**P0**, OFFEN)
 
+J-20261204-21 / AUD-PLUGIN-ZIP-0001 / UP-02: ZIP listet Mitglieder über den lesenden W-SDK-Vertrag. Geladene x64-/Win32-Debug-/Release-Module unterscheiden exakte Unicode-Identitäten in langen Einzelvolume-ZIPs. Der registrierte x64-Test prüft zusätzlich 0x7075, Abbruch, Leerliste und unveränderte Bytes. SHA und Nachweise in Journal und Audit. Hostpanel, Extraktion, Mutation und weitere Archivvarianten bleiben offen.
+
 J-20261204-15 / AUD-PLUGIN-ZIP-0001: ZIP64-Mitgliedsoffsets werden vor der Präfixkorrektur aufgelöst. Natives RED/GREEN des produktiven Metadatenablaufs, SDK-Test x86/x64 und vier VS-2026-ZIP-Varianten auf `989f2e2b7f7df5532f241ed5956ef8f5478e9015` belegt. Reale ZIP64-Archive mit Präfix und der gesamte ZIP-W-Aufrufpfad bleiben offen.
 
 J-20261204-14 / AUD-PLUGIN-7Z-0001 / QA-01: 7-Zip veröffentlicht das Legacy-Listing-Interface erst bei Erfolg. RED/GREEN des registrierten Quellenvertrags und vier VS-2026-Plugin-Builds auf `34c67c394baadd681357c8ebd0ceec74f8cea54c` belegt. Engine-Fehlerinjektion und Archiv-Hostlauf bleiben offen.
