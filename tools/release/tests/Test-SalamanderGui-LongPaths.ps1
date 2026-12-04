@@ -51,7 +51,7 @@ param(
     [ValidateSet('UnicodeRegex','UnicodeRegexUndo','UnicodeLiteralUndo','UnicodeCancel','Prefix','Suffix','Extension','LiteralDollar','LowerName','UpperExtension','CaseSensitive','CaseInsensitive','ReplaceOnce','ReplaceAll','WholeWords','ExcludeExtension','RegexCapture','RegexLower','RegexUpper','RegexUpperCapital','RegexUpperMixed','RegexBrace','Counter','CounterDescending','CounterFraction','CounterMalformed','CounterMultipleDots','CounterDotOnly','InvalidVariable','InvalidRegex','InvalidReference','InvalidModifier','DuplicateCancel','CollisionCancel','Cancel','Undo','SingleSelection','MaskFilter','Manual','VariableLower','VariableUpper','VariableMixed','VariableCaseInsensitive','SubstringLeft','SubstringRight','SubstringMiddle','SubstringClamp','SubstringCase','MultipleDots','NoExtension','DotfileExtension','DeleteSubstring','ReplaceExtensionToo','RegexWholeMatch','RegexCaseInsensitive','RegexAll','RegexAnchored','RegexEscapedDollar','RegexEmptyReplacement','CounterDefault','CounterHexLower','CounterHexUpper','CounterLeftAlign','CounterZeroStep','CounterNegativeFraction','CounterTrailingPoint','CounterInvalidStart','CounterInvalidBase','CounterInvalidFill','TrailingDollar','UnclosedVariable','EmptyVariable','WrongRegexBracket','ManualSwap','ManualSwapUndo','ManualChainUndo','TreeDirectory','TreeDirectoryUndo','TreeEmptyDirectory','TreeRecursiveMask','TreeRecursiveUndo','TreeRelativeMove','TreeRelativeUndo','TreeFullPathMove','TreeFullPathUndo','TreeUnicodeNames','TreeUnicodeRoot','TreeNormalization','TreeLongRoot','TreeLongLeaf','TreeAds','TreeAdsUndo','TreeMetadataVariables','AdvancedValidateOnly','AdvancedNoOp','AdvancedManualFew','AdvancedManualMany','AdvancedManualTrailingBlank','AdvancedManualInteriorBlank','AdvancedReservedName','AdvancedInvalidCharacter','AdvancedClipboardExportOriginal','AdvancedClipboardExportEdited','AdvancedClipboardImport','AdvancedClipboardRoundTrip','AdvancedClipboardUndo','AdvancedClipboardMalformed','AdvancedClipboardUnicode','AdvancedSortSize','AdvancedSortTime','AdvancedSortSizeTie','AdvancedReadOnly','AdvancedLockCancel','AdvancedLockSkipAll','AdvancedLockOneSkip','AdvancedLockRetry','AdvancedUndoLockCancel','AdvancedUndoLockRetry','AdvancedUndoDecline','AdvancedOverwriteCancel','AdvancedOverwriteSuccess','AdvancedOverwriteLockedSource','AdvancedOverwriteLockedTarget','AdvancedOverwriteReadOnlyTarget')][string]$RenamerHostCase,
     [switch]$TemporaryDirectoryDeletionOnly,
     [switch]$UnicodeFindOnly,
-    [ValidateSet('Baseline','Cancel','AdvancedInputs','ViewResults','ViewUnicode','ViewLong','ViewStale','ViewMixed','FocusUnicode','FocusLong','FocusStale','ShellClipboard','ShellOpen','ShellProperties','ExternalEditor','ExternalEditorNative','RecycleRestore',
+    [ValidateSet('Baseline','Cancel','AdvancedInputs','ViewResults','ViewUnicode','ViewLong','ViewStale','ViewMixed','ViewPictView','FocusUnicode','FocusLong','FocusStale','ShellClipboard','ShellOpen','ShellProperties','ExternalEditor','ExternalEditorNative','RecycleRestore',
         'EncryptedFixture','UnicodeName','UnicodeResult',
         'UnicodeDistinct','UnicodeMasks','UnicodeFeatures','UnicodeSettings','UnicodeSettingsStorage','UnicodeRoot','UnicodeRootIgnore','LongRoot','LongDescendant','LongResult',
         'ExtendedLongRoot','LongDuplicates','DirectoryLinkCycle',
@@ -1510,6 +1510,24 @@ public static class SalamanderGuiNative
             found = window.Handle;
         }
         return found;
+    }
+
+    public static IntPtr FindExactPictViewWindow(uint pid, string path, string extendedPath)
+    {
+        foreach (TopLevelWindow window in GetProcessWindows(pid))
+        {
+            if (window.Visible && ClassName(window.Handle) == "OpenSalamander.PictView.WIC" &&
+                (window.Title == path || window.Title == extendedPath))
+                return window.Handle;
+        }
+        return IntPtr.Zero;
+    }
+
+    public static void CloseExactPictViewWindow(IntPtr window, uint pid, string path, string extendedPath)
+    {
+        if (window == IntPtr.Zero || FindExactPictViewWindow(pid, path, extendedPath) != window ||
+            !PostMessageW(window, 0x0010, UIntPtr.Zero, IntPtr.Zero))
+            throw new InvalidOperationException("Could not close the verified test PictView window");
     }
 
     public static void CloseLegacyShellProperties(IntPtr window, uint pid, string fixtureName)

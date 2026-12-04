@@ -1369,29 +1369,17 @@ static void ViewWideDiskFile(HWND parent, const std::wstring& name,
 void CFilesWindow::ViewWideFindResult(const COpenWideFindViewerData& result, BOOL alternate)
 try
 {
-    auto* viewers = alternate ? MainWindow->AltViewerMasks : MainWindow->ViewerMasks;
-    for (int i = 0; i < viewers->Count; ++i)
+    const std::wstring name(result.Name);
+    const std::wstring fullPath(result.Path);
+    std::wstring extendedPath;
+    DWORD error;
+    if (!Salamander::TryMakeExtendedLengthPath(fullPath.c_str(), extendedPath, error))
     {
-        const auto* viewer = viewers->At(i);
-        Salamander::LegacyFindMasks masks;
-        if (!masks.PrepareAnsiGroup(viewer->Masks->GetMasksString()) || !masks.Matches(result.Name))
-            continue;
-        if (viewer->ViewerType == VIEWER_INTERNAL)
-        {
-            WINDOWPLACEMENT place = GetViewerStartPlacement();
-            ApplyInternalViewerPlacement(place);
-            OpenViewer("", vtText,
-                       place.rcNormalPosition.left, place.rcNormalPosition.top,
-                       place.rcNormalPosition.right - place.rcNormalPosition.left,
-                       place.rcNormalPosition.bottom - place.rcNormalPosition.top,
-                       place.showCmd, FALSE, NULL, NULL, NULL,
-                       result.SourceUID, result.Index, result.Path);
-            return;
-        }
-        break; // the configured viewer needs an ANSI path
+        SalMessageBox(HWindow, GetErrorText(error), LoadStr(IDS_ERRORTITLE), MB_OK | MB_ICONWARNING);
+        return;
     }
-    SalMessageBox(HWindow, LoadStr(IDS_SRCPATHUNICODEONLY), LoadStr(IDS_ERRORTITLE),
-                  MB_OK | MB_ICONWARNING);
+    ViewWideDiskFile(HWindow, name, fullPath, extendedPath, alternate, 0xFFFFFFFF,
+                     result.SourceUID, result.Index);
 }
 catch (const std::bad_alloc&)
 {

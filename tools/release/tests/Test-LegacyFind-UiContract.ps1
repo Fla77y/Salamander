@@ -148,6 +148,13 @@ foreach ($case in 'Baseline','UnicodeMasks','UnicodeRootIgnore','FocusLong','Vie
         throw "Expected '$case' in the automatically discovered Legacy Find suite."
     }
 }
+$optInScenarios = [regex]::Match($runner, '(?m)^\$optIn\s*=\s*@\((?<list>[^)]*)\)').Groups['list'].Value
+if ('ViewPictView' -notin $driverCases -or !$optInScenarios -or $optInScenarios.Contains("'ViewPictView'") -or
+    !$runner.Contains('-IncludePictView:(''ViewPictView'' -in $scenarios)') -or
+    !$legacyGuiCases.Contains('FindExactPictViewWindow') -or
+    !$legacyGuiCases.Contains('The stale Find result does not open a PictView window')) {
+    throw 'Find PictView must be built and tested automatically with both its exact-result and stale-result checks.'
+}
 # Keep the existing PowerShell external-editor regression and add a distinct
 # Win32 comparison case. Replacing the former with the latter would mask a
 # valid user-visible editor-launch regression on packaged PowerShell installs.

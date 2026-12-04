@@ -4,7 +4,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidateSet('Release','Debug')][string]$Configuration,
-    [Parameter(Mandatory)][ValidateSet('isolated-unicode-copy','isolated-legacy-find','isolated-long-paths')][string]$OutputName
+    [Parameter(Mandatory)][ValidateSet('isolated-unicode-copy','isolated-legacy-find','isolated-long-paths')][string]$OutputName,
+    [switch]$IncludePictView
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -50,6 +51,19 @@ try {
     }
     & $msbuild @arguments /t:Build /v:minimal | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "Isolated GUI build failed: $Configuration x64" }
+    if ($IncludePictView) {
+        $arguments[0] = Join-Path $repository 'src\plugins\pictview\vcxproj\pictview.vcxproj'
+        $pluginProperties = @(& $msbuild @arguments /getProperty:OutDir,IntDir)
+        if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect isolated PictView output paths.' }
+        $pluginEvaluated = ($pluginProperties -join [Environment]::NewLine) | ConvertFrom-Json
+        foreach ($path in @($pluginEvaluated.Properties.OutDir, $pluginEvaluated.Properties.IntDir)) {
+            if (-not [IO.Path]::GetFullPath($path).StartsWith($output + '\', [StringComparison]::OrdinalIgnoreCase)) {
+                throw "PictView build output escapes isolated root: $path"
+            }
+        }
+        & $msbuild @arguments /t:Build /v:minimal | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw "Isolated PictView build failed: $Configuration x64" }
+    }
     return Join-Path $evaluated.Properties.OutDir 'salamand.exe'
 }
 finally {

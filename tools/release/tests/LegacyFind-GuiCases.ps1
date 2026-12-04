@@ -1016,6 +1016,65 @@ function Test-LegacyFindWideViewer {
     Write-Host 'PASS: Next and Previous preserve the exact Find result order'
 }
 
+function Test-LegacyFindPictView {
+    param([string]$Fixture)
+
+    $plugin = Join-Path (Split-Path -Parent $SalamanderExe) 'plugins\pictview\pictview.spl'
+    Assert-True ([IO.File]::Exists($plugin)) 'The isolated build contains PictView'
+    $directory = $Fixture
+    while ($directory.Length -lt 280) {
+        $directory = [IO.Directory]::CreateDirectory((Join-Path $directory ('p-' + ('x' * 64)))).FullName
+    }
+    $image = Join-Path $directory 'view-東京-😀.png'
+    $extended = '\\?\' + $image
+    Assert-True ($image.Length -gt 260 -and $extended.Length -lt 512) 'The Find image exceeds MAX_PATH and fits the test caption buffer'
+    Add-Type -AssemblyName System.Drawing
+    $bitmap = [Drawing.Bitmap]::new(2, 1)
+    $stream = [IO.MemoryStream]::new()
+    try {
+        $bitmap.SetPixel(0, 0, [Drawing.Color]::Red)
+        $bitmap.SetPixel(1, 0, [Drawing.Color]::Lime)
+        $bitmap.Save($stream, [Drawing.Imaging.ImageFormat]::Png)
+        $original = $stream.ToArray()
+        [IO.File]::WriteAllBytes($image, $original)
+    }
+    finally {
+        $stream.Dispose()
+        $bitmap.Dispose()
+    }
+
+    Set-LegacyFindQuery -SearchRoot $directory -Mask 'view-*.png'
+    Invoke-LegacyFindQuery -Expected 1 -Description 'Legacy Find locates the long Unicode PNG'
+    Assert-True ((Read-LegacyFindResult -Index 0) -ceq $image) 'Find selected the exact PNG path'
+    $ownerPid = [uint32]$process.Id
+    [SalamanderGuiNative]::LegacyFindCommand($legacyWindow, $ownerPid, 2221, $true)
+    $observed = @{ Viewer = [IntPtr]::Zero }
+    Wait-Until {
+        foreach ($owner in @($legacyWindow, $mainWindowHandle)) {
+            $errorDialog = [SalamanderGuiNative]::FindLegacyModal($owner, $ownerPid, 'Error')
+            if ($errorDialog -ne [IntPtr]::Zero) {
+                throw "Legacy Find rejected the Unicode PictView result: $([SalamanderGuiNative]::DescribeWindow($errorDialog))"
+            }
+        }
+        $observed.Viewer = [SalamanderGuiNative]::FindExactPictViewWindow($ownerPid, $image, $extended)
+        return $observed.Viewer -ne [IntPtr]::Zero
+    } 'Find opens PictView WIC with the exact selected path'
+    $process.Refresh()
+    Assert-True (@($process.Modules | Where-Object { $_.FileName -ieq $plugin }).Count -eq 1) (
+        'The test-owned process loaded the isolated build of PictView')
+    [SalamanderGuiNative]::CloseExactPictViewWindow($observed.Viewer, $ownerPid, $image, $extended)
+    Wait-Until { -not [SalamanderGuiNative]::IsWindow($observed.Viewer) } 'the exact PictView window closed'
+    Assert-True ([Linq.Enumerable]::SequenceEqual[byte]($original, [IO.File]::ReadAllBytes($image))) (
+        'PictView left the source PNG bytes intact')
+
+    [IO.File]::Delete($image)
+    [SalamanderGuiNative]::SelectLegacyFindRow($legacyWindow, $ownerPid, 0)
+    [SalamanderGuiNative]::LegacyFindCommand($legacyWindow, $ownerPid, 2221, $true)
+    Assert-LegacyFindNotice -Owner $legacyWindow -Title 'Error' -ExpectedText "Some selected file or directory is not available.`nPress the Find Now button to refresh list of found items."
+    Assert-True ([SalamanderGuiNative]::FindExactPictViewWindow($ownerPid, $image, $extended) -eq [IntPtr]::Zero) (
+        'The stale Find result does not open a PictView window')
+}
+
 function Test-LegacyFindViewer {
     param([string]$Fixture)
 
@@ -1681,6 +1740,10 @@ function Test-LegacyFindGui {
     }
     if ($Scenario -in 'ViewUnicode','ViewLong','ViewStale','ViewMixed') {
         Test-LegacyFindWideViewer -Fixture $fixture -Scenario $Scenario
+        return
+    }
+    if ($Scenario -eq 'ViewPictView') {
+        Test-LegacyFindPictView -Fixture $fixture
         return
     }
     if ($Scenario -eq 'ViewResults') {

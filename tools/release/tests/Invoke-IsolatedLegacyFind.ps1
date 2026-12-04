@@ -4,7 +4,7 @@
 [CmdletBinding()]
 param([ValidateSet('Release','Debug')][string]$Configuration = 'Release',
       [ValidateSet('ExternalEditor','ExternalEditorNative')][string]$EditorScenario,
-      [ValidateSet('EncryptedFixture','NearLimit','RecycleRestore')][string]$SpecialScenario,
+      [ValidateSet('EncryptedFixture','NearLimit','RecycleRestore','ViewPictView')][string]$SpecialScenario,
       [string]$EncryptedFixture)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -38,7 +38,8 @@ if ($SpecialScenario) {
 $fixtureArgs = @()
 if ($EncryptedFixture) { $fixtureArgs = @('-LegacyFindEncryptedFixture', $EncryptedFixture) }
 
-$binary = & (Join-Path $PSScriptRoot 'Build-IsolatedGuiTest.ps1') -Configuration $Configuration -OutputName 'isolated-legacy-find'
+$binary = & (Join-Path $PSScriptRoot 'Build-IsolatedGuiTest.ps1') -Configuration $Configuration -OutputName 'isolated-legacy-find' `
+    -IncludePictView:('ViewPictView' -in $scenarios)
 
 # A failed scenario must not hide failures in later, independent GUI cases.
 # Every case launches its own disposable process/configuration. Never start
