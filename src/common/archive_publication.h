@@ -28,6 +28,18 @@ struct ArchiveReplacementRecovery
         return restoreError ? restoreError : publicationError;
     }
 
+    template <class RestoreOriginal>
+    auto Restore(RestoreOriginal restoreOriginal) -> decltype(restoreOriginal())
+    {
+        using Error = decltype(restoreOriginal());
+        if (!OriginalAtRecoveryPath)
+            return Error{};
+        const auto error = restoreOriginal();
+        if (!error)
+            OriginalAtRecoveryPath = false;
+        return error;
+    }
+
     template <class DiscardOriginal>
     auto Retire(DiscardOriginal discardOriginal) -> decltype(discardOriginal())
     {
@@ -54,6 +66,56 @@ auto CompleteArchivePublication(PublishFiles publishFiles, PublishMetadata publi
     const auto metadataError = publishMetadata();
     if (metadataError)
         return metadataError;
+    return retireOriginals();
+}
+// Undo only objects still owned by the publication. Moving the staged
+// object away must succeed before restoring its original with no-replace.
+// On restore failure keep the original's recovery obligation intact.
+template <class Count, class MoveStaging, class RestoreOriginal>
+auto RollbackPublishedArchiveFile(bool& published, Count& count,
+                                  ArchiveReplacementRecovery& recovery,
+                                  MoveStaging moveStaging, RestoreOriginal restoreOriginal)
+    -> decltype(moveStaging())
+{
+    using Error = decltype(moveStaging());
+    if (!published)
+        return Error{};
+    const auto error = moveStaging();
+    if (error)
+        return error;
+    published = false;
+    --count;
+    return recovery.Restore(restoreOriginal);
+}
+
+// Before retirement, any failed publication (including an exception)
+// triggers best-effort rollback. Once retirement starts, earlier originals
+// may have been discarded; never roll back completed new files then.
+template <class PublishFiles, class PublishMetadata, class RetireOriginals, class Rollback>
+auto CompleteArchivePublicationWithRollback(PublishFiles publishFiles, PublishMetadata publishMetadata,
+                                            RetireOriginals retireOriginals, Rollback rollback)
+    -> decltype(publishFiles())
+{
+    try
+    {
+        const auto filesError = publishFiles();
+        if (filesError)
+        {
+            rollback();
+            return filesError;
+        }
+        const auto metadataError = publishMetadata();
+        if (metadataError)
+        {
+            rollback();
+            return metadataError;
+        }
+    }
+    catch (...)
+    {
+        rollback();
+        throw;
+    }
     return retireOriginals();
 }
 } // namespace Salamander
