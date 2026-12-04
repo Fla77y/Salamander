@@ -692,6 +692,49 @@ BOOL CFilesWindow::ClipboardPaste(BOOL onlyLinks, BOOL onlyTest, const char* pas
     return files;
 }
 
+// Ctrl+V dispatches file paste before text-path navigation. A Unicode
+// archive must not reject a plain text path as an unsupported file paste.
+// Check the actual clipboard formats under one lock; unknown or mixed
+// payloads must not bypass the existing archive mutation restriction.
+static bool IsPlainClipboardPathText(HWND owner)
+{
+    DWORD error = ERROR_SUCCESS;
+    if (!OpenClipboardForRead(owner, error))
+        return false;
+
+    bool text = false;
+    bool plain = true;
+    UINT format = 0;
+    for (;;)
+    {
+        SetLastError(ERROR_SUCCESS);
+        format = EnumClipboardFormats(format);
+        if (format == 0)
+        {
+            if (GetLastError() != ERROR_SUCCESS)
+                plain = false;
+            break;
+        }
+        switch (format)
+        {
+        case CF_TEXT:
+        case CF_UNICODETEXT:
+        case CF_OEMTEXT:
+            text = true;
+            break;
+        case CF_LOCALE:
+            break;
+        default:
+            plain = false;
+            break;
+        }
+        if (!plain)
+            break;
+    }
+    CloseClipboard();
+    return plain && text;
+}
+
 BOOL CFilesWindow::ClipboardPasteToArcOrFS(BOOL onlyTest, DWORD* pasteDefEffect)
 {
     CALL_STACK_MESSAGE2("CFilesWindow::ClipboardPasteToArcOrFS(%d,)", onlyTest);
@@ -699,9 +742,11 @@ BOOL CFilesWindow::ClipboardPasteToArcOrFS(BOOL onlyTest, DWORD* pasteDefEffect)
         *pasteDefEffect = 0;
     if (HasUnicodeArchivePanel())
     {
-        if (!onlyTest)
+        if (!onlyTest && !IsPlainClipboardPathText(HWindow))
             SalMessageBox(HWindow, GetErrorText(ERROR_NOT_SUPPORTED), LoadStr(IDS_ERRORTITLE),
                           MB_OK | MB_ICONEXCLAMATION);
+        // Returning FALSE retains the existing text-path fallback and never
+        // enters the ANSI archive mutation implementation.
         return FALSE;
     }
     BOOL ret = FALSE;
