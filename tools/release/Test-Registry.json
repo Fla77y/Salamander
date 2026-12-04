@@ -686,6 +686,12 @@
       "Reason": ""
     },
     {
+      "Path": "tools/tests/archive_recovery_restore_long.cpp",
+      "Kind": "Automatic",
+      "Owner": "tools/Manage-Salamander.ps1",
+      "Reason": ""
+    },
+    {
       "Path": "tools/release/tests/Test-EnvironmentPreflightContract.ps1",
       "Kind": "Automatic",
       "Owner": "tools/Manage-Salamander.ps1",
