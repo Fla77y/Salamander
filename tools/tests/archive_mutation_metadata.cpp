@@ -121,16 +121,16 @@ int main()
             result.LastWrite.dwLowDateTime == 0 && result.LastWrite.dwHighDateTime == 0 &&
             result.IsDirectory, "missing optional metadata was not reset");
 
-        Fixture small;
-        small.Values[4].vt = VT_UI1;
-        small.Values[4].bVal = 0;
-        Require(small.Read(result) && result.Size == 0, "valid empty file rejected");
-        small.Values[4].vt = VT_UI2;
-        small.Values[4].uiVal = 257;
-        Require(small.Read(result) && result.Size == 257, "UI2 size rejected");
-        small.Values[4].vt = VT_UI4;
-        small.Values[4].ulVal = 65537;
-        Require(small.Read(result) && result.Size == 65537, "UI4 size rejected");
+        Fixture smallSizeFixture;
+        smallSizeFixture.Values[4].vt = VT_UI1;
+        smallSizeFixture.Values[4].bVal = 0;
+        Require(smallSizeFixture.Read(result) && result.Size == 0, "valid empty file rejected");
+        smallSizeFixture.Values[4].vt = VT_UI2;
+        smallSizeFixture.Values[4].uiVal = 257;
+        Require(smallSizeFixture.Read(result) && result.Size == 257, "UI2 size rejected");
+        smallSizeFixture.Values[4].vt = VT_UI4;
+        smallSizeFixture.Values[4].ulVal = 65537;
+        Require(smallSizeFixture.Read(result) && result.Size == 65537, "UI4 size rejected");
         std::puts("PASS: archive mutation property types, HRESULTs, UTF-16 identity and atomic metadata output.");
         return 0;
     }
