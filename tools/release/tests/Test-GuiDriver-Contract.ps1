@@ -683,10 +683,9 @@ Write-Host 'PASS: baseline observation tolerates one external focus interruption
 
 
 # Every GUI mode shares the initial short-path navigation. WM_ACTIVATE
-# restores focus using Salamander's own FocusPanel(GetActivePanel()) path;
-# it is permitted only for the verified foreground HWND, never a guessed
-# left/right child window or a modal popup. Verify file-list focus and path
-# before any file-operation keystrokes.
+# may preserve EditMode; the fallback must be limited to the exact empty
+# command line of the verified foreground host, never a guessed child or
+# modal popup. Verify file-list focus and path before file-operation keys.
 $focusRecovery = (Get-FunctionSource 'Restore-FilePanelFocus').Extent.Text
 $guiInterop = $driverText
 if ($focusRecovery -notmatch 'IsFileListFocused' -or
@@ -706,7 +705,32 @@ if ($focusRecovery -notmatch 'IsFileListFocused' -or
     $guiInterop -notmatch 'Go-ToPath\s+\$source\s+Restore-FilePanelFocus\s+-ExpectedPath\s+\$source') {
     throw 'GUI baseline must restore and verify file-list focus via the native activation handler, never through blind keystrokes.'
 }
-Write-Host 'PASS: GUI scenarios verify file-list focus through a safe native activation notification.'
+# The previous activation-only assumption was disproved by both GUI runners.
+# Guard the native fallback independently: exact combo/child identity, same
+# PID and thread, active/foreground, closed history, empty text, revalidation,
+# exactly one synchronous Escape keydown and no global keyboard dispatch.
+$commandLineGuard = [regex]::Match($guiInterop,
+    '(?ms)^    private static bool IsVerifiedCommandLineFocus\(.*?^    \}').Value
+$commandLineRecovery = [regex]::Match($guiInterop,
+    '(?ms)^    public static bool TryLeaveEmptyCommandLine\(.*?^    \}').Value
+if ($commandLineGuard -notmatch 'GetDlgItem\(main, 955\) == combo' -or
+    $commandLineGuard -notmatch 'GetAncestor\(combo, 1\) == main' -or
+    $commandLineGuard -notmatch 'GetAncestor\(edit, 1\) == combo' -or
+    $commandLineGuard -notmatch 'ClassName\(combo\) == "ComboBox"' -or
+    $commandLineGuard -notmatch 'ClassName\(edit\) == "Edit"' -or
+    $commandLineGuard -notmatch 'GetWindowThreadProcessId\(combo, out comboPid\) == thread && comboPid == pid' -or
+    $commandLineGuard -notmatch 'GetWindowThreadProcessId\(edit, out editPid\) == thread && editPid == pid' -or
+    $commandLineGuard -notmatch 'GetForegroundWindow\(\) == main' -or
+    $commandLineGuard -notmatch 'IsWindowEnabled\(main\)' -or
+    $commandLineGuard -notmatch 'info\.hwndActive == main && info\.hwndFocus == edit' -or
+    $commandLineGuard -notmatch 'info\.hwndCapture == IntPtr\.Zero && info\.hwndMenuOwner == IntPtr\.Zero' -or
+    $commandLineRecovery -notmatch '(?s)if \(!IsVerifiedCommandLineFocus\(main, pid, thread, combo, edit\)\)\s*return false;.*?SendMessageTimeout\(combo, 0x0157,.*?SendMessageTimeout\(edit, 0x000E,.*?dropped != IntPtr.Zero \|\| length != IntPtr.Zero\).*?throw new InvalidOperationException.*?if \(!IsVerifiedCommandLineFocus\(main, pid, thread, combo, edit\).*?GetAsyncKeyState.*?throw new InvalidOperationException.*?SendMessageTimeout\(edit, 0x0100, new UIntPtr\(0x1B\)' -or
+    ([regex]::Matches($commandLineRecovery, 'SendMessageTimeout\(edit, 0x0100,').Count -ne 1) -or
+    $commandLineRecovery -match 'PostMessage|SendInput|SendKeys|AttachThreadInput' -or
+    $focusRecovery -notmatch '(?s)if \(-not \[SalamanderGuiNative\]::IsFileListFocused\(.*?IsNullOrEmpty\(\(Get-TestDialog\)\)\).*?TryLeaveEmptyCommandLine\(.*?\$observedPath = Read-PanelPath.*?if \(-not \[SalamanderGuiNative\]::IsFileListFocused\(.*?\$observedPath -cne \$ExpectedPath.*?GetForegroundWindow\(\) -ne \$mainWindowHandle.*?\$dialogAfter' ) {
+    throw 'GUI focus fallback must use one bounded Escape only on the verified empty command line, then verify the original panel contract.'
+}
+Write-Host 'PASS: GUI scenarios verify file-list focus via safe activation or a verified empty command line.'
 
 # Previously the test closed Salamander normally, saving disposable panel
 # paths to HKCU. Those fixtures are deleted, so the next test could start
