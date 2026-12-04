@@ -957,6 +957,8 @@ public static class SalamanderGuiNative
     // The expected product modal may lose desktop foreground before the
     // test can acknowledge it. Never redirect keyboard input in that case.
     // Match the full message (including exact paths), not a truncated caption.
+    private static string lastRegressionPromptPending = String.Empty;
+
     public static IntPtr FindVerifiedRegressionPrompt(
         IntPtr mainWindow, uint processId, string title, string expectedText)
     {
@@ -970,6 +972,7 @@ public static class SalamanderGuiNative
             throw new InvalidOperationException("Unverified regression prompt identity");
 
         IntPtr found = IntPtr.Zero;
+        IntPtr matchedDialog = IntPtr.Zero;
         foreach (TopLevelWindow window in GetProcessWindows(processId))
         {
             if (!window.Visible || !IsWindowEnabled(window.Handle) ||
@@ -999,14 +1002,47 @@ public static class SalamanderGuiNative
             if (!matched)
                 continue;
 
-            IntPtr ok = GetDlgItem(window.Handle, 1); // IDOK
-            uint buttonPid;
-            if (ok == IntPtr.Zero || ClassName(ok) != "Button" ||
-                GetWindowThreadProcessId(ok, out buttonPid) == 0 ||
-                buttonPid != processId || !IsWindowVisible(ok) || !IsWindowEnabled(ok))
-                throw new InvalidOperationException("Verified regression prompt has no usable OK button");
-            if (found != IntPtr.Zero)
+            if (matchedDialog != IntPtr.Zero)
                 throw new InvalidOperationException("Multiple matching owned regression prompts");
+            matchedDialog = window.Handle;
+
+            IntPtr ok = GetDlgItem(window.Handle, 1); // IDOK
+            uint buttonPid = 0;
+            uint buttonThread = ok == IntPtr.Zero ? 0 : GetWindowThreadProcessId(ok, out buttonPid);
+            string buttonClass = ok == IntPtr.Zero ? String.Empty : ClassName(ok);
+            bool visible = ok != IntPtr.Zero && IsWindowVisible(ok);
+            bool enabled = ok != IntPtr.Zero && IsWindowEnabled(ok);
+            if (buttonThread != 0 && buttonPid != processId)
+                throw new InvalidOperationException("Regression prompt IDOK has a foreign PID");
+            if (buttonThread != 0 && buttonClass.Length != 0 && buttonClass != "Button")
+                throw new InvalidOperationException("Regression prompt IDOK has unexpected class: " + buttonClass);
+            // The dialog text can be visible before IDOK is usable, or while
+            // the dialog is being destroyed. A polling caller must be able to
+            // wait for readiness; confirmation still rechecks the full contract.
+            if (ok == IntPtr.Zero || buttonThread == 0 || buttonClass != "Button" || !visible || !enabled)
+            {
+                string pending = String.Format(
+                    "Regression prompt pending: dialog=0x{0:X}; IDOK=0x{1:X}; PID={2}; thread={3}; class={4}; visible={5}; enabled={6}",
+                    window.Handle.ToInt64(), ok.ToInt64(), buttonPid, buttonThread, buttonClass, visible, enabled);
+                if (pending != lastRegressionPromptPending)
+                {
+                    Console.WriteLine(pending);
+                    // Record all owned Button controls, including their IDs,
+                    // to distinguish delayed readiness from a different dialog.
+                    EnumChildWindows(window.Handle, (child, ignored) =>
+                    {
+                        uint childPid;
+                        if (GetWindowThreadProcessId(child, out childPid) != 0 &&
+                            childPid == processId && ClassName(child) == "Button")
+                            Console.WriteLine("  Regression prompt child ID=" + GetDlgCtrlID(child) + "; " +
+                                DescribeDiagnosticWindow(child, processId));
+                        return true;
+                    }, IntPtr.Zero);
+                    lastRegressionPromptPending = pending;
+                }
+                continue;
+            }
+            lastRegressionPromptPending = String.Empty;
             found = window.Handle;
         }
         return found;

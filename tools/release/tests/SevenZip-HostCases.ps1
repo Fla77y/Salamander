@@ -1107,6 +1107,10 @@ function Test-SevenZipDirectoryRecoveryRecordHost {
         $prefix = 'Copy Error | '
         if (-not $observed.StartsWith($prefix,[StringComparison]::Ordinal)) { throw "Unexpected terminal recovery title: $observed" }
         $message = $observed.Substring($prefix.Length)
+        # Acknowledgement was posted, not necessarily processed. The warning
+        # can still exist with a disabled IDOK; do not mistake it for the
+        # terminal refusal. Only the exact prior warning may be ignored.
+        if ($message.Replace("`r`n","`n") -ceq $warning) { return $false }
         if (-not $message.Contains('0x00000050',[StringComparison]::OrdinalIgnoreCase) -or
             -not $message.TrimEnd().EndsWith('Archive: selected destination has an unresolved recovery record',[StringComparison]::Ordinal)) {
             throw "Unexpected terminal recovery refusal: $observed"
