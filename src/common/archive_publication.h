@@ -96,26 +96,25 @@ auto CompleteArchivePublicationWithRollback(PublishFiles publishFiles, PublishMe
                                             RetireOriginals retireOriginals, Rollback rollback)
     -> decltype(publishFiles())
 {
+    // Keep the tested publication/retirement phase ordering in one place.
+    // Once retirement starts, no later exception may trigger rollback.
+    bool retirementStarted = false;
+    decltype(publishFiles()) error{};
     try
     {
-        const auto filesError = publishFiles();
-        if (filesError)
-        {
-            rollback();
-            return filesError;
-        }
-        const auto metadataError = publishMetadata();
-        if (metadataError)
-        {
-            rollback();
-            return metadataError;
-        }
+        error = CompleteArchivePublication(publishFiles, publishMetadata, [&]() {
+            retirementStarted = true;
+            return retireOriginals();
+        });
     }
     catch (...)
     {
-        rollback();
+        if (!retirementStarted)
+            rollback();
         throw;
     }
-    return retireOriginals();
+    if (error && !retirementStarted)
+        rollback();
+    return error;
 }
 } // namespace Salamander
