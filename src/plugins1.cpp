@@ -5040,50 +5040,50 @@ public:
         // stay visible on failure, but their originals remain recoverable.
         return Salamander::CompleteArchivePublication(
             [&]() -> DWORD {
-            for (auto& file : Files)
-            {
-                if (file.Skipped)
-                    continue;
-                if (file.Original != INVALID_HANDLE_VALUE)
+                for (auto& file : Files)
                 {
-                    const DWORD error = PublishReplacement(file, published);
-                    if (error != ERROR_SUCCESS)
-                        return error;
-                    FailureDetail = nullptr;
+                    if (file.Skipped)
+                        continue;
+                    if (file.Original != INVALID_HANDLE_VALUE)
+                    {
+                        const DWORD error = PublishReplacement(file, published);
+                        if (error != ERROR_SUCCESS)
+                            return error;
+                        FailureDetail = nullptr;
+                    }
+                    else
+                    {
+                        DWORD error = ERROR_SUCCESS;
+                        if (!Salamander::UnicodeFileOperationsDetail::TryRenameOpenFileNoOverwrite(
+                                file.Handle, file.Target, error))
+                            return error;
+                        file.Published = true;
+                        ++published;
+                    }
                 }
-                else
-                {
-                    DWORD error = ERROR_SUCCESS;
-                    if (!Salamander::UnicodeFileOperationsDetail::TryRenameOpenFileNoOverwrite(
-                            file.Handle, file.Target, error))
-                        return error;
-                    file.Published = true;
-                    ++published;
-                }
-            }
                 return ERROR_SUCCESS;
             },
             [&]() -> DWORD {
-            // Child file publication updates parent timestamps, so directory
-            // metadata belongs after the file commits, in reverse tree order.
-            for (auto dir = Directories.rbegin(); dir != Directories.rend(); ++dir)
-            {
-                const auto* member = dir->Metadata;
-                if (member == nullptr)
-                    continue;
-                if (member->LastWriteDefined && !SetFileTime(*dir->Handle, nullptr, nullptr, &member->LastWrite))
-                    return GetLastError();
-                if (member->AttributesDefined)
+                // Child file publication updates parent timestamps, so directory
+                // metadata belongs after the file commits, in reverse tree order.
+                for (auto dir = Directories.rbegin(); dir != Directories.rend(); ++dir)
                 {
-                    FILE_BASIC_INFO info{};
-                    info.FileAttributes = member->Attributes &
-                        (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_ARCHIVE);
-                    if (!info.FileAttributes)
-                        info.FileAttributes = FILE_ATTRIBUTE_NORMAL;
-                    if (!SetFileInformationByHandle(*dir->Handle, FileBasicInfo, &info, sizeof(info)))
+                    const auto* member = dir->Metadata;
+                    if (member == nullptr)
+                        continue;
+                    if (member->LastWriteDefined && !SetFileTime(*dir->Handle, nullptr, nullptr, &member->LastWrite))
                         return GetLastError();
+                    if (member->AttributesDefined)
+                    {
+                        FILE_BASIC_INFO info{};
+                        info.FileAttributes = member->Attributes &
+                            (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_ARCHIVE);
+                        if (!info.FileAttributes)
+                            info.FileAttributes = FILE_ATTRIBUTE_NORMAL;
+                        if (!SetFileInformationByHandle(*dir->Handle, FileBasicInfo, &info, sizeof(info)))
+                            return GetLastError();
+                    }
                 }
-            }
                 KeepDirectories = true;
                 return ERROR_SUCCESS;
             },
