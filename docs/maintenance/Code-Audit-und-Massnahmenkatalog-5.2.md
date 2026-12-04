@@ -67,7 +67,7 @@
 | [AUD-PLUGIN-REN-0001](#aud-plugin-ren-0001) | Batch-Renamer benötigt einen exakten W-Schnappschuss der Auswahl | P1 | IMPLEMENTED_UNVERIFIED | ADVANCED |
 | [AUD-PLUGIN-REN-0012](audit-5.2/Renamer-Regeln.md#aud-plugin-ren-0012) | Überlauf einer Regex-Gruppenreferenz kann einen falschen Capture adressieren | P1 | IMPLEMENTED_UNVERIFIED | STANDARD |
 | [AUD-PKG-0001](#aud-pkg-0001) | Release-Positivliste und tatsächlichen VM-Lieferumfang abnehmen | P0 | IMPLEMENTED_UNVERIFIED | ADVANCED |
-| [AUD-CACHE-0001](#aud-cache-0001) | Fehlgeschlagene Benachrichtigung blockiert weitere Bereinigungsaufträge | P2 | READY | STANDARD |
+| [AUD-CACHE-0001](#aud-cache-0001) | Fehlgeschlagene Benachrichtigung blockiert weitere Bereinigungsaufträge | P2 | IMPLEMENTED_UNVERIFIED | STANDARD |
 | [AUD-WORKER-0001](#aud-worker-0001) | Das Ziel ohne Stream-Unterstützung kann trotz benannter Quelldatenströme freigegeben werden | P0 | IMPLEMENTED_UNVERIFIED | STANDARD |
 | [AUD-WORKER-0002](#aud-worker-0002) | Permanentes rekursives Unicode-Löschen umgeht Originalfortschritt und Worker | P1 | IMPLEMENTED_UNVERIFIED | ADVANCED |
 | [AUD-GUI-0001](#aud-gui-0001) | WIC-Fehlerdiagnose meldet historische PictView-Helfer als fehlend | P2 | READY | SIMPLE |
@@ -724,6 +724,8 @@ Beide Hashes syntaktisch gültig (64 Hexzeichen); kein unabhängiger Zugriff auf
 <a id="aud-cache-0001"></a>
 
 ## AUD-CACHE-0001 – Fehlgeschlagene Benachrichtigung blockiert weitere Bereinigungsaufträge
+
+**04.12.2026 – J-20261204-09 (AUD-CACHE-0001 / QA-01 / QA-03 / MGMT-03; A0/A8/A10).** Fortsetzungsauftrag. Der Quellenvergleich mit `ee27d041a3be2f325f3776d2eee855618fbc8502` bestätigt, dass `CDeleteManager::AddFile` bei fehlendem HWND oder fehlgeschlagenem `PostMessage` trotzdem den Zustand „wartet auf Verarbeitung“ setzte. Der neue gemeinsam getestete Übergang in `src/common/delete_manager_notification.h` setzt den Zustand nach erfolgreichem Post unter der vorhandenen Critical Section. Ein Fehler protokolliert den Win32-Code und lässt den nächsten Auftrag einen neuen Post versuchen. Die Queue behält ihre Einträge, der Unload-Drain und die UI-Verarbeitung bleiben im bestehenden Ablauf. RED x64 Exit 1 mit dem alten Übergang und synthetisch fehlgeschlagenem Post. GREEN MSVC 14.44 x86/x64 bei Post-Fehler, fehlendem HWND, erfolgreichem Empfang am nachrichtenexklusiven Testfenster, Unterdrückung eines Duplikats und erneuter Benachrichtigung nach Drain. Neuer Test in Manager/Registry, 109 Quellen und Pläne 459/260/260/248 bestätigt. VS-2026-Hostbuilds mit isolierter Testkonfiguration Debug/Release × Win32/x64 und PowerShell-/VS-Projektverträge PASS. Produkt- und Test-SHA `ea9efb9a87c5ee4a0186f8ca56c8f8f41057dcd0`, NT 10.0.26300. Echter SDK-`ownDelete`-Hostfall einschließlich Plugin-Callback, realer Queueausführung und Unload bleibt ausstehend. Die vollständige Suite wurde wegen der bereits nachgewiesenen Umgebungsgrenzen nicht erneut begonnen.
 
 **CONFIRMED_STATIC · READY · P2 · mittleres Ressourcenrisiko · STANDARD · A0/A8 · QA-01, QA-03.** Quelle `8c136b618abe727e92243bd215941afb40bbdbb2`. Schätzung 1–2 Personentage, lokaler Zustandsübergang und ein nativer Regressionstest. Eigenständig bearbeitbar.
 
