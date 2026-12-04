@@ -454,7 +454,57 @@ if ($sessionSet.Contains('--test-all')) {
         if ($option -notin '--test-gui-manual','--diagnose-gui') { [void]$sessionSet.Add($option) }
     }
 }
+function Write-SessionReport {
+    [pscustomobject]@{
+        SourceHead=$sessionHead; TrackedTreeClean=($sessionDirty.Count -eq 0); DriverBlob=$sessionExpectedBlob
+        Experimental=$true; PlanEntries=$sessionPlan.Count
+        Passed=@($sessionResults | Where-Object Status -eq 'PASS').Count
+        Failed=@($sessionResults | Where-Object Status -eq 'FAIL').Count
+        Blocked=@($sessionResults | Where-Object Status -eq 'BLOCKED').Count
+        Starts=$sessionStarts.ToArray(); DurationMs=$sessionWatch.ElapsedMilliseconds
+        SessionError=$sessionFailure; Results=$sessionResults.ToArray()
+    } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $sessionReport -Encoding utf8
+}
+function Add-SessionResult([string]$Name,[string]$Status,[string]$Detail,[long]$Duration,[int]$CaseProcessId=0,[string]$Log='') {
+    $sessionResults.Add([pscustomobject]@{Name=$Name;Status=$Status;Detail=$Detail;DurationMs=$Duration;ProcessId=$CaseProcessId;Log=$Log})
+    Write-Host "$Status - $Name - $Detail ($Duration ms, PID $CaseProcessId)"
+    Write-SessionReport
+}
+
+function Test-SessionResultReporting {
+    # Use the actual result writer, in a local scope with an owned temp file.
+    $sessionReport = [IO.Path]::GetTempFileName()
+    try {
+        $sessionHead = 'self-check'
+        $sessionDirty = @()
+        $sessionPlan = @('pass','fail','blocked')
+        $sessionResults = [Collections.Generic.List[object]]::new()
+        $sessionStarts = [Collections.Generic.List[object]]::new()
+        $sessionWatch = [Diagnostics.Stopwatch]::StartNew()
+        $sessionFailure = ''
+        $originalProcessId = $PID
+        Add-SessionResult 'pass' PASS '' 12 12345 'pass.log'
+        Add-SessionResult 'fail' FAIL 'synthetic failure' 34 12345 'fail.log'
+        Add-SessionResult 'blocked' BLOCKED 'synthetic prerequisite' 0
+        $report = Get-Content -LiteralPath $sessionReport -Raw | ConvertFrom-Json
+        if ($PID -ne $originalProcessId -or $report.PlanEntries -ne 3 -or
+            $report.Passed -ne 1 -or $report.Failed -ne 1 -or $report.Blocked -ne 1 -or
+            @($report.Results).Count -ne 3 -or $report.Results[0].ProcessId -ne 12345 -or
+            $report.Results[0].DurationMs -ne 12 -or $report.Results[0].Log -cne 'pass.log' -or
+            $report.Results[1].Status -cne 'FAIL' -or $report.Results[1].ProcessId -ne 12345 -or
+            $report.Results[1].Detail -cne 'synthetic failure' -or
+            $report.Results[2].Status -cne 'BLOCKED' -or $report.Results[2].ProcessId -ne 0) {
+            throw 'Shared session result reporting regression.'
+        }
+    }
+    finally {
+        [IO.File]::Delete($sessionReport)
+    }
+    Write-Host 'PASS: session result reporting, JSON counters and process identities (synthetic cases).'
+}
+
 if ($sessionSet.Contains('--check')) {
+    Test-SessionResultReporting
     # Exercise both checkout styles independently of the current script EOL.
     foreach ($eol in @("`n", "`r`n")) {
         $actual = Replace-SessionLiteral "before`nold`nanchor`nafter" ("old"+$eol+"anchor") ("new"+$eol+"anchor")
@@ -564,22 +614,6 @@ if ($LASTEXITCODE -ne 0) { throw 'Cannot read source HEAD.' }
 $sessionDirty=@(& git -C $sessionRepo status --porcelain --untracked-files=no)
 if ($LASTEXITCODE -ne 0) { throw 'Cannot read working-tree status.' }
 $sessionOwnerProcess=[Diagnostics.Process]::GetCurrentProcess()
-function Write-SessionReport {
-    [pscustomobject]@{
-        SourceHead=$sessionHead; TrackedTreeClean=($sessionDirty.Count -eq 0); DriverBlob=$sessionExpectedBlob
-        Experimental=$true; PlanEntries=$sessionPlan.Count
-        Passed=@($sessionResults | Where-Object Status -eq 'PASS').Count
-        Failed=@($sessionResults | Where-Object Status -eq 'FAIL').Count
-        Blocked=@($sessionResults | Where-Object Status -eq 'BLOCKED').Count
-        Starts=$sessionStarts.ToArray(); DurationMs=$sessionWatch.ElapsedMilliseconds
-        SessionError=$sessionFailure; Results=$sessionResults.ToArray()
-    } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $sessionReport -Encoding utf8
-}
-function Add-SessionResult([string]$Name,[string]$Status,[string]$Detail,[long]$Duration,[int]$Pid=0,[string]$Log='') {
-    $sessionResults.Add([pscustomobject]@{Name=$Name;Status=$Status;Detail=$Detail;DurationMs=$Duration;ProcessId=$Pid;Log=$Log})
-    Write-Host "$Status - $Name - $Detail ($Duration ms, PID $Pid)"
-    Write-SessionReport
-}
 function Stop-OwnedSession($App) {
     if ($null -eq $App) { return }
     # The retained Process object belongs to Start-Process below. Never
