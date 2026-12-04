@@ -1196,9 +1196,6 @@ int CZipCommon::ReadCentralHeader(CFileHeader* fileHeader, LPQWORD offset,
     return 0;
 }
 
-// macro that makes reading extra headers more readable
-#define NEXT(t) *(t*)((char*)fileHeader + (iterator += sizeof(t), iterator - sizeof(t)))
-
 void CZipCommon::ProcessHeader(CFileHeader* fileHeader, CFileInfo* fileInfo)
 {
     CALL_STACK_MESSAGE_NONE // time-critical method
@@ -1229,12 +1226,9 @@ void CZipCommon::ProcessHeader(CFileHeader* fileHeader, CFileInfo* fileInfo)
     fileInfo->Flag = fileHeader->Flag;         //general purpose bit flag
     fileInfo->Method = fileHeader->Method;     //compression method
     fileInfo->Crc = fileHeader->Crc;           //crc-32
-    fileInfo->CompSize = fileHeader->CompSize; //compressed size
-    fileInfo->Size = fileHeader->Size;         //uncompressed size
     //fileInfo->NameLen = lstrlen(outFileHeader->Name);       //filename length
     //outFileHeader->ExtraLen = fileHeader.ExtraLen;     //extra field length
     //fileInfo->CommentLen = fileHeader.CommentLen; //file comment length
-    fileInfo->StartDisk = fileHeader->StartDisk; //disk number start
     fileInfo->InterAttr = fileHeader->InterAttr; //internal file attributes
     switch (fileHeader->Version >> 8)
     {
@@ -1255,55 +1249,22 @@ void CZipCommon::ProcessHeader(CFileHeader* fileHeader, CFileInfo* fileInfo)
         }
         fileInfo->FileAttr = fileHeader->ExternAttr & 0x0000FFFF;
     }
-    fileInfo->LocHeaderOffs = fileHeader->LocHeaderOffs + ExtraBytes;
     fileInfo->IsDir = fileHeader->ExternAttr & FILE_ATTRIBUTE_DIRECTORY;
 
-    // in case some of the values did not fit, try to find the Zip64 extra field
-    int expectedZip64Size = 0;
-    if (fileHeader->Size == 0xFFFFFFFF)
-        expectedZip64Size += 8;
-    if (fileHeader->CompSize == 0xFFFFFFFF)
-        expectedZip64Size += 8;
-    if (fileHeader->LocHeaderOffs == 0xFFFFFFFF)
-        expectedZip64Size += 8;
-    if (fileHeader->StartDisk == 0xFFFF)
-        expectedZip64Size += 4;
-    if (expectedZip64Size > 0)
+    Zip64::MemberFields member{fileHeader->Size, fileHeader->CompSize,
+                               fileHeader->LocHeaderOffs, fileHeader->StartDisk};
+    const char* extra = reinterpret_cast<const char*>(fileHeader + 1) + fileHeader->NameLen;
+    if (!Zip64::ResolveMemberFields({extra, fileHeader->ExtraLen}, ExtraBytes, member))
     {
-        unsigned iterator = sizeof(CFileHeader) + fileHeader->NameLen;
-
-        // locate the Zip64 extra header
-        BOOL found = FALSE;
-        while (iterator + 4 < sizeof(CFileHeader) + fileHeader->NameLen + fileHeader->ExtraLen)
-        {
-            if (NEXT(WORD) == ZIP64_HEADER_ID)
-            {
-                found = TRUE;
-                break;
-            }
-            iterator += NEXT(WORD);
-        }
-
-        // read the values from the header
-        if (found)
-        {
-            if (NEXT(WORD) >= expectedZip64Size)
-            {
-                if (fileInfo->Size == 0xFFFFFFFF)
-                    fileInfo->Size = NEXT(QWORD);
-                if (fileInfo->CompSize == 0xFFFFFFFF)
-                    fileInfo->CompSize = NEXT(QWORD);
-                if (fileInfo->LocHeaderOffs == 0xFFFFFFFF)
-                    fileInfo->LocHeaderOffs = NEXT(QWORD);
-                if (fileInfo->StartDisk == 0xFFFF)
-                    fileInfo->StartDisk = NEXT(DWORD);
-            }
-            else
-                TRACE_E("zip64 extra-field je prilis maly, poskozeny zip?");
-        }
-        else
-            TRACE_E("nenasli jsme zip64 extra-field, poskozeny zip?");
+        // Preserve the legacy handling of incomplete metadata while avoiding
+        // partial reads from later extra fields or from the file comment.
+        TRACE_E("invalid or missing ZIP64 member metadata");
+        member.HeaderOffset += ExtraBytes;
     }
+    fileInfo->Size = member.UnpackedSize;
+    fileInfo->CompSize = member.PackedSize;
+    fileInfo->LocHeaderOffs = member.HeaderOffset;
+    fileInfo->StartDisk = static_cast<int>(member.StartDisk);
 }
 
 bool CZipCommon::IsDirByHeader(CFileHeader* fileHeader)

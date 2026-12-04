@@ -3,6 +3,9 @@
 
 #pragma once
 
+#include <string_view>
+#include <type_traits>
+
 #pragma pack(push, 1)
 typedef struct
 {
@@ -91,5 +94,71 @@ EndRecordResult ReadEndRecord(Reader&& read, unsigned __int64 available, CZip64E
             return EndRecordResult::UnsupportedDirectoryEncoding;
     }
     return EndRecordResult::Complete;
+}
+
+struct MemberFields
+{
+    unsigned __int64 UnpackedSize;
+    unsigned __int64 PackedSize;
+    unsigned __int64 HeaderOffset;
+    unsigned __int32 StartDisk;
+};
+
+// APPNOTE 4.5.3: fields appear in order only when the corresponding
+// central-directory field is saturated. Publish all resolved values together.
+inline bool ResolveMemberFields(std::string_view extra, unsigned __int64 prefixSize, MemberFields& member)
+{
+    constexpr unsigned sizeMarker = 0xFFFFFFFF;
+    constexpr unsigned diskMarker = 0xFFFF;
+    constexpr unsigned zip64Tag = 0x0001;
+    auto resolved = member;
+    if (member.UnpackedSize == sizeMarker || member.PackedSize == sizeMarker ||
+        member.HeaderOffset == sizeMarker || member.StartDisk == diskMarker)
+    {
+        const auto readWord = [](const char* bytes) {
+            return static_cast<unsigned char>(bytes[0]) |
+                   (static_cast<unsigned char>(bytes[1]) << 8);
+        };
+        bool found = false;
+        while (extra.size() >= 4)
+        {
+            const unsigned tag = readWord(extra.data());
+            const unsigned length = readWord(extra.data() + 2);
+            extra.remove_prefix(4);
+            if (length > extra.size())
+                return false;
+            if (tag == zip64Tag)
+            {
+                extra = extra.substr(0, length);
+                found = true;
+                break;
+            }
+            extra.remove_prefix(length);
+        }
+        if (!found)
+            return false;
+
+        const auto resolve = [&extra](auto& value, unsigned marker) {
+            if (value != marker)
+                return true;
+            if (extra.size() < sizeof(value))
+                return false;
+            using Value = std::remove_reference_t<decltype(value)>;
+            value = 0;
+            for (unsigned index = 0; index < sizeof(Value); ++index)
+                value |= static_cast<Value>(static_cast<unsigned char>(extra[index])) << (8 * index);
+            extra.remove_prefix(sizeof(Value));
+            return true;
+        };
+        if (!resolve(resolved.UnpackedSize, sizeMarker) || !resolve(resolved.PackedSize, sizeMarker) ||
+            !resolve(resolved.HeaderOffset, sizeMarker) || !resolve(resolved.StartDisk, diskMarker))
+            return false;
+    }
+
+    if (resolved.HeaderOffset > ~0ULL - prefixSize)
+        return false;
+    resolved.HeaderOffset += prefixSize;
+    member = resolved;
+    return true;
 }
 } // namespace Zip64

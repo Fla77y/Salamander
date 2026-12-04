@@ -102,6 +102,52 @@ static bool Zip64EndRecord_ReadsOnlyItsDeclaredFixedRecords()
            reads == 2;
 }
 
+static bool Zip64MemberFields_RelocatesTheResolvedHeaderOffset()
+{
+    const char fields[] = {
+        0x55, 0x54, 1, 0, 0,  // Unrelated field precedes the ZIP64 record.
+        1, 0, 8, 0, 0x20, 0, 0, 0, 1, 0, 0, 0
+    };
+    Zip64::MemberFields member{42, 17, 0xFFFFFFFF, 0};
+
+    const bool resolved = Zip64::ResolveMemberFields({fields, sizeof(fields)}, 512, member);
+
+    return resolved && member.HeaderOffset == 0x100000220ULL &&
+           member.UnpackedSize == 42 && member.PackedSize == 17 && member.StartDisk == 0;
+}
+
+static bool Zip64MemberFields_ReadsOnlyFieldsMarkedInTheCentralHeader()
+{
+    const char fields[] = {1, 0, 12, 0, 0x10, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0};
+    Zip64::MemberFields member{42, 0xFFFFFFFF, 32, 0xFFFF};
+
+    const bool resolved = Zip64::ResolveMemberFields({fields, sizeof(fields)}, 512, member);
+
+    return resolved && member.UnpackedSize == 42 && member.PackedSize == 0x200000010ULL &&
+           member.HeaderOffset == 544 && member.StartDisk == 3;
+}
+
+static bool Zip64MemberFields_WhenARequiredFieldIsMissing_LeavesTheInputIntact()
+{
+    const char fields[] = {1, 0, 8, 0, 0x10, 0, 0, 0, 2, 0, 0, 0};
+    Zip64::MemberFields member{0xFFFFFFFF, 27, 0xFFFFFFFF, 0};
+
+    const bool resolved = Zip64::ResolveMemberFields({fields, sizeof(fields)}, 512, member);
+
+    return !resolved && member.UnpackedSize == 0xFFFFFFFF && member.PackedSize == 27 &&
+           member.HeaderOffset == 0xFFFFFFFF && member.StartDisk == 0;
+}
+
+static bool Zip64MemberFields_WithoutMarkers_RelocatesTheClassicOffset()
+{
+    Zip64::MemberFields member{42, 17, 32, 0};
+
+    const bool resolved = Zip64::ResolveMemberFields({}, 512, member);
+
+    return resolved && member.HeaderOffset == 544 && member.UnpackedSize == 42 &&
+           member.PackedSize == 17 && member.StartDisk == 0;
+}
+
 static bool ZipUnicodePathExtra_SelectsOnlyMatchingVersionOneData()
 {
     const std::string raw = "123456789"; // Standard CRC-32 check value: CBF43926.
@@ -140,6 +186,15 @@ static bool ZipUnicodePathExtra_SelectsOnlyMatchingVersionOneData()
 
 int main()
 {
+    if (!Zip64MemberFields_RelocatesTheResolvedHeaderOffset() ||
+        !Zip64MemberFields_ReadsOnlyFieldsMarkedInTheCentralHeader() ||
+        !Zip64MemberFields_WhenARequiredFieldIsMissing_LeavesTheInputIntact() ||
+        !Zip64MemberFields_WithoutMarkers_RelocatesTheClassicOffset())
+    {
+        std::fputs("FAIL: ZIP64 member header offset was not resolved before relocation\n", stderr);
+        return 13;
+    }
+    std::puts("PASS: ZIP64 member header offset is resolved before relocation");
     if (!ZipUnicodePathExtra_SelectsOnlyMatchingVersionOneData())
     {
         std::fputs("FAIL: the ZIP Unicode Path extra was not validated and selected correctly\n", stderr);
