@@ -34,6 +34,10 @@ $sessionDriverRoot = Split-Path -Parent $sessionDriver
 $sessionExpectedBlob = '08d8b8640595a30e29caa804af1d4d6c5416aa6b'
 
 function Replace-SessionLiteral([string]$Text,[string]$Old,[string]$New) {
+    # Get-SessionDriver normalizes the source to LF. Multiline literals in
+    # this script can still contain CRLF after a Windows Git checkout.
+    $Old = $Old.Replace("`r`n", "`n")
+    $New = $New.Replace("`r`n", "`n")
     $i = $Text.IndexOf($Old,[StringComparison]::Ordinal)
     if ($i -lt 0 -or $Text.IndexOf($Old,$i+$Old.Length,[StringComparison]::Ordinal) -ge 0) {
         throw 'Shared session adapter anchor missing or ambiguous; review the driver before reuse.'
@@ -451,6 +455,21 @@ if ($sessionSet.Contains('--test-all')) {
     }
 }
 if ($sessionSet.Contains('--check')) {
+    # Exercise both checkout styles independently of the current script EOL.
+    foreach ($eol in @("`n", "`r`n")) {
+        $actual = Replace-SessionLiteral "before`nold`nanchor`nafter" ("old"+$eol+"anchor") ("new"+$eol+"anchor")
+        if ($actual -cne "before`nnew`nanchor`nafter") { throw 'Shared session literal EOL regression.' }
+        foreach ($invalid in @('missing', "old${eol}anchor")) {
+            $rejected = $false
+            try { $null = Replace-SessionLiteral "old`nanchor`nold`nanchor" $invalid 'replacement' }
+            catch {
+                if ($_.Exception.Message -notlike 'Shared session adapter anchor missing or ambiguous*') { throw }
+                $rejected = $true
+            }
+            if (-not $rejected) { throw 'Shared session literal accepted a missing or ambiguous anchor.' }
+        }
+    }
+    Write-Host 'PASS: literal replacement with LF/CRLF and missing/ambiguous anchors.'
     $null=Get-SessionDriver
     $renamer=@(Get-ValidatedCases RenamerHostCase)
     $seven=@(Get-ValidatedCases SevenZipHostCase)
