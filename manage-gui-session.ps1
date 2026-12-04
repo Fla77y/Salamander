@@ -416,7 +416,7 @@ $sessionAliases=[ordered]@{
     '--test-plugin-renamer'=@('--test-gui-renamer')
     '--test-plugin-zip'=@('--test-gui-zip-host','--test-gui-zip-mutation')
     '--test-plugin-7z'=@('--test-gui-7zip-host')
-    '--test-plugin-pictview'=@('--test-pictview-host')
+    '--test-plugin-pictview'=@('--test-pictview-window','--test-pictview-host')
 }
 $sessionSupported=@($sessionSingles.Keys)+$sessionGroups
 $sessionKnown=$sessionSupported+@($sessionBlocked.Keys)+@($sessionAliases.Keys)
@@ -479,13 +479,13 @@ foreach ($mode in $sessionModes) {
         foreach ($case in @('None','ZipCrypto')) { Add-SessionCase $mode "$mode ZIP Deflate $case" @{ZipHostEncryption=$case} }
     }
     if ($sessionSet.Contains('--test-gui-zip-mutation')) {
-        foreach ($case in Get-ValidatedCases ZipHostMutation) { Add-SessionCase $mode "$mode ZIP $case" @{ZipHostEncryption='None';ZipHostMutation=$case} }
+        foreach ($case in @(Get-ValidatedCases ZipHostMutation)) { Add-SessionCase $mode "$mode ZIP $case" @{ZipHostEncryption='None';ZipHostMutation=$case} }
     }
     if ($sessionSet.Contains('--test-gui-7zip-host')) {
-        foreach ($case in Get-ValidatedCases SevenZipHostCase) { Add-SessionCase $mode "$mode 7-Zip $case" @{ZipHostEncryption='None';SevenZipHostCase=$case} }
+        foreach ($case in @(Get-ValidatedCases SevenZipHostCase)) { Add-SessionCase $mode "$mode 7-Zip $case" @{ZipHostEncryption='None';SevenZipHostCase=$case} }
     }
     if ($sessionSet.Contains('--test-gui-renamer')) {
-        foreach ($case in Get-ValidatedCases RenamerHostCase) { Add-SessionCase $mode "$mode Renamer $case" @{RenamerHostCase=$case} }
+        foreach ($case in @(Get-ValidatedCases RenamerHostCase)) { Add-SessionCase $mode "$mode Renamer $case" @{RenamerHostCase=$case} }
     }
     if ($sessionSet.Contains('--test-recycle-restore')) {
         Add-SessionCase $mode "$mode Recycle restore short file" @{ShortUnicodeRecycleOnly=$true;VerifyRecycleRestore=$true}
@@ -499,6 +499,7 @@ foreach ($mode in $sessionModes) {
 }
 if ($sessionPlan.Count -eq 0) { throw 'No GUI tests selected.' }
 if ($sessionSet.Contains('--list')) {
+    $null=Get-SessionDriver
     foreach ($case in $sessionPlan) {
         if ($case.Blocked) { Write-Host "BLOCKED: $($case.Name) - $($case.Blocked)" }
         else { Write-Host "PLANNED: $($case.Name)" }
