@@ -13,6 +13,7 @@
 #include "7zthreads.h"
 #include "dialogs.h" // PASSWORD_LEN shared with WM_7ZIP_PASSWORD and CEnterPasswordDialog
 #include "FStreams.h"
+#include "mutation_metadata.h"
 #include "../../common/win32_long_path.h"
 #include "../../common/legacy_archive_panel_path.h"
 #include <map>
@@ -1445,57 +1446,72 @@ int C7zClient::GetArchiveItemList(IInArchive* archive, TIndirectArray<CArchiveIt
     *archiveItems = NULL;
     *numItems = 0;
     UINT32 itemCount = 0;
-    if (archive->GetNumberOfItems(&itemCount) != S_OK || itemCount > INT_MAX)
+    if (!archive || archive->GetNumberOfItems(&itemCount) != S_OK || itemCount > INT_MAX ||
+        static_cast<UINT64>(itemCount) * sizeof(CArchiveItem*) > SIZE_MAX)
     {
         Error(IDS_ERROR);
         return OPER_CANCEL;
     }
 
-    TIndirectArray<CArchiveItem>* items = new TIndirectArray<CArchiveItem>(itemCount, 20, dtDelete);
-    if (items == NULL)
+    try
     {
-        Error(IDS_INSUFFICIENT_MEMORY);
-        return OPER_CANCEL;
-    }
-
-    int i;
-    for (i = 0; i < (signed)itemCount; i++)
-    {
-        NWindows::NCOM::CPropVariant propVariant;
-        // path
-        archive->GetProperty(i, kpidPath, &propVariant);
-        UString path;
-        path = propVariant.bstrVal;
-
-        // Modification Time
-        archive->GetProperty(i, kpidMTime, &propVariant);
-        FILETIME lastWrite = propVariant.filetime;
-
-        // attributes
-        archive->GetProperty(i, kpidAttrib, &propVariant);
-        DWORD attr = propVariant.ulVal;
-
-        // is dir
-        archive->GetProperty(i, kpidIsDir, &propVariant);
-        bool isDir = VARIANT_BOOLToBool(propVariant.boolVal);
-
-        archive->GetProperty(i, kpidSize, &propVariant);
-        UINT64 size;
-        ::ConvertPropVariantToUInt64(propVariant, size);
-
-        CArchiveItem* ai = new CArchiveItem(i, path, size, attr, lastWrite, isDir);
-        if (ai == NULL)
+        // A zero-entry archive is valid. The legacy array requires a positive
+        // initial capacity, and it can report allocation errors without throwing.
+        std::unique_ptr<TIndirectArray<CArchiveItem>> items(
+            new TIndirectArray<CArchiveItem>(itemCount ? static_cast<int>(itemCount) : 1, 20, dtDelete));
+        if (!items || !items->IsGood())
         {
             Error(IDS_INSUFFICIENT_MEMORY);
             return OPER_CANCEL;
         }
-        items->Add(ai);
+
+        for (UINT32 i = 0; i < itemCount; ++i)
+        {
+            using Property = Salamander::ArchiveMutationProperty;
+            Salamander::ArchiveMutationMetadata metadata;
+            const bool valid = Salamander::ReadArchiveMutationMetadata<NWindows::NCOM::CPropVariant>(
+                [&](Property property, NWindows::NCOM::CPropVariant& value) -> HRESULT
+                {
+                    switch (property)
+                    {
+                    case Property::Path: return archive->GetProperty(i, kpidPath, &value);
+                    case Property::ModificationTime: return archive->GetProperty(i, kpidMTime, &value);
+                    case Property::Attributes: return archive->GetProperty(i, kpidAttrib, &value);
+                    case Property::Directory: return archive->GetProperty(i, kpidIsDir, &value);
+                    case Property::Size: return archive->GetProperty(i, kpidSize, &value);
+                    }
+                    return E_INVALIDARG;
+                }, metadata);
+            if (!valid)
+            {
+                SysError(IDS_ERROR, ERROR_INVALID_DATA);
+                return OPER_CANCEL;
+            }
+
+            std::unique_ptr<CArchiveItem> item(new CArchiveItem(i, UString(metadata.Path.c_str()),
+                metadata.Size, metadata.Attributes, metadata.LastWrite, metadata.IsDirectory));
+            if (!item || items->Add(item.get()) != static_cast<int>(i))
+            {
+                Error(IDS_INSUFFICIENT_MEMORY);
+                return OPER_CANCEL;
+            }
+            item.release();
+        }
+
+        *numItems = itemCount;
+        *archiveItems = items.release();
+        return OPER_OK;
     }
-
-    *numItems = itemCount;
-    *archiveItems = items;
-
-    return OPER_OK;
+    catch (const std::bad_alloc&)
+    {
+        Error(IDS_INSUFFICIENT_MEMORY);
+        return OPER_CANCEL;
+    }
+    catch (...)
+    {
+        SysError(IDS_ERROR, ERROR_INVALID_DATA);
+        return OPER_CANCEL;
+    }
 } /* C7zClient::GetArchiveItemList */
 
 //
@@ -2082,9 +2098,16 @@ int C7zClient::Update(CSalamanderForOperationsAbstract* salamander, const char* 
             throw OPER_CANCEL;
         }
 
-        // size is the number of items in the archive + the number of items being added
-        updateList = new TIndirectArray<CUpdateInfo>(numItems + fileList->Count, 20, dtDelete);
-        if (updateList == NULL)
+        // Reject unrepresentable capacity before adding the two counts.
+        if (fileList->Count < 0 || numItems > static_cast<UINT32>(INT_MAX - fileList->Count) ||
+            (static_cast<UINT64>(numItems) + static_cast<UINT64>(fileList->Count)) * sizeof(CUpdateInfo*) > SIZE_MAX)
+        {
+            SysError(IDS_ERROR, ERROR_INVALID_DATA);
+            throw OPER_CANCEL;
+        }
+        const int capacity = static_cast<int>(numItems) + fileList->Count;
+        updateList = new TIndirectArray<CUpdateInfo>(capacity > 0 ? capacity : 1, 20, dtDelete);
+        if (updateList == NULL || !updateList->IsGood())
         {
             Error(IDS_INSUFFICIENT_MEMORY);
             throw OPER_CANCEL;

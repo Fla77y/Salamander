@@ -662,6 +662,12 @@
       "Reason": ""
     },
     {
+      "Path": "tools/tests/archive_mutation_metadata.cpp",
+      "Kind": "Automatic",
+      "Owner": "tools/Manage-Salamander.ps1",
+      "Reason": "7-Zip mutation metadata: exact UTF-16, property failures and typed validation before accepting any member."
+    },
+    {
       "Path": "tools/tests/archive_rollback.cpp",
       "Kind": "Automatic",
       "Owner": "tools/Manage-Salamander.ps1",
