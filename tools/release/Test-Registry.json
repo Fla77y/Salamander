@@ -656,6 +656,12 @@
       "Reason": ""
     },
     {
+      "Path": "tools/tests/archive_publication.cpp",
+      "Kind": "Automatic",
+      "Owner": "tools/Manage-Salamander.ps1",
+      "Reason": ""
+    },
+    {
       "Path": "tools/release/tests/Test-EnvironmentPreflightContract.ps1",
       "Kind": "Automatic",
       "Owner": "tools/Manage-Salamander.ps1",
