@@ -468,6 +468,21 @@ public static class SalamanderGuiNative
         return caption.ToString();
     }
 
+    // Read-only failure snapshot; no activation, messages or input are sent.
+    // Foreign foreground windows are identified without reading their captions.
+    public static string DescribeDiagnosticWindow(IntPtr window, uint expectedPid)
+    {
+        if (window == IntPtr.Zero) return "HWND=<none>";
+        uint pid;
+        uint thread = GetWindowThreadProcessId(window, out pid);
+        if (thread == 0) return String.Format("HWND=0x{0:X}; no longer valid", window.ToInt64());
+        string title = pid == expectedPid ? GetWindowCaption(window).Replace('\r', ' ').Replace('\n', ' ') : "<foreign>";
+        return String.Format(
+            "HWND=0x{0:X}; PID={1}; thread={2}; class={3}; visible={4}; enabled={5}; hung={6}; owner=0x{7:X}; title={8}",
+            window.ToInt64(), pid, thread, ClassName(window), IsWindowVisible(window),
+            IsWindowEnabled(window), IsHungAppWindow(window), GetWindow(window, 4).ToInt64(), title);
+    }
+
     public static bool MatchesDialogTitle(string title, string expected)
     {
         return title == expected || title == "[#] " + expected + " [#]";
@@ -2740,6 +2755,27 @@ function Get-ProcessWindowSummary {
             $window.Handle.ToInt64(), $window.Visible, $title
     }
     return ($descriptions -join '; ')
+}
+
+# Capture the failure state before fixture cleanup or focus recovery.
+function Write-GuiWindowDiagnostics {
+    param([uint32]$OwnerProcessId,[IntPtr]$ExpectedMainWindow)
+
+    try {
+        $foreground = [SalamanderGuiNative]::GetForegroundWindow()
+        Write-Host "GUI diagnostics: UTC=$([DateTime]::UtcNow.ToString('o')); PID=$OwnerProcessId"
+        Write-Host ('  Foreground: ' + [SalamanderGuiNative]::DescribeDiagnosticWindow($foreground, $OwnerProcessId))
+        Write-Host ('  Expected main: ' + [SalamanderGuiNative]::DescribeDiagnosticWindow($ExpectedMainWindow, $OwnerProcessId))
+        if ($ExpectedMainWindow -ne [IntPtr]::Zero) {
+            Write-Host ('  Input: ' + [SalamanderGuiNative]::GetInputFocusSummary($ExpectedMainWindow, $OwnerProcessId))
+        }
+        $windows = [SalamanderGuiNative]::GetProcessWindows($OwnerProcessId)
+        if ($windows.Count -eq 0) { Write-Host '  No process top-level windows.' }
+        foreach ($window in $windows) {
+            Write-Host ('  Top-level: ' + [SalamanderGuiNative]::DescribeDiagnosticWindow($window.Handle, $OwnerProcessId))
+        }
+    }
+    catch { Write-Warning "GUI window diagnostics unavailable: $($_.Exception.Message)" }
 }
 
 function Get-ProcessThreadSummary {
@@ -6302,6 +6338,9 @@ try {
 catch {
     Write-Warning "GUI integration FAILED: $($_.Exception.Message)"
     $primaryGuiFailure = $_.Exception.Message
+    if ($null -ne $process) {
+        Write-GuiWindowDiagnostics -OwnerProcessId ([uint32]$process.Id) -ExpectedMainWindow $mainWindowHandle
+    }
     if ($null -ne $findClipboardMapping) {
         try {
             $seqBefore = [SalamanderGuiNative]::GetClipboardSequenceNumber()
