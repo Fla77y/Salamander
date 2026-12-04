@@ -1867,6 +1867,8 @@ Technische Maßnahmen: [AUD-FIND-0001](Code-Audit-und-Massnahmenkatalog-5.2.md#a
   Fokus und Shortcut-Treue; kein Ersatzdialog.
 
 ### [ ] FIND-05 – Nebenläufigkeit und Fehlerpfade (**P2**, OFFEN)
+
+J-20261204-17 / AUD-FIND-0003: Besitzende Ignore-Snapshots je Suchwurzel und synchronisierte Veröffentlichung. Quellen-RED/GREEN, native x86/x64-Prüfung, vier VS-2026-Hostbuilds und Originaldialogfälle Baseline/UnicodeRootIgnore in Debug und Release x64 mit Workspace-TEMP auf `158258b366c2bca1e322618b50a33c96b543c74a` belegt. Produkt und Tests sind bei der Übernahme `81123da44def06c7c26ff9c8e44e1d9dadd263cd` identisch. Worker-Fehlerinjektion und Parallel-GUI-Matrix bleiben offen.
 - **Fälle:** Cancel während Enumeration/Content-Grep/Regex,
   Dateiänderung zwischen Suche und Aktion, Junction-Zyklus,
   Access Denied, gesperrte Quelle, verschwindender Netzwerkpfad.
