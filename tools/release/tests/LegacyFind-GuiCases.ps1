@@ -1490,6 +1490,24 @@ function Test-LegacyFindUnicodeRootIgnore {
             'The Unicode root search returned the intended unignored subtree')
     }
 
+    $second = [IO.Directory]::CreateDirectory((Join-Path $Fixture '札幌-🧭')).FullName
+    foreach ($name in $subdirectories) {
+        $child = [IO.Directory]::CreateDirectory((Join-Path $second $name)).FullName
+        [IO.File]::WriteAllText((Join-Path $child 'second.txt'), 'second42')
+    }
+
+    $roots = @($directory.Replace(';',';;'), $second.Replace(';',';;')) -join ';'
+    Set-LegacyFindQuery -SearchRoot $roots -Mask '*.txt' -Recursive $true
+    Invoke-LegacyFindQuery -Expected 4 -Description 'Each root uses a complete Ignore Directory List'
+    $actual.Clear()
+    foreach ($row in 0..3) {
+        [void]$actual.Add((Read-LegacyFindResult -Index $row))
+    }
+    foreach ($name in 'visible-大阪','ignore-inactive') {
+        Assert-True ($actual.Contains((Join-Path $directory "$name\needle.txt")) -and
+            $actual.Contains((Join-Path $second "$name\second.txt"))) 'Both roots returned their exact unignored files'
+    }
+
     $explicit = Join-Path $directory 'ignore-active'
     Set-LegacyFindQuery -SearchRoot $explicit -Mask '*.txt' -Recursive $true
     Invoke-LegacyFindQuery -Expected 1 -Description 'An explicitly chosen root still overrides a matching Ignore rule'

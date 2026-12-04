@@ -6,6 +6,7 @@
 
 #include "common/legacy_find_utf16_identity.h"
 #include "common/legacy_find_masks.h"
+#include "common/legacy_find_ignore_rules.h"
 #include <vector>
 
 // structure for adding messages to the Find Log; sent as the message parameter
@@ -56,7 +57,6 @@ std::vector<std::wstring> GetFindTextHistory(std::wstring history[], int count, 
 extern char* FindGrepHistory[FIND_GREP_HISTORY_SIZE];
 
 extern BOOL FindManageInUse; // is the Manage dialog open?
-extern BOOL FindIgnoreInUse; // is the Ignore dialog open?
 
 BOOL InitializeFind();
 void ReleaseFind();
@@ -264,41 +264,25 @@ public:
     ~CFindIgnoreItem();
 };
 
-// The CFindIgnore object serves two purposes:
-// 1. A global object holding the list of paths editable in Find/Options/Ignore Directory List
-// 2. A temporary copy of this array for searching; it contains only enabled items, which are
-//    additionally adjusted (backslashes added) and qualified (CFindIgnoreItem::Type set)
+// A private editor list or the compiled rules for one search root.
 class CFindIgnore
 {
-protected:
     TIndirectArray<CFindIgnoreItem> Items;
+
+    BOOL Prepare(const Salamander::LegacyFindIgnoreRules& rules, DWORD& error);
 
 public:
     CFindIgnore();
 
-    BOOL Save(HKEY hKey);                   // saves the entire array
-    BOOL Load(HKEY hKey, DWORD cfgVersion); // loads the entire array
+    BOOL LoadPublishedRules();
+    BOOL CopyRules(Salamander::LegacyFindIgnoreRules& rules);
+    BOOL PreparePublishedRules(DWORD& error);
 
-    // called for the local copy of the object which is then used for searching
-    // must be called before calling Contains()
-    // copies items from 'source' and prepares them for search
-    // returns TRUE on success, otherwise FALSE
-    BOOL Prepare(CFindIgnore* source);
-
-    // returns TRUE if the list contains an item matching the 'path'
-    // only items with 'Enabled' == TRUE are evaluated
-    // returns FALSE if no such item is found
-    // Note: the method must receive the full path with a trailing slash
+    // The full path must have a trailing slash.
     BOOL Contains(std::wstring_view path, size_t startPathLen);
 
-    // adds the path only if it does not already exist in the list
-    BOOL AddUnique(BOOL enabled, const char* path);
-
 protected:
-    void DeleteAll();
     void Reset(); // clears existing items and adds default values
-
-    BOOL Load(CFindIgnore* source);
 
     int GetCount() { return Items.Count; }
     BOOL Add(BOOL enabled, const char* path);
@@ -309,6 +293,11 @@ protected:
 
     friend class CFindIgnoreDialog;
 };
+
+BOOL SaveFindIgnoreRules(HKEY hKey);
+BOOL LoadFindIgnoreRules(HKEY hKey, DWORD cfgVersion);
+BOOL AddFindIgnoreRule(const char* path);
+void PublishFindIgnoreRules(Salamander::LegacyFindIgnoreRules rules);
 
 //*********************************************************************************
 //
@@ -369,13 +358,13 @@ class CFindIgnoreDialog : public CCommonDialog
 protected:
     CEditListBox* EditLB;
     CFindIgnore* IgnoreList; // our working copy of the data
-    CFindIgnore* GlobalIgnoreList;
+    Salamander::LegacyFindIgnoreRules PendingRules; // validated before publication
     BOOL DisableNotification;
     HICON HChecked;
     HICON HUnchecked;
 
 public:
-    CFindIgnoreDialog(HWND hParent, CFindIgnore* globalIgnoreList);
+    explicit CFindIgnoreDialog(HWND hParent);
     ~CFindIgnoreDialog();
 
     virtual void Transfer(CTransferInfo& ti);
@@ -899,5 +888,4 @@ void SignalIsolatedFindCancellation();
 #endif
 
 extern CFindOptions FindOptions;
-extern CFindIgnore FindIgnore;
 extern CFindDialogQueue FindDialogQueue; // list of all Find dialogs

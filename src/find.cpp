@@ -19,7 +19,11 @@ char* FindGrepHistory[FIND_GREP_HISTORY_SIZE];
 static std::mutex FindTextHistoryMutex;
 
 CFindOptions FindOptions;
-CFindIgnore FindIgnore;
+static Salamander::LegacyFindIgnoreRules DefaultFindIgnoreRules()
+{
+    return {{true, "\\System Volume Information"}, {false, "Local Settings\\Temporary Internet Files"}};
+}
+static Salamander::LegacyFindIgnoreRuleStore FindIgnoreRules(DefaultFindIgnoreRules());
 CFindDialogQueue FindDialogQueue("Find Dialogs");
 
 HANDLE FindDialogContinue = NULL;
@@ -455,106 +459,132 @@ CFindIgnoreItem::~CFindIgnoreItem()
 CFindIgnore::CFindIgnore()
     : Items(5, 5)
 {
-    Reset();
 }
 
 void CFindIgnore::Reset()
 {
     Items.DestroyMembers();
-
-    Add(TRUE, "\\System Volume Information");
-    Add(FALSE, "Local Settings\\Temporary Internet Files");
+    for (const auto& rule : DefaultFindIgnoreRules())
+        Add(rule.Enabled, rule.Path.c_str());
 }
 
-BOOL CFindIgnore::Save(HKEY hKey)
+BOOL SaveFindIgnoreRules(HKEY hKey)
+try
 {
+    const auto rules = FindIgnoreRules.Snapshot();
     ClearKey(hKey);
 
-    HKEY subKey;
-    char buf[30];
-    int i;
-    for (i = 0; i < Items.Count; i++)
+    int index = 0;
+    for (const auto& rule : rules)
     {
-        itoa(i + 1, buf, 10);
-        if (CreateKey(hKey, buf, subKey))
+        HKEY subKey;
+        char buf[30];
+        itoa(++index, buf, 10);
+        if (!CreateKey(hKey, buf, subKey))
+            return FALSE;
+
+        SetValue(subKey, FINDIGNOREITEM_PATH_REG, REG_SZ, rule.Path.c_str(), -1);
+        if (!rule.Enabled)
         {
-            SetValue(subKey, FINDIGNOREITEM_PATH_REG, REG_SZ, Items[i]->Path, -1);
-            if (!Items[i]->Enabled) // save only when FALSE
-                SetValue(subKey, FINDIGNOREITEM_ENABLED_REG, REG_DWORD, &Items[i]->Enabled, sizeof(DWORD));
-            CloseKey(subKey);
+            const DWORD enabled = FALSE; // save only when disabled
+            SetValue(subKey, FINDIGNOREITEM_ENABLED_REG, REG_DWORD, &enabled, sizeof(enabled));
         }
-        else
-            break;
+        CloseKey(subKey);
     }
     return TRUE;
 }
-
-BOOL CFindIgnore::Load(HKEY hKey, DWORD cfgVersion)
+catch (const std::bad_alloc&)
 {
+    TRACE_E(LOW_MEMORY);
+    return FALSE;
+}
+
+BOOL LoadFindIgnoreRules(HKEY hKey, DWORD cfgVersion)
+try
+{
+    Salamander::LegacyFindIgnoreRules rules;
     HKEY subKey;
     char buf[30];
-    int i = 1;
+    int index = 1;
     strcpy(buf, "1");
-    Items.DestroyMembers();
     while (OpenKey(hKey, buf, subKey))
     {
-        CFindIgnoreItem* item = new CFindIgnoreItem;
-        if (item == NULL)
-        {
-            TRACE_E(LOW_MEMORY);
-            break;
-        }
         char path[MAX_PATH];
         if (!GetValue(subKey, FINDIGNOREITEM_PATH_REG, REG_SZ, path, MAX_PATH))
             path[0] = 0;
-        item->Path = DupStr(path);
-        if (!GetValue(subKey, FINDIGNOREITEM_ENABLED_REG, REG_DWORD, &item->Enabled, sizeof(DWORD)))
-            item->Enabled = TRUE; // saved only if it is FALSE
-        if (Configuration.ConfigVersion < 32)
-        {
-            // users were confused that this folder was not being searched
-            // so we keep it in the list, but clear the checkbox
-            // anyone who wants to can enable it
-            if (strcmp(item->Path, "Local Settings\\Temporary Internet Files") == 0)
-                item->Enabled = FALSE;
-        }
-        Items.Add(item);
-        if (!Items.IsGood())
-        {
-            Items.ResetState();
-            delete item;
-            break;
-        }
-        itoa(++i, buf, 10);
+        DWORD enabled = TRUE;
+        if (!GetValue(subKey, FINDIGNOREITEM_ENABLED_REG, REG_DWORD, &enabled, sizeof(enabled)))
+            enabled = TRUE; // saved only when disabled
         CloseKey(subKey);
+        // Keep this old default rule but clear its checkbox for migrated profiles.
+        if (cfgVersion < 32 && strcmp(path, "Local Settings\\Temporary Internet Files") == 0)
+            enabled = FALSE;
+        rules.push_back({enabled != FALSE, path});
+        itoa(++index, buf, 10);
     }
 
+    FindIgnoreRules.Replace(std::move(rules));
     return TRUE;
 }
-
-BOOL CFindIgnore::Load(CFindIgnore* source)
+catch (const std::bad_alloc&)
 {
-    Items.DestroyMembers();
-    int i;
-    for (i = 0; i < source->Items.Count; i++)
-    {
-        CFindIgnoreItem* item = source->At(i);
-        if (!Add(item->Enabled, item->Path))
+    TRACE_E(LOW_MEMORY);
+    return FALSE;
+}
+
+BOOL CFindIgnore::LoadPublishedRules()
+try
+{
+    for (const auto& rule : FindIgnoreRules.Snapshot())
+        if (!Add(rule.Enabled, rule.Path.c_str()))
             return FALSE;
-    }
     return TRUE;
 }
-
-BOOL CFindIgnore::Prepare(CFindIgnore* source)
+catch (const std::bad_alloc&)
 {
-    Items.DestroyMembers();
-    int i;
-    for (i = 0; i < source->Items.Count; i++)
+    TRACE_E(LOW_MEMORY);
+    return FALSE;
+}
+
+BOOL CFindIgnore::CopyRules(Salamander::LegacyFindIgnoreRules& rules)
+try
+{
+    Salamander::LegacyFindIgnoreRules copy;
+    copy.reserve(Items.Count);
+    for (int i = 0; i < Items.Count; ++i)
+        copy.push_back({At(i)->Enabled != FALSE, At(i)->Path});
+    rules.swap(copy);
+    return TRUE;
+}
+catch (const std::bad_alloc&)
+{
+    TRACE_E(LOW_MEMORY);
+    return FALSE;
+}
+
+void PublishFindIgnoreRules(Salamander::LegacyFindIgnoreRules rules)
+{
+    FindIgnoreRules.Replace(std::move(rules));
+}
+
+BOOL CFindIgnore::PreparePublishedRules(DWORD& error)
+try
+{
+    return Prepare(FindIgnoreRules.Snapshot(), error);
+}
+catch (const std::bad_alloc&)
+{
+    error = ERROR_NOT_ENOUGH_MEMORY;
+    return FALSE;
+}
+
+BOOL CFindIgnore::Prepare(const Salamander::LegacyFindIgnoreRules& rules, DWORD& error)
+{
+    for (const auto& rule : rules)
     {
-        CFindIgnoreItem* item = source->At(i);
-        if (item->Enabled) // we are only interested in enabled items
+        if (rule.Enabled)
         {
-            const char* path = item->Path;
+            const char* path = rule.Path.c_str();
             while (*path == ' ')
                 path++;
             CFindIgnoreItemType type = fiitRelative;
@@ -567,7 +597,7 @@ BOOL CFindIgnore::Prepare(CFindIgnore* source)
             char buff[3 * MAX_PATH];
             if (strlen(path) >= 2 * MAX_PATH)
             {
-                TRACE_E("CFindIgnore::Prepare() Path too long!");
+                error = ERROR_FILENAME_EXCED_RANGE;
                 return FALSE;
             }
             if (type == fiitFull)
@@ -587,16 +617,25 @@ BOOL CFindIgnore::Prepare(CFindIgnore* source)
             if (buff[strlen(buff) - 1] != '\\')
                 strcat(buff, "\\");
             if (!Add(TRUE, buff))
+            {
+                error = ERROR_NOT_ENOUGH_MEMORY;
                 return FALSE;
-            item = Items[Items.Count - 1];
+            }
+            auto* item = Items[Items.Count - 1];
             item->Type = type;
             const int units = MultiByteToWideChar(CP_ACP, MB_ERR_INVALID_CHARS, buff, -1, NULL, 0);
             if (units <= 0)
+            {
+                error = GetLastError();
                 return FALSE;
+            }
             item->PreparedPath.resize(units);
             if (MultiByteToWideChar(CP_ACP, MB_ERR_INVALID_CHARS, buff, -1,
                                     item->PreparedPath.data(), units) != units)
+            {
+                error = GetLastError();
                 return FALSE;
+            }
             item->PreparedPath.pop_back();
         }
     }
@@ -711,32 +750,28 @@ BOOL CFindIgnore::Add(BOOL enabled, const char* path)
     return TRUE;
 }
 
-BOOL CFindIgnore::AddUnique(BOOL enabled, const char* path)
+BOOL AddFindIgnoreRule(const char* path)
+try
 {
-    int len = (int)strlen(path);
-    if (len < 1)
+    if (*path == '\0')
         return FALSE;
-    if (path[len - 1] == '\\') // compare without trailing backslashes
-        len--;
-    int i;
-    for (i = 0; i < Items.Count; i++)
-    {
-        CFindIgnoreItem* item = Items[i];
-        int itemLen = (int)strlen(item->Path);
-        if (itemLen < 1)
-            continue;
-        if (item->Path[itemLen - 1] == '\\') // compare without a trailing backslash
-            itemLen--;
-        if (len != itemLen)
-            continue;
-        if (StrNICmp(path, item->Path, len) == 0)
-        {
-            item->Enabled = TRUE; // always enable this item
-            return TRUE;
-        }
-    }
-    // not found -- add it
-    return Add(enabled, path);
+
+    FindIgnoreRules.EnableOrAppend(path, [](std::string_view left, std::string_view right) {
+        if (right.empty())
+            return false;
+        if (left.back() == '\\')
+            left.remove_suffix(1);
+        if (right.back() == '\\')
+            right.remove_suffix(1);
+        return left.size() == right.size() &&
+               StrNICmp(left.data(), right.data(), static_cast<int>(left.size())) == 0;
+    });
+    return TRUE;
+}
+catch (const std::bad_alloc&)
+{
+    TRACE_E(LOW_MEMORY);
+    return FALSE;
 }
 
 BOOL CFindIgnore::Set(int index, BOOL enabled, const char* path)
@@ -2006,24 +2041,21 @@ try
         if (!data->StopSearch)
         {
             int i;
-            for (i = 0; i < data->Data->Count; i++)
+            for (i = 0; i < data->Data->Count && !data->StopSearch; i++)
             {
                 CSearchForData* query = data->Data->At(i);
-                // make a local copy of the ignore list, since it has to be processed anyway
-                // this also allows the user to edit the ignore list while the search is in progress
-                std::unique_ptr<CFindIgnore> ignoreList(new CFindIgnore);
-                if (ignoreList == NULL)
-                    TRACE_E(LOW_MEMORY); // the algorithm will run even without the ignore list
-                else
+                CFindIgnore ignoreList;
+                DWORD ignoreError = ERROR_SUCCESS;
+                if (!ignoreList.PreparePublishedRules(ignoreError))
                 {
-                    if (!ignoreList->Prepare(&FindIgnore))
-                        ignoreList.reset();
+                    char label[MAX_PATH];
+                    const bool hasLabel = TryFindTextToAnsi(query->Directory, label, _countof(label));
+                    ReportFindPathError(data, hasLabel ? label : NULL, ignoreError, false);
+                    continue;
                 }
 
                 SearchDirectory(query->Directory, query->MasksGroup, query->IncludeSubDirs, data,
-                                duplicateCandidates.get(), ignoreList.get());
-                if (data->StopSearch)
-                    break;
+                                duplicateCandidates.get(), &ignoreList);
             }
         }
         if (duplicateCandidates != NULL)

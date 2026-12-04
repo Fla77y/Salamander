@@ -21,11 +21,17 @@
 
 #include <Shlwapi.h>
 #include <algorithm>
+#include <atomic>
 
 
 
 BOOL FindManageInUse = FALSE;
-BOOL FindIgnoreInUse = FALSE;
+static std::atomic_bool FindIgnoreInUse{false};
+
+struct CFindIgnoreDialogUse
+{
+    ~CFindIgnoreDialogUse() { FindIgnoreInUse.store(false); }
+};
 
 //****************************************************************************
 //
@@ -3354,7 +3360,7 @@ try
                 // if the manage dialog is open, disable it in another window and also disable adding to the list
                 popup->EnableItem(CM_FIND_ADD_CURRENT, FALSE, !FindManageInUse);
                 popup->EnableItem(CM_FIND_MANAGE, FALSE, !FindManageInUse);
-                popup->EnableItem(CM_FIND_IGNORE, FALSE, !FindIgnoreInUse);
+                popup->EnableItem(CM_FIND_IGNORE, FALSE, !FindIgnoreInUse.load());
                 FindOptions.InitMenu(popup, !SearchInProgress, count);
                 break;
             }
@@ -3651,14 +3657,16 @@ try
 
         case CM_FIND_IGNORE:
         {
-            if (FindIgnoreInUse)
+            if (FindIgnoreInUse.exchange(true))
                 return 0;
-            FindIgnoreInUse = TRUE;
+            const CFindIgnoreDialogUse releaseOnReturn;
             TransferData(ttDataFromWindow);
-            CFindIgnoreDialog dlg(HWindow, &FindIgnore);
+            CFindIgnoreDialog dlg(HWindow);
             if (dlg.IsGood())
                 dlg.Execute();
-            FindIgnoreInUse = FALSE;
+            else
+                SalMessageBox(HWindow, GetErrorText(ERROR_NOT_ENOUGH_MEMORY), LoadStr(IDS_ERRORTITLE),
+                              MB_OK | MB_ICONEXCLAMATION);
             return 0;
         }
 
