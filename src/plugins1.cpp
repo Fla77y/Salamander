@@ -23,6 +23,7 @@
 #include "common/win32_owned_directory.h"
 #include "common/archive_publication.h"
 #include "common/win32_archive_publication.h"
+#include "common/win32_archive_recovery.h"
 #include <tuple>
 
 CPlugins Plugins;
@@ -4928,6 +4929,45 @@ public:
             if (error != ERROR_SUCCESS)
                 return error;
 
+        }
+
+        // Inspect each selected parent once, before acquiring overwrite
+        // locks or decoding bytes. Records are untrusted observations only.
+        // Never retire, restore or replace an object based on a record.
+        std::map<std::wstring, bool, OrdinalNameLess> inspectedParents;
+        for (const auto& file : Files)
+        {
+            const auto parent = file.Target.substr(0, file.Target.find_last_of(L'\\') + 1);
+            if (!inspectedParents.emplace(parent, true).second)
+                continue;
+            Salamander::ArchiveRecoveryInspection inspection;
+            FailureDetail = "Archive: inspect existing recovery records";
+            const DWORD error = Salamander::FindArchiveRecoveryConflict(parent,
+                [&](const std::wstring& name) -> const std::wstring* {
+                    const auto match = TargetNames.find(name);
+                    return match == TargetNames.end() ? nullptr : &match->first;
+                }, inspection);
+            if (error != ERROR_SUCCESS)
+                return error;
+            if (inspection.State != Salamander::ArchiveRecoveryState::None)
+            {
+                FailureDetail = "Archive: selected destination has an unresolved recovery record";
+                const std::wstring message = L"An earlier archive extraction left a recovery record.\n\n" +
+                    inspection.RecordPath + L"\n\nSelected destination:\n" + inspection.Target +
+                    L"\n\n" + Salamander::DescribeArchiveRecoveryState(inspection.State) +
+                    L"\n\nNo recovery files were changed. Inspect the record and files before retrying.";
+                MessageBoxW(operations ? operations->ProgressGetHWND() : nullptr,
+                    message.c_str(), L"Copy Error", MB_OK | MB_ICONWARNING);
+                return ERROR_FILE_EXISTS;
+            }
+            FailureDetail = nullptr;
+        }
+
+        for (DWORD i = 0; i < count; ++i)
+        {
+            const auto& target = Files[i].Target;
+            const std::wstring path(targets[i]);
+            DWORD error = ERROR_SUCCESS;
             if (GetFileAttributesW(target.c_str()) != INVALID_FILE_ATTRIBUTES)
             {
                 if (!operations || !archivePath)
