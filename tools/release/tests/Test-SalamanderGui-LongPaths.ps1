@@ -592,6 +592,75 @@ public static class SalamanderGuiNative
     }
 
 
+    // WM_ACTIVATE deliberately preserves EditMode (mainwnd3.cpp). The
+    // normal CEditLine VK_ESCAPE route returns focus to the active panel.
+    // Only the empty, closed command line of the verified test HWND may
+    // receive this single, synchronous, non-file-operation message.
+    private static bool IsVerifiedCommandLineFocus(IntPtr main, uint pid, uint thread,
+                                                   IntPtr combo, IntPtr edit)
+    {
+        uint mainPid, comboPid, editPid;
+        GuiThreadInfo info = new GuiThreadInfo();
+        info.cbSize = (uint)Marshal.SizeOf(typeof(GuiThreadInfo));
+        return pid != 0 && thread != 0 && main != IntPtr.Zero &&
+               combo != IntPtr.Zero && edit != IntPtr.Zero &&
+               GetWindowThreadProcessId(main, out mainPid) == thread && mainPid == pid &&
+               GetWindowThreadProcessId(combo, out comboPid) == thread && comboPid == pid &&
+               GetWindowThreadProcessId(edit, out editPid) == thread && editPid == pid &&
+               ClassName(main) == "SalamanderMainWindowVer25" &&
+               GetForegroundWindow() == main && IsWindowVisible(main) &&
+               IsWindowEnabled(main) && !IsHungAppWindow(main) &&
+               GetDlgItem(main, 955) == combo && // IDC_EDITWINDOW, resource.rh2
+               GetAncestor(combo, 1) == main && ClassName(combo) == "ComboBox" &&
+               GetAncestor(edit, 1) == combo && ClassName(edit) == "Edit" &&
+               IsWindowVisible(combo) && IsWindowEnabled(combo) &&
+               IsWindowVisible(edit) && IsWindowEnabled(edit) &&
+               GetGUIThreadInfo(thread, ref info) &&
+               info.hwndActive == main && info.hwndFocus == edit &&
+               info.hwndCapture == IntPtr.Zero && info.hwndMenuOwner == IntPtr.Zero &&
+               (info.flags & 0x1E) == 0; // no menu or move/size loop
+    }
+
+    public static bool TryLeaveEmptyCommandLine(IntPtr main, uint pid)
+    {
+        uint owner;
+        uint thread = GetWindowThreadProcessId(main, out owner);
+        if (thread == 0 || owner != pid || pid == 0)
+            return false;
+        GuiThreadInfo info = new GuiThreadInfo();
+        info.cbSize = (uint)Marshal.SizeOf(typeof(GuiThreadInfo));
+        if (!GetGUIThreadInfo(thread, ref info))
+            return false;
+        IntPtr combo = GetDlgItem(main, 955);
+        IntPtr edit = info.hwndFocus;
+        if (!IsVerifiedCommandLineFocus(main, pid, thread, combo, edit))
+            return false;
+
+        IntPtr dropped, length;
+        if (SendMessageTimeout(combo, 0x0157, UIntPtr.Zero, IntPtr.Zero,
+                               2, 750, out dropped) == IntPtr.Zero ||
+            SendMessageTimeout(edit, 0x000E, UIntPtr.Zero, IntPtr.Zero,
+                               2, 750, out length) == IntPtr.Zero ||
+            dropped != IntPtr.Zero || length != IntPtr.Zero)
+            throw new InvalidOperationException(
+                "Refusing command-line focus recovery: command history is open, text is nonempty or the read failed.");
+        if (!IsVerifiedCommandLineFocus(main, pid, thread, combo, edit) ||
+            (GetAsyncKeyState(0x10) & 0x8000) != 0 ||
+            (GetAsyncKeyState(0x11) & 0x8000) != 0 ||
+            (GetAsyncKeyState(0x12) & 0x8000) != 0)
+            throw new InvalidOperationException("Command-line focus changed or a modifier is held; no Escape sent.");
+
+        // CEditLine handles VK_ESCAPE in WM_KEYDOWN. Do not send global
+        // input or a translated WM_CHAR; never repeat on ambiguous timeout.
+        IntPtr ignored;
+        SetLastError(0);
+        if (SendMessageTimeout(edit, 0x0100, new UIntPtr(0x1B), new IntPtr(1),
+                               2, 5000, out ignored) == IntPtr.Zero)
+            throw new InvalidOperationException(
+                "Verified command-line Escape dispatch failed: " + Marshal.GetLastWin32Error());
+        return true;
+    }
+
     // Read the actual focused control in Salamander's UI thread, without
     // activating a window or changing its state.
     public static string GetInputFocusSummary(IntPtr mainWindow, uint expectedPid)
@@ -3095,12 +3164,11 @@ function Wait-ForGuiTitle {
            $TimeoutSeconds, $title, $owner, $thread, $windows, $chain)
 }
 
-# The clipboard path command can leave focus on Salamander's main HWND.
-# Salamander's WM_ACTIVATE/WA_ACTIVE handler calls FocusPanel(GetActivePanel()).
-# Use that native focus route once, then verify the actual IDC_FILES control
-# (950), the observed path and the absence of any modal dialog. Do not guess
-# which of the two file lists is active, or dispatch keyboard/file actions
-# while focus is unresolved.
+# The clipboard path command can leave focus on Salamander's main HWND or
+# command line. WM_ACTIVATE/WA_ACTIVE preserves EditMode by design; if that
+# route cannot restore focus, allow one targeted Escape to the verified
+# empty command line only. Always verify IDC_FILES (950), the observed path
+# and absence of a modal dialog before sending file-operation keys.
 function Restore-FilePanelFocus {
     param([Parameter(Mandatory)][string]$ExpectedPath)
 
@@ -3138,6 +3206,14 @@ function Restore-FilePanelFocus {
         throw "Salamander WM_ACTIVATE focus recovery failed (Win32 error $activationError). No keys were sent."
     }
 
+    $commandLineRecovery = $false
+    if (-not [SalamanderGuiNative]::IsFileListFocused(
+            $mainWindowHandle, [uint32]$process.Id) -and
+        [string]::IsNullOrEmpty((Get-TestDialog))) {
+        $commandLineRecovery = [SalamanderGuiNative]::TryLeaveEmptyCommandLine(
+            $mainWindowHandle, [uint32]$process.Id)
+    }
+
     $observedPath = '<unavailable>'
     $readError = '<none>'
     try { $observedPath = Read-PanelPath }
@@ -3148,15 +3224,21 @@ function Restore-FilePanelFocus {
     if (-not [SalamanderGuiNative]::IsFileListFocused(
             $mainWindowHandle, [uint32]$process.Id) -or
         $observedPath -cne $ExpectedPath -or
+        [SalamanderGuiNative]::GetForegroundWindow() -ne $mainWindowHandle -or
         -not [string]::IsNullOrEmpty($dialogAfter)) {
         $failureFormat = "File-panel focus recovery failed. Before=[{0}]; after=[{1}]; " +
                          "expected path='{2}'; observed path='{3}'; read error='{4}'; " +
-                         "dialog='{5}'. No keyboard or file-operation keys were sent."
+                         "dialog='{5}'; command-line Escape dispatched={6}. No file-operation keys were sent."
         throw ($failureFormat -f $focusBefore, $focusAfter, $ExpectedPath,
-               $observedPath, $readError, $dialogAfter)
+               $observedPath, $readError, $dialogAfter, $commandLineRecovery)
     }
 
-    Write-Host 'PASS: Verified file-panel keyboard focus restored through Salamander WM_ACTIVATE'
+    if ($commandLineRecovery) {
+        Write-Host 'PASS: Verified file-panel keyboard focus restored through the empty Salamander command line'
+    }
+    else {
+        Write-Host 'PASS: Verified file-panel keyboard focus restored through Salamander WM_ACTIVATE'
+    }
 }
 
 # Only the read-only SHORT baseline may recover foreground focus between
