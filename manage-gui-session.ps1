@@ -441,6 +441,7 @@ $sessionSingles=[ordered]@{
 }
 $sessionGroups=@('--test-gui-zip-host','--test-gui-zip-mutation','--test-gui-7zip-host','--test-gui-renamer','--test-recycle-restore')
 $sessionBlocked=[ordered]@{
+    '--test-gui-archive-recovery'='Dedicated recovery startup mode must run in a separate process; use manage.cmd --test-gui-archive-recovery'
     '--test-gui-large-unicode-copy'='Instrumented copy startup and independent checkpoints'
     '--test-gui-large-unicode-parent-copy'='Instrumented copy startup and independent checkpoints'
     '--test-gui-long-history'='Isolated configuration startup'
