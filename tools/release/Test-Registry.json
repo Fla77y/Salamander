@@ -710,6 +710,12 @@
       "Reason": ""
     },
     {
+      "Path": "tools/release/tests/Test-SalamanderArchiveRecoveryResolveGui.ps1",
+      "Kind": "Automatic",
+      "Owner": "tools/Manage-Salamander.ps1",
+      "Reason": ""
+    },
+    {
       "Path": "tools/release/tests/Test-EnvironmentPreflightContract.ps1",
       "Kind": "Automatic",
       "Owner": "tools/Manage-Salamander.ps1",
