@@ -483,6 +483,10 @@ function Start-SessionWorkerProcess([string[]]$Arguments,[hashtable]$Environment
     $info.RedirectStandardError=$true
     $info.StandardOutputEncoding=[Text.Encoding]::UTF8
     $info.StandardErrorEncoding=[Text.Encoding]::UTF8
+    # Without an explicit format, pwsh -EncodedCommand serializes redirected
+    # diagnostic streams as CLIXML. Both worker modes use plain-text pipes.
+    $info.ArgumentList.Add('-OutputFormat')
+    $info.ArgumentList.Add('Text')
     foreach ($argument in $Arguments) { $info.ArgumentList.Add($argument) }
     foreach ($key in $Environment.Keys) { $info.Environment[$key]=[string]$Environment[$key] }
     $worker=[Diagnostics.Process]::Start($info)
