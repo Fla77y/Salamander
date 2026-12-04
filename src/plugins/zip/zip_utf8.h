@@ -5,11 +5,59 @@
 #include <windows.h>
 #include <cstring>
 #include <cwchar>
+#include <optional>
 #include <string>
 #include <string_view>
 
 namespace ZipName
 {
+// APPNOTE 4.6.9: version 1 of the Unicode Path extra has the CRC-32 of
+// the raw filename and then its UTF-8 spelling. Return a borrowed byte view.
+// An engaged empty view means the explicitly declared name is unusable.
+template <class Crc32>
+std::optional<std::string_view> FindExplicitUtf8Name(std::string_view rawName, bool markedUtf8,
+                                                     std::string_view extraFields, Crc32 checksum)
+{
+    if (markedUtf8)
+        return rawName;
+
+    constexpr unsigned unicodePathTag = 0x7075;
+    constexpr std::size_t extraHeaderSize = 4;
+    constexpr std::size_t pathHeaderSize = 1 + sizeof(DWORD);
+    std::optional<DWORD> rawCrc;
+    std::optional<std::string_view> utf8Name;
+    while (extraFields.size() >= extraHeaderSize)
+    {
+        const auto* header = reinterpret_cast<const unsigned char*>(extraFields.data());
+        const unsigned tag = header[0] | (header[1] << 8);
+        const std::size_t length = header[2] | (header[3] << 8);
+        extraFields.remove_prefix(extraHeaderSize);
+        if (length > extraFields.size())
+            break;
+
+        const auto data = extraFields.substr(0, length);
+        if (tag == unicodePathTag && data.size() >= pathHeaderSize && data[0] == 1)
+        {
+            const auto* crc = reinterpret_cast<const unsigned char*>(data.data() + 1);
+            const DWORD fieldCrc = static_cast<DWORD>(crc[0]) |
+                                   (static_cast<DWORD>(crc[1]) << 8) |
+                                   (static_cast<DWORD>(crc[2]) << 16) |
+                                   (static_cast<DWORD>(crc[3]) << 24);
+            if (!rawCrc)
+                rawCrc = checksum(rawName);
+            if (*rawCrc == fieldCrc)
+            {
+                const auto name = data.substr(pathHeaderSize);
+                if (utf8Name && *utf8Name != name)
+                    return std::string_view{}; // Conflicting spellings for the same raw name.
+                utf8Name = name;
+            }
+        }
+        extraFields.remove_prefix(length);
+    }
+    return utf8Name;
+}
+
 inline int Utf8NameLength(const char* bytes, int length)
 {
     if (bytes == nullptr || length <= 0 ||

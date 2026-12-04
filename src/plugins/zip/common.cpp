@@ -1340,13 +1340,17 @@ try
     sour = (char*)fileHeader + sizeof(CFileHeader);
     size_t len = fileHeader->NameLen;
 
-    if (fileHeader->Flag & GPF_UTF8)
+    const auto utf8Name = ZipName::FindExplicitUtf8Name({sour, len}, (fileHeader->Flag & GPF_UTF8) != 0,
+        {sour + len, fileHeader->ExtraLen}, [](std::string_view name) {
+            return SalamanderGeneral->UpdateCrc32(name.data(), static_cast<DWORD>(name.size()), INIT_CRC);
+        });
+    if (utf8Name)
     {
         std::wstring path;
         bool directory;
         std::string exactEncoding;
-        if (!ZipName::DecodeExplicitUtf8Path(sour, static_cast<int>(len), path, directory) ||
-            !ZipName::ToLegacyNameExact(path, exactEncoding) || exactEncoding.size() > len)
+        if (!ZipName::DecodeExplicitUtf8Path(utf8Name->data(), static_cast<int>(utf8Name->size()), path, directory) ||
+            !ZipName::ToLegacyNameExact(path, exactEncoding) || exactEncoding.size() >= MAX_HEADER_SIZE)
             return -1; // Never publish or match a replacement-codepage name in the legacy route.
         memcpy(outputName, exactEncoding.c_str(), exactEncoding.size() + 1);
         if (directory)

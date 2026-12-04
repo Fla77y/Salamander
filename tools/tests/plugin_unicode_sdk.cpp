@@ -102,8 +102,50 @@ static bool Zip64EndRecord_ReadsOnlyItsDeclaredFixedRecords()
            reads == 2;
 }
 
+static bool ZipUnicodePathExtra_SelectsOnlyMatchingVersionOneData()
+{
+    const std::string raw = "123456789"; // Standard CRC-32 check value: CBF43926.
+    const std::string utf8 = "\xE6\x9D\xB1\xE4\xBA\xAC-\xF0\x9F\x98\x80.txt";
+    const char prefix[] = {0x75, 0x70, 20, 0, 1, 0x26, 0x39, static_cast<char>(0xf4), static_cast<char>(0xcb)};
+    std::string fields("\x55\x54\x01\x00\0", 5); // Another extra field first.
+    fields.append(prefix, sizeof(prefix));
+    fields += utf8;
+    const auto checksum = [&](std::string_view name) -> DWORD {
+        return name == raw ? 0xCBF43926 : 0;
+    };
+
+    const auto selected = ZipName::FindExplicitUtf8Name(raw, false, fields, checksum);
+    std::wstring name;
+    if (!selected || *selected != utf8 ||
+        !ZipName::DecodeExplicitUtf8(selected->data(), static_cast<int>(selected->size()), name) ||
+        name != L"\u6771\u4EAC-\U0001F600.txt")
+        return false;
+    if (ZipName::FindExplicitUtf8Name(raw, true, fields, checksum) != raw ||
+        ZipName::FindExplicitUtf8Name("renamed", false, fields, checksum) ||
+        ZipName::FindExplicitUtf8Name(raw, false, std::string_view(fields).substr(0, fields.size() - 1), checksum))
+        return false;
+
+    auto unknownVersion = fields;
+    unknownVersion[9] = 2;
+    if (ZipName::FindExplicitUtf8Name(raw, false, unknownVersion, checksum))
+        return false;
+
+    fields += fields.substr(5); // Identical copies agree on the Unicode path.
+    if (ZipName::FindExplicitUtf8Name(raw, false, fields, checksum) != utf8)
+        return false;
+    fields.back() = 'X';
+    const auto conflict = ZipName::FindExplicitUtf8Name(raw, false, fields, checksum);
+    return conflict && conflict->empty();
+}
+
 int main()
 {
+    if (!ZipUnicodePathExtra_SelectsOnlyMatchingVersionOneData())
+    {
+        std::fputs("FAIL: the ZIP Unicode Path extra was not validated and selected correctly\n", stderr);
+        return 12;
+    }
+    std::puts("PASS: ZIP Unicode Path extras are selected only with matching version and name CRC");
     if (!Zip64EndRecord_ReadsOnlyItsDeclaredFixedRecords())
     {
         std::fputs("FAIL: ZIP64 reader requested a wrong record size or accepted an incomplete record\n", stderr);
