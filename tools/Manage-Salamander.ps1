@@ -1211,6 +1211,16 @@ try {
                         }
                     }
                 }
+                if ($requestedSet.Contains('--test-gui-archive-recovery')) {
+                    $recoveryResolveTest = Join-Path $repository 'tools\release\tests\Test-SalamanderArchiveRecoveryResolveGui.ps1'
+                    $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
+                    foreach ($recoveryCase in @('Archive','Cancel','Occupied','MissingOriginal')) {
+                        Invoke-TestCase -Name "Archive recovery resolve $guiMode $recoveryCase" -RequiresGuiSafety -Action {
+                            Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-NonInteractive', '-File', $recoveryResolveTest,
+                                '-SalamanderExe', $testedExe, '-Case', $recoveryCase)
+                        }
+                    }
+                }
                 if ($requestedSet.Contains('--test-gui-7zip-host')) {
                     $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
                     $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
