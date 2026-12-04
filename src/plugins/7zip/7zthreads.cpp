@@ -15,7 +15,7 @@
 
 WNDPROC OldProgressDlgProc;
 
-CSalamanderForOperationsAbstract* Salamander;
+CSalamanderForOperationsAbstract* SalamanderOperations;
 
 LRESULT CALLBACK SubClassedProgressDlgProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
@@ -24,20 +24,20 @@ LRESULT CALLBACK SubClassedProgressDlgProc(HWND hWnd, UINT uMsg, WPARAM wParam, 
         switch (wParam)
         {
         case WM_7ZIP_PROGRESS:
-            if (!Salamander->ProgressSetSize(*(CQuadWord*)lParam, CQuadWord(-1, -1), TRUE))
+            if (!SalamanderOperations->ProgressSetSize(*(CQuadWord*)lParam, CQuadWord(-1, -1), TRUE))
             { // Canceled by the user
-                Salamander->ProgressDialogAddText(LoadStr(IDS_CANCELING_OPERATION), FALSE);
-                Salamander->ProgressEnableCancel(FALSE);
+                SalamanderOperations->ProgressDialogAddText(LoadStr(IDS_CANCELING_OPERATION), FALSE);
+                SalamanderOperations->ProgressEnableCancel(FALSE);
                 return E_ABORT;
             }
             return S_OK;
 
         case WM_7ZIP_SETTOTAL:
-            Salamander->ProgressSetTotalSize(*(CQuadWord*)lParam, CQuadWord(-1, -1));
+            SalamanderOperations->ProgressSetTotalSize(*(CQuadWord*)lParam, CQuadWord(-1, -1));
             return S_OK;
 
         case WM_7ZIP_ADDTEXT:
-            Salamander->ProgressDialogAddText((char*)lParam, TRUE); // Delayed paint to avoid slowdown from frequent refreshes
+            SalamanderOperations->ProgressDialogAddText((char*)lParam, TRUE); // Delayed paint to avoid slowdown from frequent refreshes
             return S_OK;
 
         case WM_7ZIP_CREATEFILE:
@@ -107,7 +107,7 @@ HRESULT LaunchAndDo7ZipTask(LPTHREAD_START_ROUTINE threadProc, LPVOID args)
 {
     if (OldProgressDlgProc)
         return HRESULT_FROM_WIN32(ERROR_BUSY);
-    HWND progressWindow = Salamander ? Salamander->ProgressGetHWND() : NULL;
+    HWND progressWindow = SalamanderOperations ? SalamanderOperations->ProgressGetHWND() : NULL;
     if (!progressWindow)
         return E_INVALIDARG;
 
@@ -188,7 +188,7 @@ HRESULT DoDecompress(CSalamanderForOperationsAbstract* salamander, CDecompressPa
 {
     if (OldProgressDlgProc)
         return HRESULT_FROM_WIN32(ERROR_BUSY);
-    Salamander = salamander;
+    SalamanderOperations = salamander;
     HRESULT result = LaunchAndDo7ZipTask(DecompressThreadProc, dpo);
 
     if (result == E_STOPEXTRACTION)
@@ -233,7 +233,7 @@ HRESULT DoUpdate(CSalamanderForOperationsAbstract* salamander, CUpdateParamObjec
 {
     if (OldProgressDlgProc)
         return HRESULT_FROM_WIN32(ERROR_BUSY);
-    Salamander = salamander;
+    SalamanderOperations = salamander;
 
     return LaunchAndDo7ZipTask(UpdateThreadProc, upo);
 }
