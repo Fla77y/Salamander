@@ -674,6 +674,12 @@
       "Reason": "Real Win32 archive mutation publication, new-name collision, locked target and exact Unicode inventories."
     },
     {
+      "Path": "tools/tests/archive_mutation_stage.cpp",
+      "Kind": "Automatic",
+      "Owner": "tools/Manage-Salamander.ps1",
+      "Reason": "Exclusive archive stage creation, duplicate writer, handle cleanup and exact published file identity."
+    },
+    {
       "Path": "tools/tests/archive_rollback.cpp",
       "Kind": "Automatic",
       "Owner": "tools/Manage-Salamander.ps1",

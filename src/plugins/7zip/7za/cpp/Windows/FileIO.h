@@ -99,6 +99,21 @@ public:
   CFileBase(): _handle(INVALID_HANDLE_VALUE) {};
   ~CFileBase() { Close(); }
 
+  // Open Salamander: transfer an already opened regular file handle into
+  // the existing stream without reopening its pathname. No layout change.
+  bool AttachOwnedHandle(HANDLE handle)
+  {
+    if (_handle != INVALID_HANDLE_VALUE || handle == INVALID_HANDLE_VALUE || handle == NULL)
+      return false;
+    _handle = handle;
+    #ifdef SUPPORT_DEVICE_FILE
+    IsDeviceFile = false;
+    SizeDefined = false;
+    Size = 0;
+    #endif
+    return true;
+  }
+
   bool Close() throw();
 
   bool GetPosition(UInt64 &position) const throw();

@@ -1579,6 +1579,23 @@ int C7zClient::DeleteMakeUpdateList(TIndirectArray<CArchiveItem>* archiveItems, 
     return OPER_OK;
 } /* C7zClient::DeleteMakeUpdateList */
 
+// Preserve the existing retryable 7-Zip stream implementation while
+// transferring a duplicate of the exclusive staging handle to it.
+static DWORD AttachMutationStage(Salamander::ArchiveMutationStage& stage, CRetryableOutFileStream& stream)
+{
+    HANDLE writer = INVALID_HANDLE_VALUE;
+    const DWORD error = stage.DuplicateForWriter(writer);
+    if (error != ERROR_SUCCESS)
+        return error;
+    if (!stream.File.AttachOwnedHandle(writer))
+    {
+        CloseHandle(writer);
+        return ERROR_INVALID_HANDLE;
+    }
+    stream.ProcessedSize = 0;
+    return ERROR_SUCCESS;
+}
+
 int C7zClient::Delete(CSalamanderForOperationsAbstract* salamander, const char* archiveName,
                       TIndirectArray<CArchiveItemInfo>* deleteList, bool passwordIsDefined, UString& password)
 {
@@ -1587,24 +1604,17 @@ int C7zClient::Delete(CSalamanderForOperationsAbstract* salamander, const char* 
         !ValidateLegacySelection(inArchive, archiveName, deleteList))
         return OPER_CANCEL;
 
-    char tmpName[MAX_PATH];
-    DWORD err;
-
-    char srcPath[MAX_PATH];
-    strcpy(srcPath, archiveName);
-    char* rbackslash = _tcsrchr(srcPath, '\\');
-    if (rbackslash != NULL)
-        *rbackslash = '\0';
-
-    if (!SalamanderGeneral->SalGetTempFileName(srcPath, "sal", tmpName, TRUE, &err))
+    const UString target = GetUnicodeString(archiveName);
+    Salamander::ArchiveMutationStage stage;
+    const DWORD stageError = stage.CreateForTarget(target.Ptr());
+    if (stageError != ERROR_SUCCESS)
     {
-        SysError(IDS_CANT_CREATE_TMPFILE, err, FALSE);
+        SysError(IDS_CANT_CREATE_TMPFILE, stageError, FALSE);
         return OPER_CANCEL;
     }
-    //  TRACE_I("TempName: " << tmpName);
+    const AString tmpName = GetAnsiString(UString(stage.Path().c_str()));
 
     int ret = OPER_CANCEL;
-    bool keepCompletedStage = false;
     TIndirectArray<CArchiveItem>* archiveItems = NULL;
 
     try
@@ -1628,9 +1638,10 @@ int C7zClient::Delete(CSalamanderForOperationsAbstract* salamander, const char* 
         }
         CMyComPtr<IOutStream> outStream(outStreamSpec);
 
-        if (!outStreamSpec->Open(tmpName, OPEN_EXISTING))
+        const DWORD streamError = AttachMutationStage(stage, *outStreamSpec);
+        if (streamError != ERROR_SUCCESS)
         {
-            Error(IDS_CANT_CREATE_ARCHIVE);
+            SysError(IDS_CANT_CREATE_TMPFILE, streamError, FALSE);
             throw OPER_CANCEL;
         }
 
@@ -1683,19 +1694,21 @@ int C7zClient::Delete(CSalamanderForOperationsAbstract* salamander, const char* 
         {
             // The decoder succeeded. From here on, never delete the
             // completed staging name, even on a publication failure.
-            keepCompletedStage = true;
-            if (inArchive->Close() != S_OK)
+            const DWORD flushError = stage.Complete();
+            if (flushError != ERROR_SUCCESS)
             {
-                SysError(IDS_CANT_MOVE_TMPARCHIVE, ERROR_INVALID_DATA, FALSE, tmpName);
+                SysError(IDS_CANT_MOVE_TMPARCHIVE, flushError, FALSE, tmpName.Ptr());
                 throw OPER_CANCEL;
             }
-            const UString staging = GetUnicodeString(tmpName);
-            const UString target = GetUnicodeString(archiveName);
-            const DWORD publicationError = Salamander::PublishArchiveMutation(
-                staging.Ptr(), target.Ptr(), true);
+            if (inArchive->Close() != S_OK)
+            {
+                SysError(IDS_CANT_MOVE_TMPARCHIVE, ERROR_INVALID_DATA, FALSE, tmpName.Ptr());
+                throw OPER_CANCEL;
+            }
+            const DWORD publicationError = stage.Publish(target.Ptr(), true);
             if (publicationError != ERROR_SUCCESS)
             {
-                SysError(IDS_CANT_MOVE_TMPARCHIVE, publicationError, FALSE, tmpName);
+                SysError(IDS_CANT_MOVE_TMPARCHIVE, publicationError, FALSE, tmpName.Ptr());
                 throw OPER_CANCEL;
             }
         }
@@ -1708,16 +1721,7 @@ int C7zClient::Delete(CSalamanderForOperationsAbstract* salamander, const char* 
             inArchive->GetArchiveProperty(kpidSolid, &propVariant);
             // report the error and make it clear it is not our fault
             Error(VARIANT_BOOLToBool(propVariant.boolVal) ? IDS_7Z_SOLID_DELETE_UNSUP : IDS_7Z_UPDATE_ERROR);
-            /*
-      // delete the temp file
-      if (!::DeleteFile(tmpName))
-      {
-        DWORD err = ::GetLastError();
-        // report the error
-        SysError(IDS_CANT_DELETE_TMPARCHIVE, err, FALSE, tmpName);
-        throw OPER_CANCEL;
-      }
-*/
+    
         }
 
         //    ret = (result == S_OK) ? OPER_OK : OPER_CONTINUE;
@@ -1726,10 +1730,24 @@ int C7zClient::Delete(CSalamanderForOperationsAbstract* salamander, const char* 
     {
         ret = e;
     }
+    catch (const std::bad_alloc&)
+    {
+        Error(IDS_INSUFFICIENT_MEMORY);
+        ret = OPER_CANCEL;
+    }
+    catch (...)
+    {
+        SysError(IDS_ERROR, ERROR_INVALID_DATA);
+        ret = OPER_CANCEL;
+    }
 
     delete archiveItems;
-    if (!keepCompletedStage)
-        ::DeleteFile(tmpName);
+    const DWORD cleanupError = stage.Close();
+    if (cleanupError != ERROR_SUCCESS)
+    {
+        SysError(IDS_CANT_MOVE_TMPARCHIVE, cleanupError, FALSE, tmpName.Ptr());
+        ret = OPER_CANCEL;
+    }
 
     return ret;
 } /* C7zClient::Delete */
@@ -2032,21 +2050,19 @@ int C7zClient::Update(CSalamanderForOperationsAbstract* salamander, const char* 
                       const char* srcPath, BOOL isNewArchive, TIndirectArray<CFileItem>* fileList,
                       CCompressParams* compressParams, bool passwordIsDefined, UString password)
 {
-    char tmpName[MAX_PATH];
-    // strip the filename from archiveName, leaving the target path where we will extract
-    lstrcpy(tmpName, archiveName);
-    SalamanderGeneral->CutDirectory(tmpName, NULL);
-    DWORD err;
-    if (!SalamanderGeneral->SalGetTempFileName(tmpName, "sal", tmpName, TRUE, &err))
+    const UString target = GetUnicodeString(archiveName);
+    Salamander::ArchiveMutationStage stage;
+    const DWORD stageError = stage.CreateForTarget(target.Ptr());
+    if (stageError != ERROR_SUCCESS)
     {
-        SysError(IDS_CANT_CREATE_TMPFILE, err, FALSE);
+        SysError(IDS_CANT_CREATE_TMPFILE, stageError, FALSE);
         return OPER_CANCEL;
     }
+    const AString tmpName = GetAnsiString(UString(stage.Path().c_str()));
 
     TIndirectArray<CArchiveItem>* archiveItems = NULL;
     TIndirectArray<CUpdateInfo>* updateList = NULL;
     int ret = OPER_CANCEL;
-    bool keepCompletedStage = false;
     CMyComPtr<IInArchive> inArchive;
 
     try
@@ -2095,9 +2111,10 @@ int C7zClient::Update(CSalamanderForOperationsAbstract* salamander, const char* 
         }
         CMyComPtr<IOutStream> outStream(outStreamSpec);
 
-        if (!outStreamSpec->Open(tmpName, OPEN_EXISTING))
+        const DWORD streamError = AttachMutationStage(stage, *outStreamSpec);
+        if (streamError != ERROR_SUCCESS)
         {
-            Error(IDS_CANT_CREATE_ARCHIVE);
+            SysError(IDS_CANT_CREATE_TMPFILE, streamError, FALSE);
             throw OPER_CANCEL;
         }
 
@@ -2157,20 +2174,22 @@ int C7zClient::Update(CSalamanderForOperationsAbstract* salamander, const char* 
 
         if (ret == OPER_OK)
         {
-            keepCompletedStage = true;
+            const DWORD flushError = stage.Complete();
+            if (flushError != ERROR_SUCCESS)
+            {
+                SysError(IDS_CANT_MOVE_TMPARCHIVE, flushError, FALSE, tmpName.Ptr());
+                throw OPER_CANCEL;
+            }
             if (!isNewArchive && inArchive->Close() != S_OK)
             {
-                SysError(IDS_CANT_MOVE_TMPARCHIVE, ERROR_INVALID_DATA, FALSE, tmpName);
+                SysError(IDS_CANT_MOVE_TMPARCHIVE, ERROR_INVALID_DATA, FALSE, tmpName.Ptr());
                 throw OPER_CANCEL;
             }
 
-            const UString staging = GetUnicodeString(tmpName);
-            const UString target = GetUnicodeString(archiveName);
-            const DWORD publicationError = Salamander::PublishArchiveMutation(
-                staging.Ptr(), target.Ptr(), !isNewArchive);
+            const DWORD publicationError = stage.Publish(target.Ptr(), !isNewArchive);
             if (publicationError != ERROR_SUCCESS)
             {
-                SysError(IDS_CANT_MOVE_TMPARCHIVE, publicationError, FALSE, tmpName);
+                SysError(IDS_CANT_MOVE_TMPARCHIVE, publicationError, FALSE, tmpName.Ptr());
                 throw OPER_CANCEL;
             }
         }
@@ -2209,26 +2228,33 @@ int C7zClient::Update(CSalamanderForOperationsAbstract* salamander, const char* 
                 Error(id, FALSE, result);
             }
             //      }
-            /*
-      // delete the temp file
-      if (!::DeleteFile(tmpName))
-      {
-        SysError(IDS_CANT_DELETE_TMPARCHIVE, ::GetLastError(), FALSE, tmpName);
-        throw OPER_CANCEL;
-      }
-*/
+    
         }
     }
     catch (int e)
     {
         ret = e;
     }
+    catch (const std::bad_alloc&)
+    {
+        Error(IDS_INSUFFICIENT_MEMORY);
+        ret = OPER_CANCEL;
+    }
+    catch (...)
+    {
+        SysError(IDS_ERROR, ERROR_INVALID_DATA);
+        ret = OPER_CANCEL;
+    }
 
     delete archiveItems;
     delete updateList;
 
-    if (!keepCompletedStage)
-        ::DeleteFile(tmpName);
+    const DWORD cleanupError = stage.Close();
+    if (cleanupError != ERROR_SUCCESS)
+    {
+        SysError(IDS_CANT_MOVE_TMPARCHIVE, cleanupError, FALSE, tmpName.Ptr());
+        ret = OPER_CANCEL;
+    }
 
     return ret;
 } /* C7zClient::Update */
