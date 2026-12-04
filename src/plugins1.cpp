@@ -22,6 +22,7 @@
 #include "common/win32_unicode_file_ops.h"
 #include "common/win32_owned_directory.h"
 #include "common/archive_publication.h"
+#include "common/win32_archive_publication.h"
 #include <tuple>
 
 CPlugins Plugins;
@@ -4490,6 +4491,7 @@ class CUnicodeArchiveStagingBatch
         std::wstring RecoveryPath;
         std::wstring RecoveryMessage;
         Salamander::ArchiveReplacementRecovery Recovery;
+        std::vector<BYTE> StagingRename, DestinationRename, RecoveryRename;
         HANDLE Handle = INVALID_HANDLE_VALUE;
         HANDLE Original = INVALID_HANDLE_VALUE;
         BY_HANDLE_FILE_INFORMATION OriginalInfo{};
@@ -4509,6 +4511,7 @@ class CUnicodeArchiveStagingBatch
     std::map<std::wstring, bool, OrdinalNameLess> TargetNames;
     std::vector<Directory> Directories;
     bool KeepDirectories = false;
+    DWORD RollbackError = ERROR_SUCCESS;
     HANDLE ArchiveReadLock = INVALID_HANDLE_VALUE;
     enum class OverwritePolicy { Ask, ReplaceAll, SkipAll };
     OverwritePolicy Policy = OverwritePolicy::Ask;
@@ -4667,23 +4670,6 @@ class CUnicodeArchiveStagingBatch
         return ERROR_SUCCESS;
     }
 
-    static std::vector<BYTE> MakeNoReplaceRename(const std::wstring& path)
-    {
-        FILE_RENAME_INFO info{};
-        info.FileNameLength = static_cast<DWORD>(path.size() * sizeof(WCHAR));
-        constexpr auto headerBytes = offsetof(FILE_RENAME_INFO, FileName);
-        std::vector<BYTE> buffer(headerBytes + info.FileNameLength + sizeof(WCHAR));
-        memcpy(buffer.data(), &info, headerBytes);
-        memcpy(buffer.data() + headerBytes, path.c_str(), info.FileNameLength + sizeof(WCHAR));
-        return buffer;
-    }
-
-    static BOOL RenameWithBuffer(HANDLE handle, std::vector<BYTE>& buffer)
-    {
-        return SetFileInformationByHandle(handle, FileRenameInfo, buffer.data(),
-                                          static_cast<DWORD>(buffer.size()));
-    }
-
     // Validate the approved target and prepare the owned staging metadata
     // without changing any final pathname. Run for every replacement before
     // the first publication, and again immediately before its own rename.
@@ -4747,25 +4733,19 @@ class CUnicodeArchiveStagingBatch
         if (error != ERROR_SUCCESS)
             return error;
 
-        auto backup = MakeNoReplaceRename(file.RecoveryPath);
-        auto destination = MakeNoReplaceRename(file.Target);
-        file.RecoveryMessage = L"The original destination was preserved at this recovery path:\n\n" +
-            file.RecoveryPath + L"\n\nOriginal destination:\n" + file.Target;
-
         const DWORD publicationError = file.Recovery.Publish(
             [&]() -> DWORD {
                 FailureDetail = "Overwrite: move original to recovery name";
-                return RenameWithBuffer(file.Original, backup) ? ERROR_SUCCESS : GetLastError();
+                return Salamander::RenameArchiveObject(file.Original, file.RecoveryRename);
             },
             [&]() -> DWORD {
                 FailureDetail = "Overwrite: publish staging file (no replace)";
-                return RenameWithBuffer(file.Handle, destination) ? ERROR_SUCCESS : GetLastError();
+                return Salamander::RenameArchiveObject(file.Handle, file.DestinationRename);
             },
             [&]() -> DWORD {
-                if (RenameWithBuffer(file.Original, destination))
-                    return ERROR_SUCCESS;
-                const DWORD rollbackError = GetLastError();
-                FailureDetail = "Overwrite: restore original after publication failure";
+                const DWORD rollbackError = Salamander::RenameArchiveObject(file.Original, file.DestinationRename);
+                if (rollbackError != ERROR_SUCCESS)
+                    FailureDetail = "Overwrite: restore original after publication failure";
                 return rollbackError;
             });
         if (publicationError != ERROR_SUCCESS)
@@ -4775,6 +4755,23 @@ class CUnicodeArchiveStagingBatch
         ++published;
         // The original remains recoverable until the entire batch succeeds.
         return ERROR_SUCCESS;
+    }
+
+    void RollbackPublishedFiles(DWORD& published) noexcept
+    {
+        for (auto file = Files.rbegin(); file != Files.rend(); ++file)
+        {
+            const DWORD error = Salamander::RollbackPublishedArchiveFile(
+                file->Published, published, file->Recovery,
+                [&]() { return Salamander::RenameArchiveObject(file->Handle, file->StagingRename); },
+                [&]() { return Salamander::RenameArchiveObject(file->Original, file->DestinationRename); });
+            if (error != ERROR_SUCCESS)
+                RecordCleanupError(RollbackError, error);
+            // An original whose immediate restore failed was never published.
+            // Preserve its recovery name too; do not remove its parent tree.
+            if (file->Published || file->Recovery.OriginalAtRecoveryPath)
+                KeepDirectories = true;
+        }
     }
 
     DWORD PinOneDirectory(const std::wstring& path)
@@ -4983,7 +4980,19 @@ public:
                                           0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL |
                                           FILE_FLAG_OPEN_REPARSE_POINT, NULL);
                 if (file.Handle != INVALID_HANDLE_VALUE)
+                {
+                    // Reserve every rename buffer while the staging name is
+                    // still private. Rollback itself must not allocate.
+                    file.StagingRename = Salamander::MakeArchiveNoReplaceRename(temporary);
+                    file.DestinationRename = Salamander::MakeArchiveNoReplaceRename(file.Target);
+                    if (file.Original != INVALID_HANDLE_VALUE)
+                    {
+                        file.RecoveryRename = Salamander::MakeArchiveNoReplaceRename(file.RecoveryPath);
+                        file.RecoveryMessage = L"The original destination was preserved at this recovery path:\n\n" +
+                            file.RecoveryPath + L"\n\nOriginal destination:\n" + file.Target;
+                    }
                     break;
+                }
                 const DWORD error = GetLastError();
                 if (error != ERROR_FILE_EXISTS && error != ERROR_ALREADY_EXISTS)
                     return error;
@@ -5036,9 +5045,9 @@ public:
         }
 
         // Keep every approved original until all file renames and directory
-        // metadata succeed. A batch is NOT atomic: already published files
-        // stay visible on failure, but their originals remain recoverable.
-        return Salamander::CompleteArchivePublication(
+        // metadata succeed. On a pre-retirement error, try reverse rollback;
+        // never replace an occupied name or delete a foreign file.
+        return Salamander::CompleteArchivePublicationWithRollback(
             [&]() -> DWORD {
                 for (auto& file : Files)
                 {
@@ -5053,9 +5062,8 @@ public:
                     }
                     else
                     {
-                        DWORD error = ERROR_SUCCESS;
-                        if (!Salamander::UnicodeFileOperationsDetail::TryRenameOpenFileNoOverwrite(
-                                file.Handle, file.Target, error))
+                        const DWORD error = Salamander::RenameArchiveObject(file.Handle, file.DestinationRename);
+                        if (error != ERROR_SUCCESS)
                             return error;
                         file.Published = true;
                         ++published;
@@ -5102,12 +5110,14 @@ public:
                 }
                 FailureDetail = nullptr;
                 return ERROR_SUCCESS;
-            });
+            },
+            [&]() noexcept { RollbackPublishedFiles(published); });
     }
 
     DWORD Close() noexcept
     {
-        DWORD error = ERROR_SUCCESS;
+        DWORD error = RollbackError;
+        RollbackError = ERROR_SUCCESS;
         for (auto& file : Files)
         {
             if (file.Original != INVALID_HANDLE_VALUE)
