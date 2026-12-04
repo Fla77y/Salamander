@@ -686,6 +686,12 @@
       "Reason": "Pinned 7-Zip mutation original, decoder-handle identity, foreign recovery-name collisions and no-replace publication."
     },
     {
+      "Path": "tools/tests/archive_mutation_parents.cpp",
+      "Kind": "Automatic",
+      "Owner": "tools/Manage-Salamander.ps1",
+      "Reason": "Archive mutation parent-chain pins, competing DELETE handles and cleanup."
+    },
+    {
       "Path": "tools/tests/archive_rollback.cpp",
       "Kind": "Automatic",
       "Owner": "tools/Manage-Salamander.ps1",

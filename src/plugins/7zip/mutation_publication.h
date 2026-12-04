@@ -4,6 +4,7 @@
 
 #include "../../common/win32_archive_publication.h"
 #include "../../common/win32_long_path.h"
+#include "mutation_parents.h"
 #include <atomic>
 #include <cwchar>
 #include <new>
@@ -87,6 +88,7 @@ class ArchiveMutationStage
     friend class ArchiveMutationOriginal;
     HANDLE Handle = INVALID_HANDLE_VALUE;
     std::wstring Name;
+    ArchiveMutationParentPins Parents;
     bool Preserve = false;
     bool Flushed = false;
 
@@ -109,9 +111,18 @@ public:
             if (!TryMakeExtendedLengthPath(path, extended, error))
                 return error;
             Name = path; // allocate before creating any object
+            error = Parents.Open(extended);
+            if (error != ERROR_SUCCESS)
+                return error;
             Handle = CreateFileW(extended.c_str(), GENERIC_WRITE | DELETE,
                 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-            return Handle == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
+            if (Handle == INVALID_HANDLE_VALUE)
+            {
+                error = GetLastError();
+                Parents.Reset();
+                return error;
+            }
+            return ERROR_SUCCESS;
         }
         catch (const std::bad_alloc&)
         {
@@ -197,16 +208,40 @@ public:
     {
         if (!Flushed)
             return ERROR_INVALID_PARAMETER;
-        const DWORD error = PublishArchiveMutation(Handle, target, replaceExisting);
-        if (error == ERROR_SUCCESS)
-            Flushed = false;
-        return error;
+        try
+        {
+            DWORD error = ERROR_SUCCESS;
+            std::wstring extended;
+            if (!TryMakeExtendedLengthPath(target, extended, error))
+                return error;
+            ArchiveMutationParentPins destination;
+            error = destination.Open(extended);
+            if (error != ERROR_SUCCESS)
+                return error;
+            if (!Parents.StillOrdinary() || !destination.StillOrdinary())
+                return ERROR_ACCESS_DENIED;
+            error = PublishArchiveMutation(Handle, target, replaceExisting);
+            if (error == ERROR_SUCCESS)
+                Flushed = false;
+            return error;
+        }
+        catch (const std::bad_alloc&)
+        {
+            return ERROR_NOT_ENOUGH_MEMORY;
+        }
+        catch (...)
+        {
+            return ERROR_INVALID_DATA;
+        }
     }
 
     DWORD Close() noexcept
     {
         if (Handle == INVALID_HANDLE_VALUE)
+        {
+            Parents.Reset();
             return ERROR_SUCCESS;
+        }
         DWORD error = ERROR_SUCCESS;
         if (!Preserve)
         {
@@ -218,6 +253,7 @@ public:
             error = GetLastError();
         Handle = INVALID_HANDLE_VALUE;
         Flushed = false;
+        Parents.Reset();
         return error;
     }
 };

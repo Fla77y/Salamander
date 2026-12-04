@@ -10,13 +10,14 @@ namespace Salamander
 // Own the input object before the decoder opens it. The decoder receives
 // a duplicate, not a second pathname lookup. The original is never removed
 // by name, and a competing destination is never replaced during publication
-// or rollback. Pinning the complete parent namespace remains a separate
-// requirement; this is not a power-loss-atomic transaction.
+// or rollback. Retain the ordinary parent chain, but external namespace
+// mappings remain a risk; this is not a power-loss-atomic transaction.
 class ArchiveMutationOriginal
 {
     HANDLE Handle = INVALID_HANDLE_VALUE;
     std::wstring Target;
     std::wstring ExtendedTarget;
+    ArchiveMutationParentPins Parents;
     std::wstring RecoveryName;
     std::wstring RecordName;
     HANDLE Record = INVALID_HANDLE_VALUE;
@@ -59,10 +60,17 @@ public:
             if (!TryMakeExtendedLengthPath(path, ExtendedTarget, error))
                 return error;
             Target = path;
+            error = Parents.Open(ExtendedTarget);
+            if (error != ERROR_SUCCESS)
+                return error;
             Handle = CreateFileW(ExtendedTarget.c_str(), GENERIC_READ | DELETE,
                 FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
             if (Handle == INVALID_HANDLE_VALUE)
-                return GetLastError();
+            {
+                error = GetLastError();
+                Parents.Reset();
+                return error;
+            }
             BY_HANDLE_FILE_INFORMATION info{};
             if (!GetFileInformationByHandle(Handle, &info))
                 error = GetLastError();
@@ -75,6 +83,7 @@ public:
             {
                 CloseHandle(Handle);
                 Handle = INVALID_HANDLE_VALUE;
+                Parents.Reset();
             }
             return error;
         }
@@ -122,6 +131,9 @@ public:
                 !TryMakeExtendedLengthPath(recovery.c_str(), RecoveryName, error) ||
                 !TryMakeExtendedLengthPath(record.c_str(), RecordName, error))
                 return error;
+
+            if (!Parents.StillOrdinary() || !stage.Parents.StillOrdinary())
+                return ERROR_ACCESS_DENIED;
 
             // Allocate all buffers, then persist the intent before moving
             // the original. The record is not a commit marker or authority
