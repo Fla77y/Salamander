@@ -1379,3 +1379,54 @@ if (-not $archiveError.Success -or $archiveError.Value -notmatch 'string title =
     throw 'Archive error enumeration must use cached top-level window captions.'
 }
 Write-Host 'PASS: archive dialog interop compiles; error diagnosis filters cached captions before bounded label reads.'
+
+# ZIP mutation polling runs concurrently with the archive writer. The old
+# File.OpenRead (used by Get-FileHash -LiteralPath) denies write sharing.
+# Prove the conflict and exercise the actual replacement without a GUI.
+. (Join-Path $PSScriptRoot 'Zip-HostMutationCases.ps1')
+$zipSharingFixture = [IO.Path]::GetTempFileName()
+try {
+    $zipSharingBytes = [Text.Encoding]::ASCII.GetBytes('ZIP observation sharing contract')
+    [IO.File]::WriteAllBytes($zipSharingFixture, $zipSharingBytes)
+    $zipSharingExpected = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($zipSharingBytes))
+    $legacyReader = [IO.File]::OpenRead($zipSharingFixture)
+    try {
+        $sharingFailure = 0
+        try {
+            $unexpectedWriter = [IO.File]::Open($zipSharingFixture, [IO.FileMode]::Open,
+                [IO.FileAccess]::ReadWrite, [IO.FileShare]::Read)
+            $unexpectedWriter.Dispose()
+        }
+        catch {
+            $sharingFailure = $_.Exception.GetBaseException().HResult -band 0xffff
+        }
+        if ($sharingFailure -ne 32) {
+            throw "Expected old ZIP observer to deny archive writer with Win32 32, got $sharingFailure."
+        }
+    }
+    finally { $legacyReader.Dispose() }
+    $zipWriter = [IO.File]::Open($zipSharingFixture, [IO.FileMode]::Open,
+        [IO.FileAccess]::ReadWrite, [IO.FileShare]::Read)
+    try {
+        $sharingFailure = 0
+        try {
+            $unexpectedReader = [IO.File]::OpenRead($zipSharingFixture)
+            $unexpectedReader.Dispose()
+        }
+        catch {
+            $sharingFailure = $_.Exception.GetBaseException().HResult -band 0xffff
+        }
+        if ($sharingFailure -ne 32) {
+            throw "Expected old ZIP observer to conflict with existing archive writer, got $sharingFailure."
+        }
+        if ((Get-ZipMutationObservationHash $zipSharingFixture) -cne $zipSharingExpected) {
+            throw 'ZIP observer must hash exact bytes without conflicting with the archive writer.'
+        }
+    }
+    finally { $zipWriter.Dispose() }
+    if ((Get-ZipMutationObservationHash $zipSharingFixture) -cne $zipSharingExpected) {
+        throw 'ZIP observer must also hash the completed fixture correctly.'
+    }
+}
+finally { [IO.File]::Delete($zipSharingFixture) }
+Write-Host 'PASS: ZIP mutation observer preserves writer sharing and exact SHA-256; old sharing conflict reproduced.'
