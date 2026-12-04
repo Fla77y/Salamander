@@ -1093,15 +1093,15 @@ function Test-SevenZipDirectoryRecoveryRecordHost {
     $evidence = [pscustomobject]@{ Warning = [IntPtr]::Zero; Terminal = [IntPtr]::Zero; Text = '' }
     Wait-Until {
         if ($process.HasExited) { throw 'Host exited before recovery warning.' }
-        $evidence.Warning = [SalamanderGuiNative]::FindVerifiedRegressionPrompt($mainWindowHandle,$ownerId,'Copy Error',$warning)
+        $evidence.Warning = [SalamanderGuiNative]::FindVerifiedRecoveryPrompt($mainWindowHandle,$ownerId,$warning)
         if ($evidence.Warning -ne [IntPtr]::Zero) { return $true }
         return $false
     } 'exact owned recovery warning before any overwrite decision' -TimeoutSecondsOverride 60
-    [SalamanderGuiNative]::ConfirmVerifiedRegressionPrompt($mainWindowHandle,$ownerId,$evidence.Warning,'Copy Error',$warning)
+    [SalamanderGuiNative]::ConfirmVerifiedRecoveryPrompt($mainWindowHandle,$ownerId,$evidence.Warning,$warning)
     Write-Host "PASS: exact recovery warning acknowledged: $recordW"
     Wait-Until {
         if ($process.HasExited) { throw 'Host exited before terminal recovery refusal.' }
-        if ([SalamanderGuiNative]::FindVerifiedRegressionPrompt($mainWindowHandle,$ownerId,'Copy Error',$warning) -ne [IntPtr]::Zero) { return $false }
+        if ([SalamanderGuiNative]::FindVerifiedRecoveryPrompt($mainWindowHandle,$ownerId,$warning) -ne [IntPtr]::Zero) { return $false }
         $observed = [ZipHostDialogs]::ArchiveCopyError($mainWindowHandle,$ownerId)
         if (-not $observed) { return $false }
         $prefix = 'Copy Error | '
@@ -1115,12 +1115,12 @@ function Test-SevenZipDirectoryRecoveryRecordHost {
             -not $message.TrimEnd().EndsWith('Archive: selected destination has an unresolved recovery record',[StringComparison]::Ordinal)) {
             throw "Unexpected terminal recovery refusal: $observed"
         }
-        $evidence.Terminal = [SalamanderGuiNative]::FindVerifiedRegressionPrompt($mainWindowHandle,$ownerId,'Copy Error',$message)
+        $evidence.Terminal = [SalamanderGuiNative]::FindVerifiedRecoveryPrompt($mainWindowHandle,$ownerId,$message)
         $evidence.Text = $message
         return $evidence.Terminal -ne [IntPtr]::Zero
     } 'verified terminal recovery refusal after staging cleanup' -TimeoutSecondsOverride 60
     Write-Host "PASS: exact terminal recovery refusal: $($evidence.Text)"
-    [SalamanderGuiNative]::ConfirmVerifiedRegressionPrompt($mainWindowHandle,$ownerId,$evidence.Terminal,'Copy Error',$evidence.Text)
+    [SalamanderGuiNative]::ConfirmVerifiedRecoveryPrompt($mainWindowHandle,$ownerId,$evidence.Terminal,$evidence.Text)
     Wait-Until {
         if ($process.HasExited) { throw 'Host exited after recovery refusal.' }
         [SalamanderGuiNative]::IsWindowEnabled($mainWindowHandle) -and -not (Get-TestDialog)

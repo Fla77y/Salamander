@@ -962,6 +962,25 @@ public static class SalamanderGuiNative
     public static IntPtr FindVerifiedRegressionPrompt(
         IntPtr mainWindow, uint processId, string title, string expectedText)
     {
+        int buttonId;
+        return FindRegressionPromptCore(mainWindow, processId, title, expectedText, false, out buttonId);
+    }
+
+    // Some single-button Copy Error message boxes expose IDCANCEL (2)
+    // with the actual caption OK. Never interpret ID 2 as OK on a
+    // multi-button dialog, or use this contract for other test prompts.
+    public static IntPtr FindVerifiedRecoveryPrompt(
+        IntPtr mainWindow, uint processId, string expectedText)
+    {
+        int buttonId;
+        return FindRegressionPromptCore(mainWindow, processId, "Copy Error", expectedText, true, out buttonId);
+    }
+
+    private static IntPtr FindRegressionPromptCore(
+        IntPtr mainWindow, uint processId, string title, string expectedText,
+        bool singleRecoveryOk, out int buttonId)
+    {
+        buttonId = 0;
         uint mainPid;
         if (mainWindow == IntPtr.Zero || processId == 0 ||
             String.IsNullOrEmpty(title) || String.IsNullOrEmpty(expectedText) ||
@@ -1006,7 +1025,40 @@ public static class SalamanderGuiNative
                 throw new InvalidOperationException("Multiple matching owned regression prompts");
             matchedDialog = window.Handle;
 
-            IntPtr ok = GetDlgItem(window.Handle, 1); // IDOK
+            int expectedButtonId = 1; // IDOK for existing callers
+            if (singleRecoveryOk)
+            {
+                IntPtr onlyButton = IntPtr.Zero;
+                int visibleButtons = 0;
+                if (!EnumChildWindows(window.Handle, (child, ignored) =>
+                {
+                    uint childPid;
+                    if (GetWindowThreadProcessId(child, out childPid) != 0 &&
+                        childPid == processId && ClassName(child) == "Button" && IsWindowVisible(child))
+                    {
+                        ++visibleButtons;
+                        onlyButton = child;
+                    }
+                    return true;
+                }, IntPtr.Zero))
+                    throw new InvalidOperationException("Cannot enumerate recovery prompt buttons");
+                if (visibleButtons > 1)
+                    throw new InvalidOperationException("Recovery prompt has multiple visible buttons");
+                if (visibleButtons == 0)
+                    continue;
+                expectedButtonId = GetDlgCtrlID(onlyButton);
+                if ((expectedButtonId != 1 && expectedButtonId != 2) ||
+                    GetDlgItem(window.Handle, expectedButtonId) != onlyButton)
+                    throw new InvalidOperationException("Recovery prompt has an unexpected sole button ID");
+                StringBuilder label = new StringBuilder(32);
+                IntPtr labelResult;
+                if (SendMessageTimeoutReadText(onlyButton, 0x000D, new UIntPtr(32),
+                        label, 0x0002, 1000, out labelResult) == IntPtr.Zero)
+                    continue;
+                if (label.ToString() != "OK")
+                    throw new InvalidOperationException("Recovery prompt sole button is not OK: " + label);
+            }
+            IntPtr ok = GetDlgItem(window.Handle, expectedButtonId);
             uint buttonPid = 0;
             uint buttonThread = ok == IntPtr.Zero ? 0 : GetWindowThreadProcessId(ok, out buttonPid);
             string buttonClass = ok == IntPtr.Zero ? String.Empty : ClassName(ok);
@@ -1044,8 +1096,19 @@ public static class SalamanderGuiNative
             }
             lastRegressionPromptPending = String.Empty;
             found = window.Handle;
+            buttonId = expectedButtonId;
         }
         return found;
+    }
+
+    public static void ConfirmVerifiedRecoveryPrompt(
+        IntPtr mainWindow, uint processId, IntPtr dialog, string expectedText)
+    {
+        int buttonId;
+        if (dialog == IntPtr.Zero ||
+            FindRegressionPromptCore(mainWindow, processId, "Copy Error", expectedText, true, out buttonId) != dialog)
+            throw new InvalidOperationException("Recovery prompt changed before acknowledgement");
+        PostOwnedCopyDialogButton(dialog, processId, buttonId);
     }
 
     public static void ConfirmVerifiedRegressionPrompt(
