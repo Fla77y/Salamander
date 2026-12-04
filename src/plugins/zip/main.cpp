@@ -36,6 +36,37 @@
 #include "zip.rh2"
 #include "lang\lang.rh"
 
+static BOOL WINAPI ListZipMembersW(const WCHAR* archivePath, SalamanderSdk::UnicodeArchiveMemberSinkV1 sink,
+                                   void* context)
+{
+    DWORD error;
+    try
+    {
+        CZipList zip;
+        error = zip.ListMembersW(archivePath, sink, context);
+    }
+    catch (const std::bad_alloc&)
+    {
+        error = ERROR_NOT_ENOUGH_MEMORY;
+    }
+    catch (...)
+    {
+        error = ERROR_INVALID_DATA;
+    }
+    SetLastError(error);
+    return error == ERROR_SUCCESS;
+}
+
+extern "C" BOOL WINAPI SalamanderPluginQueryUnicodeArchiveListing(
+    DWORD version, DWORD capacity, SalamanderSdk::UnicodeArchiveListingV1* output)
+{
+    if (!output || version != SalamanderSdk::UnicodeArchiveListingVersion1 ||
+        capacity < sizeof(SalamanderSdk::UnicodeArchiveListingV1))
+        return FALSE;
+    *output = {static_cast<DWORD>(sizeof(*output)), version, ListZipMembersW};
+    return TRUE;
+}
+
 // plugin interface object whose methods Salamander calls
 CPluginInterface PluginInterface;
 // additional parts of the CPluginInterface

@@ -94,9 +94,9 @@ void MakeCrcTable(DWORD* crcTab)
     }
 }
 
-DWORD UpdateCrc(char* buffer, unsigned length, DWORD crcVal, const DWORD* crcTab)
+DWORD UpdateCrc(const char* buffer, unsigned length, DWORD crcVal, const DWORD* crcTab)
 {
-    register DWORD c; /* temporary variable */
+    DWORD c;
 
     if (buffer == 0)
     {

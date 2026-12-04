@@ -27,6 +27,9 @@
     <ClCompile Include="..\chicon.cpp">
       <Filter>cpp</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\common\crc32.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\common.cpp">
       <Filter>cpp</Filter>
     </ClCompile>

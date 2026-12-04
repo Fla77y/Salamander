@@ -168,6 +168,7 @@ public:
     CEOCentrDirRecordEx EOCentrDir; //end of central directory record
     QWORD CentrDirSize;
     QWORD CentrDirOffs;
+    QWORD CentralEntryCount;
     int CentrDirStartDisk; //jen pro list a extract
                            // number of the disk with the start of the central directory
     bool Zip64;
@@ -201,7 +202,7 @@ public:
 
     CZipCommon(const char* zipName, const char* zipRoot,
                CSalamanderForOperationsAbstract* salamander,
-               TIndirectArray2<char>* archiveVolumes);
+               TIndirectArray2<char>* archiveVolumes, bool readOnlyWide = false);
 
     ~CZipCommon();
 
@@ -228,9 +229,10 @@ public:
     int FindZip64EOCentrDirLocator();
     int CheckForExtraBytes();
     int ReadCentralHeader(CFileHeader* fileHeader, LPQWORD offset, unsigned int* size);
-    void ProcessHeader(CFileHeader* fileHeader, CFileInfo* fileInfo);
+    bool ProcessHeader(CFileHeader* fileHeader, CFileInfo* fileInfo);
     bool IsDirByHeader(CFileHeader* fileHeader);
     int ProcessName(CFileHeader* fileHeader, char* outputName);
+    bool ReadStoredNameW(const CFileHeader& fileHeader, std::wstring& name);
     int ReadLocalHeader(CLocalFileHeader* fileHeader, QWORD offset);
     void ProcessLocalHeader(CLocalFileHeader* fileHeader,
                             CFileInfo* fileInfo, CAESExtraField* aesExtraField);
@@ -261,6 +263,9 @@ public:
         *lastFile = 0;
     }
 #endif //SSZIP
+
+protected:
+    const bool ReadOnlyWide;
 };
 
 struct CSfxLang

@@ -476,6 +476,11 @@ function Run-Tests {
         Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $pluginCoverageInventory)
     }
 
+    $zipUnicodeListingTest = Join-Path $repository 'tools\release\tests\Test-ZipUnicode-Listing.ps1'
+    Invoke-TestCase -Name 'Test-ZipUnicode-Listing.ps1' -Action {
+        Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $zipUnicodeListingTest)
+    }
+
     # PR14: verify standalone discovery of all built SPL module identities.
     $pluginInventoryTest = Join-Path $repository 'tools\release\tests\Test-PluginBinary-Inventory.ps1'
     Invoke-TestCase -Name 'Test-PluginBinary-Inventory.ps1' -Action {
