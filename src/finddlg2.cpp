@@ -972,22 +972,20 @@ CFindManageDialog::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
 // CFindIgnoreDialog
 //
 
-CFindIgnoreDialog::CFindIgnoreDialog(HWND hParent, CFindIgnore* globalIgnoreList)
+CFindIgnoreDialog::CFindIgnoreDialog(HWND hParent)
     : CCommonDialog(HLanguage, IDD_FINDIGNORE, IDD_FINDIGNORE, hParent)
 {
     EditLB = NULL;
     DisableNotification = FALSE;
-    GlobalIgnoreList = globalIgnoreList;
     HChecked = NULL;
     HUnchecked = NULL;
 
     IgnoreList = new CFindIgnore;
-    if (IgnoreList == NULL)
+    if (IgnoreList != NULL && !IgnoreList->LoadPublishedRules())
     {
-        TRACE_E(LOW_MEMORY);
-        return;
+        delete IgnoreList;
+        IgnoreList = NULL;
     }
-    IgnoreList->Load(GlobalIgnoreList); // load the global configuration into the working variable
 }
 
 CFindIgnoreDialog::~CFindIgnoreDialog()
@@ -1009,7 +1007,7 @@ void CFindIgnoreDialog::Transfer(CTransferInfo& ti)
     }
     else
     {
-        GlobalIgnoreList->Load(IgnoreList);
+        PublishFindIgnoreRules(std::move(PendingRules));
     }
 }
 
@@ -1048,6 +1046,12 @@ void CFindIgnoreDialog::Validate(CTransferInfo& ti)
             PostMessage(HWindow, WM_USER_EDIT, 0, 0);
             return;
         }
+    }
+    if (!IgnoreList->CopyRules(PendingRules))
+    {
+        SalMessageBox(HWindow, GetErrorText(ERROR_NOT_ENOUGH_MEMORY), LoadStr(IDS_ERRORTITLE),
+                      MB_OK | MB_ICONEXCLAMATION);
+        ti.ErrorOn(IDC_FFI_NAMES);
     }
 }
 
@@ -2106,7 +2110,9 @@ void CFindLogDialog::OnIgnore()
                        LoadStr(IDS_QUESTION), &str, NULL, NULL, NULL, 0, NULL, NULL, NULL, NULL);
     if (msgBox.Execute() == IDOK)
     {
-        FindIgnore.AddUnique(TRUE, item->Path);
+        if (!AddFindIgnoreRule(item->Path))
+            SalMessageBox(HWindow, GetErrorText(ERROR_NOT_ENOUGH_MEMORY), LoadStr(IDS_ERRORTITLE),
+                          MB_OK | MB_ICONEXCLAMATION);
     }
 }
 

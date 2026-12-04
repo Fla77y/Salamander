@@ -39,6 +39,11 @@ $checks = [ordered]@{
     DialogActions = $resource -match 'CM_FIND_DELETE' -and
         $resource -match 'CM_FIND_FOCUS' -and
         $resource -match 'CM_FIND_CLIPCOPYFULLPATH'
+    IgnoreWorkerOwnsRules = $worker -match '(?s)BOOL CFindIgnore::PreparePublishedRules\(DWORD& error\).*?Prepare\(FindIgnoreRules\.Snapshot\(\), error\)' -and
+        $worker -match '(?s)if \(!ignoreList\.PreparePublishedRules\(ignoreError\)\)\s*\{[^}]*ReportFindPathError\(data, [^\r\n]*ignoreError, false\);\s*continue;\s*\}\s*SearchDirectory\('
+    IgnoreDialogPublishesAfterEditing = $source1 -match 'FindIgnoreInUse\.exchange\(true\)' -and
+        $source2 -match 'IgnoreList->LoadPublishedRules\(\)' -and
+        $source2 -match 'PublishFindIgnoreRules\(std::move\(PendingRules\)\)'
     LegacyWorkerPresent = $worker -match 'GrepThreadFBody' -and
         $worker -match 'SearchDirectory\('
     OriginalDialogDefault = $ctrlLetters -match "case 'F':\s+cmd = CM_FINDFILE;" -and

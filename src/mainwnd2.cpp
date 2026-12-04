@@ -2125,7 +2125,7 @@ void CMainWindow::SaveConfig(HWND parent)
 
                 if (CreateKey(actKey, CONFIG_FINDIGNORE_REG, actSubKey))
                 {
-                    FindIgnore.Save(actSubKey);
+                    SaveFindIgnoreRules(actSubKey);
                     CloseKey(actSubKey);
                 }
 
@@ -3738,7 +3738,7 @@ BOOL CMainWindow::LoadConfig(BOOL importingOldConfig, const CCommandLineParams* 
 
             if (OpenKey(actKey, CONFIG_FINDIGNORE_REG, actSubKey))
             {
-                FindIgnore.Load(actSubKey, Configuration.ConfigVersion);
+                LoadFindIgnoreRules(actSubKey, Configuration.ConfigVersion);
                 CloseKey(actSubKey);
             }
 

@@ -3,12 +3,14 @@
 
 // Arrange / Act / Assert: search results must retain their original UTF-16
 // filesystem identity, independently of display buffers and ANSI code pages.
+#include "../../src/common/legacy_find_ignore_rules.h"
 #include "../../src/common/legacy_find_utf16_identity.h"
 #include "../../src/common/legacy_find_query.h"
 
 #include <cassert>
 #include <iostream>
 #include <string>
+#include <thread>
 
 namespace
 {
@@ -154,8 +156,55 @@ void ResolveRoots_WhenExtendedNamespaceIsInvalid_RejectsWithoutNormalizing()
 }
 }
 
+static void IgnoreRules_ReplacingFromAnotherThread_KeepsAnOwnedSnapshot()
+{
+    using Salamander::LegacyFindIgnoreRuleStore;
+    LegacyFindIgnoreRuleStore store({{true, "one"}, {false, "two"}});
+    const auto previous = store.Snapshot();
+
+    std::thread publisher([&] { store.Replace({{false, "three"}, {true, "four"}}); });
+    publisher.join();
+
+    const auto next = store.Snapshot();
+    assert(previous.size() == 2 && previous[0].Enabled && previous[0].Path == "one");
+    assert(!previous[1].Enabled && previous[1].Path == "two");
+    assert(next.size() == 2 && !next[0].Enabled && next[0].Path == "three");
+    assert(next[1].Enabled && next[1].Path == "four");
+}
+
+static void IgnoreRules_EnableOrAppend_PublishesOnlyCompletedChanges()
+{
+    using Salamander::LegacyFindIgnoreRuleStore;
+    LegacyFindIgnoreRuleStore store({{false, "one"}});
+    const auto samePath = [](const std::string& left, const std::string& right) {
+        return left == right;
+    };
+
+    store.EnableOrAppend("one", samePath);
+    store.EnableOrAppend("two", samePath);
+    try
+    {
+        store.EnableOrAppend("not committed", [](const auto&, const auto&) -> bool {
+            throw std::bad_alloc{};
+        });
+        assert(false);
+    }
+    catch (const std::bad_alloc&)
+    {
+    }
+
+    const auto rules = store.Snapshot();
+    assert(rules.size() == 2 && rules[0].Enabled && rules[0].Path == "one");
+    assert(rules[1].Enabled && rules[1].Path == "two");
+    store.Replace({});
+    assert(store.Snapshot().empty());
+}
+
 int main()
 {
+    IgnoreRules_ReplacingFromAnotherThread_KeepsAnOwnedSnapshot();
+    IgnoreRules_EnableOrAppend_PublishesOnlyCompletedChanges();
+    std::cout << "PASS: legacy Find ignore lists publish complete rules and yield owned snapshots\n";
     ResolveRoots_WhenLongDriveOrExplicitUnc_PreservesTheIdentity();
     ResolveRoots_WhenExtendedNamespaceIsInvalid_RejectsWithoutNormalizing();
     ParseRoots_WhenEscapedAndSeparated_PreservesIndividualIdentities();
