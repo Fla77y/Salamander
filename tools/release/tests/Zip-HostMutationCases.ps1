@@ -65,6 +65,21 @@ function Assert-ZipMutationContents {
     }
 }
 
+# Completion polling must not deny the plugin write/delete sharing while
+# the main window is transiently enabled between its modal dialogs.
+# This is only an observation; Assert-ZipMutationContents still independently
+# checks the completed archive with 7-Zip and the exact expected SHA-256 values.
+function Get-ZipMutationObservationHash([string]$Path) {
+    $stream = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read,
+        ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+    try {
+        return (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash
+    }
+    finally {
+        $stream.Dispose()
+    }
+}
+
 function Test-ZipHostMutation {
     param([Parameter(Mandatory)]$Fixture)
     Assert-True ((Read-PanelPath) -ceq $source) 'ZIP mutation source panel'
@@ -112,7 +127,7 @@ function Test-ZipHostMutation {
         if (-not [SalamanderGuiNative]::IsWindowEnabled($mainWindowHandle) -or
             -not [IO.File]::Exists($Fixture.Archive)) { return $false }
         try {
-            (Get-FileHash -LiteralPath $Fixture.Archive -Algorithm SHA256).Hash -cne $Fixture.Before
+            (Get-ZipMutationObservationHash $Fixture.Archive) -cne $Fixture.Before
         }
         catch [IO.IOException] { return $false }
     } "ZIP $ZipHostMutation archive change and enabled host" -TimeoutSecondsOverride 60
