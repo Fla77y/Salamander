@@ -324,6 +324,7 @@ function Get-ValidatedCases([string]$Parameter) {
 # process identity. It never starts or kills Salamander itself.
 if ($sessionCli.Count -eq 2 -and $sessionCli[0] -eq '--internal-worker') {
     if (-not $IsWindows -or [Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') { exit 2 }
+    [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
     $sessionSpec = Get-Content -LiteralPath $sessionCli[1] -Raw | ConvertFrom-Json
     if ([string]::IsNullOrWhiteSpace($env:OPENSAL_SHARED_SESSION_TOKEN) -or
         $env:OPENSAL_SHARED_SESSION_TOKEN -cne $sessionSpec.Token) { throw 'Missing session authorization.' }
@@ -467,8 +468,142 @@ function Write-SessionReport {
 }
 function Add-SessionResult([string]$Name,[string]$Status,[string]$Detail,[long]$Duration,[int]$CaseProcessId=0,[string]$Log='') {
     $sessionResults.Add([pscustomobject]@{Name=$Name;Status=$Status;Detail=$Detail;DurationMs=$Duration;ProcessId=$CaseProcessId;Log=$Log})
-    Write-Host "$Status - $Name - $Detail ($Duration ms, PID $CaseProcessId)"
+    $color=switch ($Status) { PASS { 'Green' } FAIL { 'Red' } default { 'Yellow' } }
+    Write-Host "$Status - $Name - $Detail ($Duration ms, PID $CaseProcessId)" -ForegroundColor $color
     Write-SessionReport
+}
+
+# The workers are console applications, but must never create or attach
+# a visible console window on the interactive GUI test desktop.
+function Start-SessionWorkerProcess([string[]]$Arguments,[hashtable]$Environment=@{}) {
+    $info=[Diagnostics.ProcessStartInfo]::new((Join-Path $PSHOME 'pwsh.exe'))
+    $info.UseShellExecute=$false
+    $info.CreateNoWindow=$true
+    $info.RedirectStandardOutput=$true
+    $info.RedirectStandardError=$true
+    $info.StandardOutputEncoding=[Text.Encoding]::UTF8
+    $info.StandardErrorEncoding=[Text.Encoding]::UTF8
+    foreach ($argument in $Arguments) { $info.ArgumentList.Add($argument) }
+    foreach ($key in $Environment.Keys) { $info.Environment[$key]=[string]$Environment[$key] }
+    $worker=[Diagnostics.Process]::Start($info)
+    if ($null -eq $worker) { throw 'Could not start GUI worker.' }
+    return $worker
+}
+
+# Drain both pipes concurrently. Only the parent writes to the visible
+# console and to the per-case logs; the watchdog remains independent of
+# output activity. Flush each complete line (including the final partial line).
+function Wait-SessionWorkerOutput($Worker,[string]$OutPath,[string]$ErrPath,[int]$TimeoutMs=600000) {
+    $clock=[Diagnostics.Stopwatch]::StartNew()
+    $exitClock=$null
+    $timedOut=$false
+    $outLog=$null
+    $errLog=$null
+    try {
+        $outLog=[IO.StreamWriter]::new($OutPath,$false,[Text.UTF8Encoding]::new($false))
+        $errLog=[IO.StreamWriter]::new($ErrPath,$false,[Text.UTF8Encoding]::new($false))
+        $outLog.AutoFlush=$true
+        $errLog.AutoFlush=$true
+        $outTask=$Worker.StandardOutput.ReadLineAsync()
+        $errTask=$Worker.StandardError.ReadLineAsync()
+        while ($true) {
+            if (-not $Worker.HasExited -and $clock.ElapsedMilliseconds -ge $TimeoutMs) {
+                $timedOut=$true
+                try { $Worker.Kill() }
+                catch { if (-not $Worker.HasExited) { throw } }
+                if (-not $Worker.WaitForExit(10000)) { throw 'GUI worker did not exit after watchdog termination.' }
+            }
+            if ($Worker.HasExited -and $null -eq $exitClock) {
+                $exitClock=[Diagnostics.Stopwatch]::StartNew()
+            }
+            $activity=$false
+            if ($null -ne $outTask -and $outTask.IsCompleted) {
+                $line=$outTask.GetAwaiter().GetResult()
+                if ($null -eq $line) { $outTask=$null }
+                else {
+                    $outLog.WriteLine($line)
+                    Write-Host $line
+                    $outTask=$Worker.StandardOutput.ReadLineAsync()
+                }
+                $activity=$true
+            }
+            if ($null -ne $errTask -and $errTask.IsCompleted) {
+                $line=$errTask.GetAwaiter().GetResult()
+                if ($null -eq $line) { $errTask=$null }
+                else {
+                    $errLog.WriteLine($line)
+                    Write-Host $line
+                    $errTask=$Worker.StandardError.ReadLineAsync()
+                }
+                $activity=$true
+            }
+            if ($Worker.HasExited -and $null -eq $outTask -and $null -eq $errTask) { break }
+            if ($null -ne $exitClock -and $exitClock.ElapsedMilliseconds -ge 10000) {
+                throw 'GUI worker output pipes did not close after process exit.'
+            }
+            if (-not $activity) { Start-Sleep -Milliseconds 50 }
+        }
+        return $timedOut
+    }
+    finally {
+        if ($null -ne $outLog) { $outLog.Dispose() }
+        if ($null -ne $errLog) { $errLog.Dispose() }
+    }
+}
+
+function Test-SessionWorkerOutput {
+    $checkRoot=Join-Path ([IO.Path]::GetTempPath()) ('OpenSal-SessionOutput-'+[guid]::NewGuid().ToString('N'))
+    $null=[IO.Directory]::CreateDirectory($checkRoot)
+    $outPath=Join-Path $checkRoot 'stdout.log'
+    $errPath=Join-Path $checkRoot 'stderr.log'
+    $worker=$null
+    try {
+        # The child refuses to finish until both first lines are visible in
+        # the parent's logs. This fails if output is buffered until exit.
+        $probe=@'
+$ErrorActionPreference='Stop'
+[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
+Write-Host 'stdout-first'
+[Console]::Error.WriteLine('stderr-first')
+function Read-ProbeLog([string]$Path) {
+    if (-not [IO.File]::Exists($Path)) { return '' }
+    $stream=[IO.File]::Open($Path,'Open','Read','ReadWrite')
+    $reader=[IO.StreamReader]::new($stream)
+    try { return $reader.ReadToEnd() } finally { $reader.Dispose() }
+}
+$clock=[Diagnostics.Stopwatch]::StartNew()
+while ($clock.ElapsedMilliseconds -lt 5000) {
+    if ((Read-ProbeLog $env:OPENSAL_PROBE_OUT).Contains('stdout-first') -and
+        (Read-ProbeLog $env:OPENSAL_PROBE_ERR).Contains('stderr-first')) {
+        [Console]::Out.Write('stdout-last')
+        [Console]::Error.Write('stderr-last')
+        exit 7
+    }
+    Start-Sleep -Milliseconds 50
+}
+exit 8
+'@
+        $encoded=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($probe))
+        $worker=Start-SessionWorkerProcess @('-NoProfile','-NonInteractive','-EncodedCommand',$encoded) @{
+            OPENSAL_PROBE_OUT=$outPath; OPENSAL_PROBE_ERR=$errPath
+        }
+        $timedOut=Wait-SessionWorkerOutput $worker $outPath $errPath 15000
+        $outLines=@(Get-Content -LiteralPath $outPath)
+        $errLines=@(Get-Content -LiteralPath $errPath)
+        if ($timedOut -or $worker.ExitCode -ne 7 -or $outLines.Count -ne 2 -or $errLines.Count -ne 2 -or
+            ($outLines -join '|') -cne 'stdout-first|stdout-last' -or
+            ($errLines -join '|') -cne 'stderr-first|stderr-last') {
+            throw 'Shared session live worker output regression.'
+        }
+    }
+    finally {
+        if ($null -ne $worker) {
+            if (-not $worker.HasExited) { $worker.Kill(); $null=$worker.WaitForExit(10000) }
+            $worker.Dispose()
+        }
+        [IO.Directory]::Delete($checkRoot,$true)
+    }
+    Write-Host 'PASS: live stdout/stderr, final lines and original worker exit code.'
 }
 
 function Test-SessionResultReporting {
@@ -505,6 +640,7 @@ function Test-SessionResultReporting {
 
 if ($sessionSet.Contains('--check')) {
     Test-SessionResultReporting
+    Test-SessionWorkerOutput
     # Exercise both checkout styles independently of the current script EOL.
     foreach ($eol in @("`n", "`r`n")) {
         $actual = Replace-SessionLiteral "before`nold`nanchor`nafter" ("old"+$eol+"anchor") ("new"+$eol+"anchor")
@@ -651,7 +787,8 @@ try {
         if ([IO.File]::Exists($sessionExe)) { $sessionBinaryHash=(Get-FileHash -LiteralPath $sessionExe -Algorithm SHA256).Hash }
         foreach ($case in $sessionModeCases) {
             $sessionIndex++
-            Write-Host "=== SESSION CASE $sessionIndex/$($sessionPlan.Count) - $($case.Name) ==="
+            Write-Host ""
+            Write-Host "=== SESSION CASE $sessionIndex/$($sessionPlan.Count) - $($case.Name) ===" -ForegroundColor Green
             $caseBlock=$case.Blocked
             if (-not $caseBlock -and $sessionModeBlock) { $caseBlock=$sessionModeBlock }
             if (-not $caseBlock -and -not $sessionBinaryHash) { $caseBlock="Missing built binary: $sessionExe" }
@@ -689,18 +826,12 @@ try {
                 Left=$sessionLeft;Right=$sessionRight;ProcessTemp=$sessionTemp;Parameters=$sessionParams;
                 Token=$sessionToken;Result=$sessionWorkerResult} |
                 ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $sessionManifest -Encoding utf8
-            $sessionWorkerArgs='-Sta -NoProfile -NonInteractive -File "{0}" --internal-worker "{1}"' -f $sessionScript,$sessionManifest
-            $sessionWorker=Start-Process -FilePath (Join-Path $PSHOME 'pwsh.exe') -ArgumentList $sessionWorkerArgs -Environment @{OPENSAL_SHARED_SESSION_TOKEN=$sessionToken} -RedirectStandardOutput $sessionOut -RedirectStandardError $sessionErr -PassThru
-            $sessionWorkerTimedOut=-not $sessionWorker.WaitForExit(600000)
-            if ($sessionWorkerTimedOut) {
-                $sessionWorker.Kill()
-                if (-not $sessionWorker.WaitForExit(10000)) { throw 'GUI worker did not exit after watchdog termination.' }
-            }
+            $sessionWorkerArgs=@('-Sta','-NoProfile','-NonInteractive','-File',$sessionScript,'--internal-worker',$sessionManifest)
+            $sessionWorker=Start-SessionWorkerProcess $sessionWorkerArgs @{OPENSAL_SHARED_SESSION_TOKEN=$sessionToken}
+            $sessionWorkerTimedOut=Wait-SessionWorkerOutput $sessionWorker $sessionOut $sessionErr
             $sessionWorkerCode=$sessionWorker.ExitCode
             $sessionWorker.Dispose()
             $sessionWorker=$null
-            Get-Content -LiteralPath $sessionOut | ForEach-Object { Write-Host $_ }
-            if ((Get-Item -LiteralPath $sessionErr).Length -gt 0) { Get-Content -LiteralPath $sessionErr | ForEach-Object { Write-Host $_ } }
             $sessionResult=$null
             if ([IO.File]::Exists($sessionWorkerResult)) { $sessionResult=Get-Content -LiteralPath $sessionWorkerResult -Raw | ConvertFrom-Json }
             $sessionHealth=Get-SessionHealth $sessionApp
