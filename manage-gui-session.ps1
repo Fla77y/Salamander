@@ -32,7 +32,7 @@ $sessionRepo = $PSScriptRoot
 $sessionDriverRelative = 'tools/release/tests/Test-SalamanderGui-LongPaths.ps1'
 $sessionDriver = Join-Path $sessionRepo $sessionDriverRelative
 $sessionDriverRoot = Split-Path -Parent $sessionDriver
-$sessionExpectedBlob = '08d8b8640595a30e29caa804af1d4d6c5416aa6b'
+$sessionExpectedBlob = '823c9542277612ba3da4548c1c11197c82cc3d00'
 
 function Replace-SessionLiteral([string]$Text,[string]$Old,[string]$New) {
     # Get-SessionDriver normalizes the source to LF. Multiline literals in
@@ -324,7 +324,10 @@ function Complete-SessionArchiveRefusal([string]$Case) {
 
 function Set-SessionPanels {
     param([string]$LeftPath,[string]$RightPath)
-    if ([OpenSalSharedSession]::State([uint32]$process.Id) -ne 'Ready') {
+    $state = [OpenSalSharedSession]::State([uint32]$process.Id)
+    if ($state -ne 'Ready') {
+        Write-Host "Shared session panel reset rejected: state=$state"
+        Write-GuiWindowDiagnostics -OwnerProcessId ([uint32]$process.Id) -ExpectedMainWindow $mainWindowHandle
         throw 'Host not idle with exactly one visible main window; refusing panel reset.'
     }
     Focus-TestProcess
