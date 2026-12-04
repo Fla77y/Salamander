@@ -7,6 +7,18 @@
 
 namespace Salamander
 {
+// Internal compile-time observation seam. Production supplies a no-op;
+// tests can exercise actual filesystem collisions and process termination
+// without changing the rename, recovery-record or rollback implementation.
+enum class ArchiveMutationCheckpoint
+{
+    RecordFlushed,
+    OriginalMoved,
+    BeforeRestore,
+    ReplacementPublished,
+    OriginalRetired
+};
+
 // Own the input object before the decoder opens it. The decoder receives
 // a duplicate, not a second pathname lookup. The original is never removed
 // by name, and a competing destination is never replaced during publication
@@ -117,6 +129,14 @@ public:
 
     DWORD Replace(ArchiveMutationStage& stage) noexcept
     {
+        return ReplaceWithCheckpoint(stage, [](ArchiveMutationCheckpoint) noexcept {});
+    }
+
+    template<class Checkpoint>
+    DWORD ReplaceWithCheckpoint(ArchiveMutationStage& stage, Checkpoint checkpoint) noexcept
+    {
+        static_assert(noexcept(checkpoint(ArchiveMutationCheckpoint::RecordFlushed)),
+            "mutation checkpoint must not throw");
         if (Handle == INVALID_HANDLE_VALUE || Attempted || !stage.Flushed ||
             stage.Handle == INVALID_HANDLE_VALUE)
             return ERROR_INVALID_PARAMETER;
@@ -158,10 +178,17 @@ public:
                 return cleanup != ERROR_SUCCESS ? cleanup : error;
             }
 
+            checkpoint(ArchiveMutationCheckpoint::RecordFlushed);
             error = Recovery.Publish(
                 [&]() { return RenameArchiveObject(Handle, backupRename); },
-                [&]() { return RenameArchiveObject(stage.Handle, targetRename); },
-                [&]() { return RenameArchiveObject(Handle, targetRename); });
+                [&]() {
+                    checkpoint(ArchiveMutationCheckpoint::OriginalMoved);
+                    return RenameArchiveObject(stage.Handle, targetRename);
+                },
+                [&]() {
+                    checkpoint(ArchiveMutationCheckpoint::BeforeRestore);
+                    return RenameArchiveObject(Handle, targetRename);
+                });
             if (error != ERROR_SUCCESS)
             {
                 const DWORD cleanup = CloseRecord(Recovery.OriginalAtRecoveryPath);
@@ -172,6 +199,7 @@ public:
             // retained original eligible for retirement. A retirement error
             // preserves both the recovery object and its record.
             stage.Flushed = false;
+            checkpoint(ArchiveMutationCheckpoint::ReplacementPublished);
             error = Recovery.Retire([&]() -> DWORD {
                 FILE_DISPOSITION_INFO remove{TRUE};
                 return SetFileInformationByHandle(Handle, FileDispositionInfo, &remove,
@@ -190,6 +218,7 @@ public:
                 return error;
             }
             Handle = INVALID_HANDLE_VALUE;
+            checkpoint(ArchiveMutationCheckpoint::OriginalRetired);
             return CloseRecord(false);
         }
         catch (const std::bad_alloc&)

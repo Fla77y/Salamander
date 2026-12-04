@@ -698,6 +698,12 @@
       "Reason": "Existing and late archive mutation recovery conflicts, reserved artifacts and preserved output."
     },
     {
+      "Path": "tools/tests/archive_mutation_rollback.cpp",
+      "Kind": "Automatic",
+      "Owner": "tools/Manage-Salamander.ps1",
+      "Reason": "Actual archive mutation rollback, blocked restore, process termination and exact recovery inventories."
+    },
+    {
       "Path": "tools/tests/archive_rollback.cpp",
       "Kind": "Automatic",
       "Owner": "tools/Manage-Salamander.ps1",
