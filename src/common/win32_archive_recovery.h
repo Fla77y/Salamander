@@ -20,6 +20,7 @@ struct ArchiveRecoveryInspection
     ArchiveRecoveryState State = ArchiveRecoveryState::None;
     std::wstring RecordPath;
     std::wstring Target;
+    bool ArchivedRecord = false;
 };
 
 inline const wchar_t* DescribeArchiveRecoveryState(ArchiveRecoveryState state) noexcept
@@ -253,7 +254,7 @@ DWORD FindArchiveRecoveryConflict(const std::wstring& parent, TargetLookup looku
         if (!selected) selected = lookup(resolved);
         if (selected)
         {
-            inspection = {ArchiveRecoveryState::Ambiguous, archived ? resolved : record, *selected};
+            inspection = {ArchiveRecoveryState::Ambiguous, archived ? resolved : record, *selected, archived};
             return ERROR_SUCCESS;
         }
         if (archived)

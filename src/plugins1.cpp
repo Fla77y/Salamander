@@ -4951,10 +4951,16 @@ public:
                 return error;
             if (inspection.State != Salamander::ArchiveRecoveryState::None)
             {
-                FailureDetail = "Archive: selected destination has an unresolved recovery record";
-                const std::wstring message = L"An earlier archive extraction left a recovery record.\n\n" +
+                FailureDetail = inspection.ArchivedRecord
+                    ? "Archive: selected destination is a reserved archived recovery name"
+                    : "Archive: selected destination has an unresolved recovery record";
+                const std::wstring message = std::wstring(inspection.ArchivedRecord
+                    ? L"An archived recovery record protects this reserved artifact name.\n\n"
+                    : L"An earlier archive extraction left a recovery record.\n\n") +
                     inspection.RecordPath + L"\n\nSelected destination:\n" + inspection.Target +
-                    L"\n\n" + Salamander::DescribeArchiveRecoveryState(inspection.State) +
+                    L"\n\n" + (inspection.ArchivedRecord
+                        ? L"The selected destination is a reserved recovery artifact name."
+                        : Salamander::DescribeArchiveRecoveryState(inspection.State)) +
                     L"\n\nNo recovery files were changed. Inspect the record and files before retrying.";
                 MessageBoxW(operations ? operations->ProgressGetHWND() : nullptr,
                     message.c_str(), L"Copy Error", MB_OK | MB_ICONWARNING);

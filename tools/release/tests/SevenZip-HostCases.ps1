@@ -1160,3 +1160,220 @@ function Test-SevenZipDirectoryRecoveryRecordHost {
     Assert-True ((Read-PanelPath).TrimEnd([char]92) -ceq $Fixture.Archive) 'Archive remains open after recovery refusal'
     Write-Host 'PASS: real 7-Zip F5 refuses an unresolved recovery record without publishing or modifying any recovery artifact.'
 }
+
+# Archived-record host coverage is independent of the unresolved-record fixture.
+# Each case creates one private archive and one valid resolved checkpoint.
+function Initialize-SevenZipResolvedRecoveryFixture {
+    if ($root -match '[^\x20-\x7e]' -or $root.Length -ge 200) { throw 'Resolved recovery requires a short ASCII temporary root.' }
+    $module = Join-Path (Split-Path -Parent $SalamanderExe) 'plugins\7zip\7zip.spl'
+    Assert-True ([IO.File]::Exists($module)) 'Built 7-Zip plugin exists'
+    Assert-True ([IO.File]::Exists($ZipHostSevenZip)) 'Independent 7-Zip tool exists'
+    $unicode = [string][char]0x4E2D + [string][char]0x6587 + [char]::ConvertFromUtf32(0x1F680)
+    $directory = 'a-resolved-' + $unicode
+    $seed = [IO.Directory]::CreateDirectory((Join-Path $root '7z-resolved-input')).FullName
+    $reference = [IO.Directory]::CreateDirectory((Join-Path $root '7z-resolved-reference')).FullName
+    $seedParent = [IO.Directory]::CreateDirectory((Join-Path $seed $directory)).FullName
+    $parent = [IO.Directory]::CreateDirectory((Join-Path $destination $directory)).FullName
+    $stage = Join-Path $parent '.opensal-7z-12345678-0000000000000001-0000000000000002.tmp'
+    $previous = $stage + '.previous'
+    $active = $stage + '.record'
+    $archived = $active + '.resolved'
+    $original = Join-Path $parent ('original-' + $unicode + '.txt')
+    $unrelated = Join-Path $parent ('unrelated-' + $unicode + '.txt')
+    $guard = Join-Path $parent 'guard.txt'
+    $new = Join-Path $parent 'z-new.txt'
+    [IO.File]::WriteAllText($original,'Restored original bytes',[Text.Encoding]::ASCII)
+    [IO.File]::WriteAllText($stage,'Retained staging bytes',[Text.Encoding]::ASCII)
+    [IO.File]::WriteAllText($guard,'Independent guard bytes',[Text.Encoding]::ASCII)
+    $originalIdentity = Get-SevenZipRecoveryFixtureIdentity -Path $original
+    $stageIdentity = Get-SevenZipRecoveryFixtureIdentity -Path $stage
+    $crlf = [string][char]13 + [char]10
+    $recordText = @(
+        'Open Salamander archive recovery record v1'
+        'Intent only; not a commit marker. Do not overwrite or delete by name alone.'
+        "Target: \\?\$original"
+        "Staging: \\?\$stage"
+        "Original recovery: \\?\$previous"
+        "Original identity (volume:index-high:index-low): $originalIdentity"
+        "Staging identity (volume:index-high:index-low): $stageIdentity"
+    ) -join $crlf
+    [IO.File]::WriteAllText($archived,$recordText + $crlf,[Text.UnicodeEncoding]::new($false,$true,$true))
+    $target = switch ($SevenZipHostCase) {
+        'ResolvedRecoveryStage' { $stage }
+        'ResolvedRecoveryRecord' { $archived }
+        'ResolvedRecoveryPrevious' { $previous }
+        'ResolvedRecoveryActive' { $active }
+        'ResolvedRecoveryOriginal' { $original }
+        'ResolvedRecoveryUnrelated' { $unrelated }
+        default { throw "Unknown resolved recovery scenario: $SevenZipHostCase" }
+    }
+    $blocked = $SevenZipHostCase -notin @('ResolvedRecoveryOriginal','ResolvedRecoveryUnrelated')
+    $members = @(
+        foreach ($path in @($target,$new)) {
+            $leaf = [IO.Path]::GetFileName($path)
+            $incoming = Join-Path $seedParent $leaf
+            [IO.File]::WriteAllText($incoming,"Independent incoming $leaf",[Text.Encoding]::UTF8)
+            $hash = (Get-FileHash -LiteralPath $incoming -Algorithm SHA256).Hash
+            if ([IO.File]::Exists($path)) {
+                Assert-True ($hash -cne (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash) "Distinct incoming and existing bytes: $leaf"
+            }
+            [pscustomobject]@{ Relative = $directory + '\' + $leaf; Target = $path; Incoming = $incoming; Hash = $hash }
+        }
+    )
+    $control = Join-Path $seed 'keep.txt'
+    [IO.File]::WriteAllText($control,'Unselected root control',[Text.Encoding]::ASCII)
+    $archive = Join-Path $source 'fixture.7z'
+    $null = Invoke-ZipHostFixtureTool -Arguments @('a','-t7z','-m0=LZMA2','-bd','-y',$archive,'keep.txt',$directory) -Directory $seed
+    $null = Invoke-ZipHostFixtureTool -Arguments @('t','-bd',$archive) -Directory $seed
+    $null = Invoke-ZipHostFixtureTool -Arguments @('x','-bd','-y',"-o$reference",$archive) -Directory $seed
+    $referenceEntries = @([IO.Directory]::EnumerateFileSystemEntries($reference,'*',[IO.SearchOption]::AllDirectories) |
+        ForEach-Object { [IO.Path]::GetRelativePath($reference,$_) })
+    $expectedReference = @('keep.txt',$directory) + @($members | ForEach-Object { $_.Relative })
+    Assert-True ((($referenceEntries | Sort-Object -CaseSensitive) -join [char]0) -ceq
+        (($expectedReference | Sort-Object -CaseSensitive) -join [char]0)) 'Exact independent resolved-recovery archive inventory'
+    foreach ($member in $members) {
+        Assert-True ((Get-FileHash -LiteralPath (Join-Path $reference $member.Relative) -Algorithm SHA256).Hash -ceq $member.Hash) "Independent archive bytes: $($member.Relative)"
+    }
+    $controlHash = (Get-FileHash -LiteralPath $control -Algorithm SHA256).Hash
+    Assert-True ((Get-FileHash -LiteralPath (Join-Path $reference 'keep.txt') -Algorithm SHA256).Hash -ceq $controlHash) 'Independent root control bytes'
+    $protected = @(foreach ($path in @($original,$stage,$archived,$guard)) {
+        [pscustomobject]@{ Path = $path; Relative = [IO.Path]::GetRelativePath($destination,$path)
+            Hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+            Identity = Get-SevenZipRecoveryFixtureIdentity -Path $path }
+    })
+    $before = @([IO.Directory]::EnumerateFileSystemEntries($destination,'*',[IO.SearchOption]::AllDirectories) |
+        ForEach-Object { [IO.Path]::GetRelativePath($destination,$_) })
+    $expectedBefore = @($directory) + @($protected | ForEach-Object { $_.Relative })
+    Assert-True ((($before | Sort-Object -CaseSensitive) -join [char]0) -ceq
+        (($expectedBefore | Sort-Object -CaseSensitive) -join [char]0)) 'Exact restored checkpoint inventory before F5'
+    [pscustomobject]@{
+        Archive = $archive; ArchiveHash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
+        Plugin = [IO.Path]::GetFullPath($module); Directory = $directory
+        Target = $target; Archived = $archived; Blocked = $blocked; Members = $members
+        Protected = $protected; Before = $expectedBefore; Control = $control; ControlHash = $controlHash
+    }
+}
+
+function Test-SevenZipResolvedRecoveryHost {
+    param([Parameter(Mandatory)]$Fixture)
+    Assert-True ((Read-PanelPath) -ceq $source) 'Resolved recovery source panel'
+    Send-Keys '{TAB}'
+    Assert-True ((Read-PanelPath) -ceq $destination) 'Resolved recovery target panel'
+    Send-Keys '{TAB}'
+    Assert-True ((Read-PanelPath) -ceq $source) 'Resolved recovery active source panel'
+    Send-Keys '{END}'
+    Assert-True ((Read-FocusedFullname) -ceq $Fixture.Archive) 'Exact resolved recovery archive selected'
+    Send-Keys '{ENTER}'
+    Wait-Until {
+        if ($process.HasExited) { throw 'Host exited opening resolved recovery archive.' }
+        if (Get-TestDialog) { throw "Unexpected resolved recovery archive dialog: $(Get-TestDialog)" }
+        (Read-PanelPath).TrimEnd([char]92) -ceq $Fixture.Archive
+    } 'Resolved recovery archive open'
+    $process.Refresh()
+    Assert-True (@($process.Modules | Where-Object {
+        [string]::Equals($_.FileName,$Fixture.Plugin,[StringComparison]::OrdinalIgnoreCase)
+    }).Count -eq 1) 'Exact built 7-Zip SPL loaded for resolved recovery'
+    Send-Keys '{END}'
+    Assert-True ((Read-FocusedFilename) -ceq 'keep.txt') 'Unselected root control visible'
+    Send-Keys '{UP}'
+    Assert-True ((Read-FocusedFilename) -ceq $Fixture.Directory) 'Exact Unicode resolved-recovery directory selected'
+    Assert-True ((Read-PanelPath).TrimEnd([char]92) -ceq $Fixture.Archive) 'Exact resolved recovery archive panel before F5'
+    $pidValue = [uint32]$process.Id
+    [SalamanderGuiNative]::PostVerifiedLargeCopyCommand($mainWindowHandle,$pidValue)
+    Wait-Until {
+        if ($process.HasExited) { throw 'Host exited before resolved recovery copy confirmation.' }
+        [ZipHostDialogs]::TryConfirm($mainWindowHandle,$pidValue,$false,$destination,'',$Fixture.Directory)
+    } 'Verified native resolved recovery directory copy dialog'
+    if ($Fixture.Blocked) {
+        $nl = [string][char]10
+        $warning = @(
+            'An archived recovery record protects this reserved artifact name.'
+            ''
+            ('\\?\' + $Fixture.Archived)
+            ''
+            'Selected destination:'
+            ('\\?\' + $Fixture.Target)
+            ''
+            'The selected destination is a reserved recovery artifact name.'
+            ''
+            'No recovery files were changed. Inspect the record and files before retrying.'
+        ) -join $nl
+        $evidence = [pscustomobject]@{ Warning = [IntPtr]::Zero; Terminal = [IntPtr]::Zero; Text = '' }
+        Wait-Until {
+            if ($process.HasExited) { throw 'Host exited before archived recovery warning.' }
+            $evidence.Warning = [SalamanderGuiNative]::FindVerifiedRecoveryPrompt($mainWindowHandle,$pidValue,$warning)
+            $evidence.Warning -ne [IntPtr]::Zero
+        } 'Exact archived recovery warning before overwrite' -TimeoutSecondsOverride 60
+        [SalamanderGuiNative]::ConfirmVerifiedRecoveryPrompt($mainWindowHandle,$pidValue,$evidence.Warning,$warning)
+        Write-Host "PASS: exact archived recovery warning: $($Fixture.Target)"
+        Wait-Until {
+            if ($process.HasExited) { throw 'Host exited before archived recovery terminal refusal.' }
+            if ([SalamanderGuiNative]::FindVerifiedRecoveryPrompt($mainWindowHandle,$pidValue,$warning) -ne [IntPtr]::Zero) { return $false }
+            $observed = [ZipHostDialogs]::ArchiveCopyError($mainWindowHandle,$pidValue)
+            if (-not $observed) { return $false }
+            $prefix = 'Copy Error | '
+            if (-not $observed.StartsWith($prefix,[StringComparison]::Ordinal)) { throw "Unexpected terminal title: $observed" }
+            $message = $observed.Substring($prefix.Length)
+            if ($message.Replace(([string][char]13 + [char]10),$nl) -ceq $warning) { return $false }
+            if (-not $message.Contains('0x00000050',[StringComparison]::OrdinalIgnoreCase) -or
+                -not $message.TrimEnd().EndsWith('Archive: selected destination is a reserved archived recovery name',[StringComparison]::Ordinal)) {
+                throw "Unexpected archived recovery terminal refusal: $observed"
+            }
+            $evidence.Terminal = [SalamanderGuiNative]::FindVerifiedRecoveryPrompt($mainWindowHandle,$pidValue,$message)
+            $evidence.Text = $message
+            $evidence.Terminal -ne [IntPtr]::Zero
+        } 'Exact archived recovery terminal refusal' -TimeoutSecondsOverride 60
+        [SalamanderGuiNative]::ConfirmVerifiedRecoveryPrompt($mainWindowHandle,$pidValue,$evidence.Terminal,$evidence.Text)
+        Write-Host "PASS: exact archived recovery terminal refusal: $($evidence.Text)"
+    }
+    elseif ($SevenZipHostCase -eq 'ResolvedRecoveryOriginal') {
+        $member = $Fixture.Members[0]
+        Wait-Until {
+            if ($process.HasExited) { throw 'Host exited before ordinary overwrite decision.' }
+            $errorText = [ZipHostDialogs]::ArchiveCopyError($mainWindowHandle,$pidValue)
+            if ($errorText) { throw "Archived record incorrectly blocks restored original: $errorText" }
+            [ZipHostDialogs]::TryArchiveOverwrite($mainWindowHandle,$pidValue,$member.Target,$member.Relative,'Yes')
+        } 'Verified normal Yes decision for restored original' -TimeoutSecondsOverride 60
+    }
+    Wait-Until {
+        if ($process.HasExited) { throw 'Host exited during resolved recovery extraction.' }
+        $errorText = [ZipHostDialogs]::ArchiveCopyError($mainWindowHandle,$pidValue)
+        if ($errorText) {
+            if ($Fixture.Blocked -and $errorText -ceq ('Copy Error | ' + $evidence.Text)) { return $false }
+            throw "Unexpected copy error during resolved recovery extraction: $errorText"
+        }
+        if (-not [SalamanderGuiNative]::IsWindowEnabled($mainWindowHandle) -or (Get-TestDialog) -or
+            [ZipHostDialogs]::IsOnlyArchiveCopyProgress($mainWindowHandle,$pidValue)) { return $false }
+        if ($Fixture.Blocked) { return $true }
+        foreach ($member in $Fixture.Members) {
+            if (-not [IO.File]::Exists($member.Target)) { return $false }
+            try { if ((Get-FileHash -LiteralPath $member.Target -Algorithm SHA256).Hash -cne $member.Hash) { return $false } }
+            catch [IO.IOException] { return $false }
+        }
+        return $true
+    } 'Resolved recovery operation completed' -TimeoutSecondsOverride 60
+    Wait-ForGuiResponsive
+    $expected = @($Fixture.Before)
+    if (-not $Fixture.Blocked) {
+        foreach ($member in $Fixture.Members) {
+            if ($expected -cnotcontains $member.Relative) { $expected += $member.Relative }
+            Assert-True ((Get-FileHash -LiteralPath $member.Target -Algorithm SHA256).Hash -ceq $member.Hash) "Exact extracted ordinary member: $($member.Relative)"
+        }
+    }
+    $actual = @([IO.Directory]::EnumerateFileSystemEntries($destination,'*',[IO.SearchOption]::AllDirectories) |
+        ForEach-Object { [IO.Path]::GetRelativePath($destination,$_) })
+    Assert-True ((($actual | Sort-Object -CaseSensitive) -join [char]0) -ceq
+        (($expected | Sort-Object -CaseSensitive) -join [char]0)) 'Exact final resolved recovery inventory'
+    foreach ($item in $Fixture.Protected) {
+        if (-not $Fixture.Blocked -and $SevenZipHostCase -eq 'ResolvedRecoveryOriginal' -and $item.Path -ceq $Fixture.Target) { continue }
+        Assert-True ((Get-FileHash -LiteralPath $item.Path -Algorithm SHA256).Hash -ceq $item.Hash) "Protected bytes unchanged: $($item.Relative)"
+        Assert-True ((Get-SevenZipRecoveryFixtureIdentity -Path $item.Path) -ceq $item.Identity) "Protected identity unchanged: $($item.Relative)"
+    }
+    foreach ($member in $Fixture.Members) {
+        Assert-True ((Get-FileHash -LiteralPath $member.Incoming -Algorithm SHA256).Hash -ceq $member.Hash) "Independent seed unchanged: $($member.Relative)"
+    }
+    Assert-True ((Get-FileHash -LiteralPath $Fixture.Archive -Algorithm SHA256).Hash -ceq $Fixture.ArchiveHash) 'Resolved recovery source archive unchanged'
+    Assert-True ((Get-FileHash -LiteralPath $Fixture.Control -Algorithm SHA256).Hash -ceq $Fixture.ControlHash) 'Unselected root control unchanged'
+    Assert-True ((Read-PanelPath).TrimEnd([char]92) -ceq $Fixture.Archive) 'Archive remains open after resolved recovery extraction'
+    Write-Host "PASS: real 7-Zip F5 $SevenZipHostCase with exact inventory, SHA-256 and protected identities."
+}

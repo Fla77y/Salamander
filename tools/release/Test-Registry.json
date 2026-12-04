@@ -635,7 +635,7 @@
       "Path": "tools/release/tests/SevenZip-HostCases.ps1",
       "Kind": "Helper",
       "Owner": "tools/release/tests/Test-SalamanderGui-LongPaths.ps1",
-      "Reason": "Independent 7-Zip host extraction, pre-copy cancellation, internal long-path and Unicode navigation, Unicode directory extraction, overwrite policies and recovery-record refusal."
+      "Reason": "Independent 7-Zip host extraction, pre-copy cancellation, internal long-path and Unicode navigation, Unicode directory extraction, overwrite policies, active recovery-record refusal and archived-recovery namespace protection."
     },
     {
       "Path": "tools/release/tests/Zip-HostGuiCase.ps1",
@@ -728,6 +728,7 @@
     "--test-gui-zip-host",
     "--test-gui-zip-mutation",
     "--test-gui-7zip-host",
+    "--test-gui-7zip-resolved-recovery",
     "--test-gui-archive-recovery",
     "--test-gui-renamer",
     "--test-plugin-renamer-native",

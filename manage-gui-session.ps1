@@ -32,7 +32,7 @@ $sessionRepo = $PSScriptRoot
 $sessionDriverRelative = 'tools/release/tests/Test-SalamanderGui-LongPaths.ps1'
 $sessionDriver = Join-Path $sessionRepo $sessionDriverRelative
 $sessionDriverRoot = Split-Path -Parent $sessionDriver
-$sessionExpectedBlob = '946e007b44c26b1dfdfd3f37c2091470ff5c17d1'
+$sessionExpectedBlob = '9a4c03e98ef36386281c116ade0f8aca1bf68380'
 
 function Replace-SessionLiteral([string]$Text,[string]$Old,[string]$New) {
     # Get-SessionDriver normalizes the source to LF. Multiline literals in
@@ -439,7 +439,7 @@ $sessionSingles=[ordered]@{
     '--test-gui-max-path'='MaximumPathOnly'
     '--test-gui'=''
 }
-$sessionGroups=@('--test-gui-zip-host','--test-gui-zip-mutation','--test-gui-7zip-host','--test-gui-renamer','--test-recycle-restore')
+$sessionGroups=@('--test-gui-zip-host','--test-gui-zip-mutation','--test-gui-7zip-host','--test-gui-7zip-resolved-recovery','--test-gui-renamer','--test-recycle-restore')
 $sessionBlocked=[ordered]@{
     '--test-gui-archive-recovery'='Dedicated recovery startup mode must run in a separate process; use manage.cmd --test-gui-archive-recovery'
     '--test-gui-large-unicode-copy'='Instrumented copy startup and independent checkpoints'
@@ -708,7 +708,7 @@ if ($sessionSet.Contains('--check')) {
     $renamer=@(Get-ValidatedCases RenamerHostCase)
     $seven=@(Get-ValidatedCases SevenZipHostCase)
     $zip=@(Get-ValidatedCases ZipHostMutation)
-    if ($renamer.Count -ne 124 -or $seven.Count -ne 19 -or $zip.Count -ne 4) { throw 'Pinned GUI matrix count mismatch.' }
+    if ($renamer.Count -ne 124 -or $seven.Count -ne 25 -or $zip.Count -ne 4) { throw 'Pinned GUI matrix count mismatch.' }
     Write-Host "PASS: adapter parses; Renamer=$($renamer.Count), 7-Zip=$($seven.Count), ZIP mutations=$($zip.Count)"
     exit 0
 }
@@ -734,8 +734,12 @@ foreach ($mode in $sessionModes) {
     if ($sessionSet.Contains('--test-gui-zip-mutation')) {
         foreach ($case in @(Get-ValidatedCases ZipHostMutation)) { Add-SessionCase $mode "$mode ZIP $case" @{ZipHostEncryption='None';ZipHostMutation=$case} }
     }
-    if ($sessionSet.Contains('--test-gui-7zip-host')) {
-        foreach ($case in @(Get-ValidatedCases SevenZipHostCase)) { Add-SessionCase $mode "$mode 7-Zip $case" @{ZipHostEncryption='None';SevenZipHostCase=$case} }
+    if ($sessionSet.Contains('--test-gui-7zip-host') -or $sessionSet.Contains('--test-gui-7zip-resolved-recovery')) {
+        foreach ($case in @(Get-ValidatedCases SevenZipHostCase)) {
+            if ($sessionSet.Contains('--test-gui-7zip-host') -or $case -clike 'ResolvedRecovery*') {
+                Add-SessionCase $mode "$mode 7-Zip $case" @{ZipHostEncryption='None';SevenZipHostCase=$case}
+            }
+        }
     }
     if ($sessionSet.Contains('--test-gui-renamer')) {
         foreach ($case in @(Get-ValidatedCases RenamerHostCase)) { Add-SessionCase $mode "$mode Renamer $case" @{RenamerHostCase=$case} }
