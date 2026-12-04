@@ -684,6 +684,7 @@
     </ClInclude>
     <ClInclude Include="..\cache.h">
     </ClInclude>
+    <ClInclude Include="..\common\delete_manager_notification.h" />
     <ClInclude Include="..\callstk.h">
     </ClInclude>
     <ClInclude Include="..\cfgdlg.h">

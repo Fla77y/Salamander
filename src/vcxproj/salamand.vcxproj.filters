@@ -501,6 +501,9 @@
     <ClInclude Include="..\cache.h">
       <Filter>h</Filter>
     </ClInclude>
+    <ClInclude Include="..\common\delete_manager_notification.h">
+      <Filter>h</Filter>
+    </ClInclude>
     <ClInclude Include="..\callstk.h">
       <Filter>h</Filter>
     </ClInclude>

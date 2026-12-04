@@ -6,6 +6,7 @@
 
 #include "mainwnd.h"
 #include "cache.h"
+#include "delete_manager_notification.h"
 #include "plugins.h"
 #include "dialogs.h"
 
@@ -1573,15 +1574,18 @@ void CDeleteManager::AddFile(const char* fileName, CPluginInterfaceAbstract* plu
         Data.Add(item);
         if (Data.IsGood())
         {
-            item = NULL;               // it's added, it will be deallocated outside this method
-            if (!WaitingForProcessing) // if needed, we will ensure processing of new data
-            {
-                WaitingForProcessing = TRUE;
-                if (MainWindow != NULL && MainWindow->HWindow != NULL)
-                    PostMessage(MainWindow->HWindow, WM_USER_PROCESSDELETEMAN, 0, 0);
-                else
-                    TRACE_E("Unexpected situation in CDeleteManager::AddFile().");
-            }
+            item = NULL; // The queue now owns the item.
+            const DWORD notificationError = Salamander::NotifyDeleteManagerIfIdle(WaitingForProcessing, []() -> DWORD {
+                const HWND window = MainWindow != NULL ? MainWindow->HWindow : NULL;
+                if (window == NULL)
+                    return ERROR_INVALID_WINDOW_HANDLE;
+                if (PostMessage(window, WM_USER_PROCESSDELETEMAN, 0, 0))
+                    return ERROR_SUCCESS;
+                const DWORD error = GetLastError();
+                return error != ERROR_SUCCESS ? error : ERROR_GEN_FAILURE;
+            });
+            if (notificationError != ERROR_SUCCESS)
+                TRACE_E("Unable to notify the temporary-copy cleanup queue (Win32 " << notificationError << ")");
         }
         else
         {

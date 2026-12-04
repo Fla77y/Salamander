@@ -567,6 +567,7 @@ function Run-Tests {
         'tools\tests\plugin_module_path.cpp',
         'tools\tests\plugin_unicode_sdk.cpp',
         'tools\tests\isolated_test_configuration.cpp',
+        'tools\tests\delete_manager_notification.cpp',
         'tools\tests\worker_copy_paths.cpp',
         'tools\tests\worker_copy_io.cpp',
         'tools\tests\win32_utf16_static_text.cpp',

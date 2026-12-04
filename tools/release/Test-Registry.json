@@ -572,6 +572,12 @@
       "Reason": ""
     },
     {
+      "Path": "tools/tests/delete_manager_notification.cpp",
+      "Kind": "Automatic",
+      "Owner": "tools/Manage-Salamander.ps1",
+      "Reason": ""
+    },
+    {
       "Path": "tools/tests/worker_copy_paths.cpp",
       "Kind": "Automatic",
       "Owner": "tools/Manage-Salamander.ps1",
