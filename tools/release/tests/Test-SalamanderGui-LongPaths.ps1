@@ -4935,6 +4935,24 @@ try {
         } 'CF_HDROP moves both Unicode files into a long path without changing their bytes'
         Write-Host 'PASS: multi-file Unicode cut and paste into a long directory'
 
+        # Match the single-file copy in the foreground Ctrl+V regression.
+        # Dispatch the same application command to its verified test window.
+        $singleName = 'copy-one-京都-😀.txt'
+        $singleSource = Join-Path $destination $singleName
+        $singleTarget = Join-Path $deep $singleName
+        [IO.File]::WriteAllBytes($singleSource, $payload)
+        Assert-True (-not [IO.File]::Exists($singleTarget)) 'Single-file CF_HDROP starts with an absent destination'
+
+        $script:clipboardOwner.SetFileDrop($singleSource)
+        Invoke-SalamanderCommand -CommandId 775 # CM_CLIPPASTE
+
+        Wait-Until {
+            $dialog = Get-TestDialog
+            if ($dialog) { throw "Unicode single-file clipboard copy displayed an error: $dialog" }
+            (Test-Content $singleTarget) -and (Test-Content $singleSource)
+        } 'CF_HDROP copies one Unicode file into a long directory and preserves the source'
+        Write-Host 'PASS: Unicode single-file CF_HDROP keeps the source and copies its exact bytes'
+
         $directoryName = 'copy-tree-東京-😀'
         $relativeContent = Join-Path 'nested-😀' 'payload.bin'
         $copySource = Join-Path $destination $directoryName
