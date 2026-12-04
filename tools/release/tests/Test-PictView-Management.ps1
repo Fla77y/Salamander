@@ -23,6 +23,26 @@ foreach ($path in @($manager, $runner, $hostScriptPath)) {
     }
 }
 
+# Selection must only commit an accepted automatic SDK-103 candidate.
+# The W dispatch must continue specifically after a missing optional export.
+$viewerDispatch = Get-Content -LiteralPath (Join-Path $root 'src\fileswn5.cpp') -Raw
+$legacySelection = [regex]::Match($viewerDispatch,
+    '(?s)BOOL ViewFileInt\(.*?if \(viewer == NULL\)(?<body>.*?)if \(viewer != NULL\)\s*\{\s*//')
+$wideSelection = [regex]::Match($viewerDispatch,
+    '(?sm)^static void ViewWideDiskFile\([^;]*?\)\s*\{.*?TryCanViewFileW\(.*?if \(status != ERROR_SUCCESS\)(?<body>.*?)if \(!canView\)')
+
+$selectionFailures = @()
+if (-not $legacySelection.Success -or $legacySelection.Groups['body'].Value -notmatch
+    'if \(!plugin->CanViewFile\(name\)\)\s*continue;[^\r\n]*\s*(?:\}\s*else\s*TRACE_E\([^\r\n]*\);\s*\}\s*)?viewer\s*=\s*candidate;\s*break;') {
+    $selectionFailures += 'An automatically selected legacy viewer must pass CanViewFile before selection is committed.'
+}
+if (-not $wideSelection.Success -or $wideSelection.Groups['body'].Value -notmatch
+    'if \(status == ERROR_PROC_NOT_FOUND\)\s*continue;[^\r\n]*\s*break;') {
+    $selectionFailures += 'Automatic Unicode viewer selection must continue after a missing optional export.'
+}
+if ($selectionFailures.Count -gt 0) { throw ($selectionFailures -join [Environment]::NewLine) }
+Write-Host 'PASS: viewer dispatch commits accepted legacy candidates and continues after absent Unicode exports.'
+
 $managerText = Get-Content -LiteralPath $manager -Raw
 $runnerText = Get-Content -LiteralPath $runner -Raw
 $requiredManager = @(

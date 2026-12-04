@@ -1332,7 +1332,9 @@ static void ViewWideDiskFile(HWND parent, const std::wstring& name,
                             status == ERROR_PROC_NOT_FOUND ? "export missing" :
                             status == ERROR_REVISION_MISMATCH ? "version/table rejected" :
                             "dispatch unavailable", pluginName, status, status);
-                break; // no safe ANSI retry for this path
+                if (status == ERROR_PROC_NOT_FOUND)
+                    continue; // This candidate only implements the legacy viewer interface.
+                break;
             }
             if (!canView)
             {
@@ -1459,12 +1461,11 @@ BOOL ViewFileInt(HWND parent, const char* name, BOOL altView, DWORD handlerID, B
             {
                 if (masks->At(i)->Masks->AgreeMasks(namePart, tmpExt))
                 {
-                    viewer = masks->At(i);
-
-                    if (viewer != NULL && viewer->ViewerType != VIEWER_EXTERNAL &&
-                        viewer->ViewerType != VIEWER_INTERNAL)
+                    CViewerMasksItem* candidate = masks->At(i);
+                    if (candidate != NULL && candidate->ViewerType != VIEWER_EXTERNAL &&
+                        candidate->ViewerType != VIEWER_INTERNAL)
                     { // plugin viewers only
-                        CPluginData* plugin = Plugins.Get(-viewer->ViewerType - 1);
+                        CPluginData* plugin = Plugins.Get(-candidate->ViewerType - 1);
                         if (plugin != NULL && plugin->SupportViewer)
                         {
                             if (!plugin->CanViewFile(name))
@@ -1473,6 +1474,7 @@ BOOL ViewFileInt(HWND parent, const char* name, BOOL altView, DWORD handlerID, B
                         else
                             TRACE_E("Unexpected error (before CanViewFile) in (Alt)ViewerMasks (invalid ViewerType).");
                     }
+                    viewer = candidate;
                     break; // Everything is OK, proceed to open the viewer
                 }
             }
