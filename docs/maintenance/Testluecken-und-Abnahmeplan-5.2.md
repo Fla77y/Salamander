@@ -1208,6 +1208,8 @@ der Shell-Properties steht noch aus.
 
 ### [ ] UP-06 – Shell, Zwischenablage, externe Programme, Dateiattribute (**P1**, OFFEN)
 
+J-20261204-19 / UP-04 / QA-03: Unicode-Einzeldatei-CF_HDROP per tatsächlichem Produktbefehl bei exakten Quell- und Zielbytes Debug/Release x64 PASS. Die physische Ctrl+V-Reproduktion bleibt offen. Test-SHA und Laufprotokolle stehen im Journal und in der Übergabe.
+
 **04.12.2026 – J-20261204-16.** Gesamtregression 456/3/0 auf `b5f9bb4d`; drei Release-GUI-Fehler, alle Debug-Gegenstücke PASS. Siehe QA-03 und Journal; Status unverändert.
 
 **25.11.2026 – neuer Teilnachweis:** Vollregression `bf51d3a696bb3e6641ff9df5ded8053ef10bf836` 132/0/33; siehe QA-03 und Entwicklungsjournal J-20261125-33. Kein Abschluss dieser ID; bisherige offene Abnahmebedingungen bleiben bestehen.
