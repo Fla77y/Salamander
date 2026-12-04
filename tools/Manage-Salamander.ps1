@@ -572,6 +572,7 @@ function Run-Tests {
         'tools\tests\plugin_module_path.cpp',
         'tools\tests\plugin_unicode_sdk.cpp',
         'tools\tests\archive_publication.cpp',
+        'tools\tests\archive_rollback.cpp',
         'tools\tests\isolated_test_configuration.cpp',
         'tools\tests\delete_manager_notification.cpp',
         'tools\tests\worker_copy_paths.cpp',
