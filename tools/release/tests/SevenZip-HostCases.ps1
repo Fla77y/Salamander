@@ -367,7 +367,21 @@ function Test-SevenZipPathHost {
         if ($process.HasExited) { throw 'Salamander exited during 7z path extraction.' }
         if (-not [SalamanderGuiNative]::IsWindowEnabled($mainWindowHandle)) { return $false }
         $dialog = Get-TestDialog
-        if ($dialog) { throw "7z path extraction displayed an unexpected dialog: $dialog" }
+        if ($dialog) {
+            # Normal progress can open between the Enabled and dialog polls.
+            if ($dialog -clike 'Copy | *' -and
+                [ZipHostDialogs]::IsOnlyArchiveCopyProgress($mainWindowHandle, [uint32]$process.Id)) {
+                return $false
+            }
+            # The exact observed popup may have closed during enumeration.
+            # Recheck the live state, and never pass on this iteration.
+            if ($dialog -ceq 'Copy | Total: | Cancel' -and
+                [SalamanderGuiNative]::IsWindowEnabled($mainWindowHandle) -and -not (Get-TestDialog)) {
+                return $false
+            }
+            throw "7z path extraction displayed an unexpected dialog: $dialog"
+        }
+        if ([ZipHostDialogs]::IsOnlyArchiveCopyProgress($mainWindowHandle, [uint32]$process.Id)) { return $false }
         if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { return $false }
         try { (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -ceq $Fixture.Hashes[$Fixture.Relative] }
         catch [IO.IOException] { return $false }

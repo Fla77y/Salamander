@@ -337,6 +337,28 @@ public static class ZipHostDialogs
             throw new InvalidOperationException("Verified archive overwrite decision failed.");
         return true;
     }
+    // IDD_ZIPUNPACKPROG: normal archive progress, not an error.
+    // Only the exact owned single-total template may defer the poll.
+    public static bool IsOnlyArchiveCopyProgress(IntPtr main, uint pid)
+    {
+        var candidates = new List<IntPtr>();
+        if (!EnumWindows((hwnd, arg) => {
+            if (hwnd != main && Owned(hwnd, pid) && IsWindowVisible(hwnd) &&
+                GetAncestor(hwnd, 3) == main && IsClass(hwnd, "#32770"))
+                candidates.Add(hwnd);
+            return true;
+        }, IntPtr.Zero)) throw new InvalidOperationException("Archive progress enumeration failed.");
+        if (candidates.Count != 1) return false;
+        IntPtr dlg = candidates[0];
+        if (!Dialog(dlg, main, pid) || ArchiveWindowCaption(dlg) != "Copy" ||
+            Control(dlg, 1, pid, "Button") != IntPtr.Zero ||
+            Control(dlg, 2, pid, "Button") == IntPtr.Zero ||
+            Control(dlg, 499, pid, "Static") == IntPtr.Zero ||
+            Control(dlg, 496, pid, "Static") == IntPtr.Zero) return false;
+        for (int id = 491; id <= 495; ++id)
+            if (Control(dlg, id, pid, "Static") == IntPtr.Zero) return false;
+        return Dialog(dlg, main, pid);
+    }
     public static string ArchiveCopyError(IntPtr main, uint pid)
     {
         var candidates = new List<IntPtr>();
