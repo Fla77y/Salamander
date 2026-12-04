@@ -38,7 +38,7 @@ struct DirectoryPins
         Handles.push_back(INVALID_HANDLE_VALUE);
         auto& handle = Handles.back();
         handle = CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES,
-            FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+            FILE_SHARE_READ, nullptr, OPEN_EXISTING,
             FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
         if (handle == INVALID_HANDLE_VALUE)
             return GetLastError();
@@ -49,6 +49,19 @@ struct DirectoryPins
             (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))
             return ERROR_ACCESS_DENIED;
         return ERROR_SUCCESS;
+    }
+
+    bool StillOrdinary() const noexcept
+    {
+        for (auto handle : Handles)
+        {
+            BY_HANDLE_FILE_INFORMATION info{};
+            if (!GetFileInformationByHandle(handle, &info) ||
+                !(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
+                (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))
+                return false;
+        }
+        return true;
     }
 };
 
@@ -186,7 +199,8 @@ DWORD RestoreMissingArchiveOriginal(const std::wstring& target,
     error = VolumeRoot(drive, currentVolume);
     if (error != ERROR_SUCCESS)
         return error;
-    if (!SamePath(volume, currentVolume) || !ReadRecord(boundRecord, currentText) ||
+    if (!SamePath(volume, currentVolume) || !pins.StillOrdinary() ||
+        !ReadRecord(boundRecord, currentText) ||
         currentText != text || !FileIdentity(recordPin.Value, recordInfo) ||
         !Matches(stagePin.Value, fields, false) || !Matches(originalPin.Value, fields, true))
         return ERROR_FILE_INVALID;
