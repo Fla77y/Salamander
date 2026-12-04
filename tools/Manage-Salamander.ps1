@@ -578,6 +578,7 @@ function Run-Tests {
         'tools\tests\archive_recovery_inspection.cpp',
         'tools\tests\archive_recovery_restore.cpp',
         'tools\tests\archive_recovery_restore_long.cpp',
+        'tools\tests\archive_recovery_resolve.cpp',
         'tools\tests\isolated_test_configuration.cpp',
         'tools\tests\delete_manager_notification.cpp',
         'tools\tests\worker_copy_paths.cpp',
