@@ -179,7 +179,7 @@ function Invoke-TestCase {
 }
 
 function Complete-TestRun {
-    param([Parameter(Mandatory)][string]$LogPath)
+    param([Parameter(Mandatory)][string]$LogPath, [object]$SourceCheckout)
     if (-not $script:CollectTestFailures) { return }
 
     $results = @($script:TestOutcomes.ToArray())
@@ -194,6 +194,7 @@ function Complete-TestRun {
     $summaryPath = [IO.Path]::ChangeExtension($LogPath, '.results.json')
     $summary = [pscustomobject]@{
         LogPath = $LogPath
+        SourceCheckout = $SourceCheckout
         Passed = $passed
         Failed = $failed
         Skipped = $skipped

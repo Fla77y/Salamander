@@ -133,6 +133,10 @@
     </ClCompile>
     <ClCompile Include="..\chicon.cpp">
     </ClCompile>
+    <ClCompile Include="..\..\..\common\crc32.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <AdditionalIncludeDirectories>..;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
     <ClCompile Include="..\common.cpp">
     </ClCompile>
     <ClCompile Include="..\common2.cpp">

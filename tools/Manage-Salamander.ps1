@@ -476,6 +476,11 @@ function Run-Tests {
         Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $pluginCoverageInventory)
     }
 
+    $zipUnicodeListingTest = Join-Path $repository 'tools\release\tests\Test-ZipUnicode-Listing.ps1'
+    Invoke-TestCase -Name 'Test-ZipUnicode-Listing.ps1' -Action {
+        Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $zipUnicodeListingTest)
+    }
+
     # PR14: verify standalone discovery of all built SPL module identities.
     $pluginInventoryTest = Join-Path $repository 'tools\release\tests\Test-PluginBinary-Inventory.ps1'
     Invoke-TestCase -Name 'Test-PluginBinary-Inventory.ps1' -Action {
@@ -680,31 +685,45 @@ function Run-Salamander {
     Write-Host "Gestartet: $app (PID $($process.Id))"
 }
 
+function Get-SourceCheckout {
+    param([Parameter(Mandatory)][string]$Path)
+
+    $checkout = [pscustomobject]@{ Revision = $null; TrackedClean = $null }
+    $git = Get-Command git -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -eq $git) { return $checkout }
+    try {
+        $root = @(& $git.Source -C $Path rev-parse --show-toplevel 2>$null)
+        if ($LASTEXITCODE -ne 0 -or $root.Count -ne 1 -or
+            [IO.Path]::GetFullPath($root[0]) -ine [IO.Path]::GetFullPath($Path)) { return $checkout }
+        $head = @(& $git.Source -C $Path rev-parse --verify HEAD 2>$null)
+        if ($LASTEXITCODE -ne 0 -or $head.Count -ne 1 -or $head[0] -notmatch '^[0-9a-f]{40}$') { return $checkout }
+        $checkout.Revision = $head[0]
+        $changes = @(& $git.Source -C $Path status --porcelain --untracked-files=no 2>$null)
+        if ($LASTEXITCODE -eq 0) { $checkout.TrackedClean = $changes.Count -eq 0 }
+    }
+    catch {
+        # Source metadata is optional when using an exported source tree or
+        # when Git cannot inspect the index. Retain any verified revision.
+    }
+    return $checkout
+}
+
 try {
     Start-Transcript -LiteralPath $logPath -IncludeInvocationHeader -ErrorAction Stop | Out-Null
     $transcriptStarted = $true
     Write-Host "Salamander-Verwaltung – $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
     Write-Host "Repository: $repository"
-    # Record the source checkout for release test provenance. Pre-existing
-    # binaries may have been built from a different commit.
-    $gitExecutable = Get-Command git -CommandType Application -ErrorAction SilentlyContinue
-    if ($null -ne $gitExecutable) {
-        try {
-            $headLines = @(& $gitExecutable.Source -C $repository rev-parse --verify HEAD 2>$null)
-            if ($LASTEXITCODE -eq 0 -and $headLines.Count -eq 1 -and
-                $headLines[0] -match '^[0-9a-fA-F]{40}$') {
-                Write-Host "Source checkout git HEAD: $($headLines[0])"
-                $trackedChanges = @(& $gitExecutable.Source -C $repository status --porcelain --untracked-files=no 2>$null)
-                if ($LASTEXITCODE -eq 0) {
-                    Write-Host "Source tracked working tree clean: $($trackedChanges.Count -eq 0)"
-                }
-                else { Write-Warning 'Unable to determine source working tree cleanliness.' }
-            }
-            else { Write-Warning 'Source git HEAD unavailable (non-Git source directory?).' }
+    # This identifies the source checkout. Pre-existing binaries can have
+    # been built from a different commit.
+    $initialCheckout = Get-SourceCheckout -Path $repository
+    if ($initialCheckout.Revision) {
+        Write-Host "Source checkout git HEAD: $($initialCheckout.Revision)"
+        if ($null -ne $initialCheckout.TrackedClean) {
+            Write-Host "Source tracked working tree clean: $($initialCheckout.TrackedClean)"
         }
-        catch { Write-Warning 'Could not record optional source git revision.' }
+        else { Write-Warning 'Unable to determine source working tree cleanliness.' }
     }
-    else { Write-Warning 'Git not installed; source SHA cannot be recorded.' }
+    else { Write-Warning 'Could not record optional source git revision.' }
     Write-Host "Log: $logPath"
 
     foreach ($option in $requestedActions) {
@@ -1377,6 +1396,9 @@ try {
         }
 
         if ($hasManagedTests) {
+            if ($script:CollectTestFailures) {
+                $checkoutBeforeTests = Get-SourceCheckout -Path $repository
+            }
             Start-TestPlanning
             Invoke-ManagedTestCases
             Start-TestPlanExecution
@@ -1408,7 +1430,11 @@ try {
         if ($hasManagedTests -and $script:CollectTestFailures) {
             # Use the same state that enabled collection, including isolated
             # plug-in suites; never report success before checking outcomes.
-            Complete-TestRun -LogPath $logPath
+            $testCheckout = [pscustomobject]@{
+                Before = $checkoutBeforeTests
+                After = Get-SourceCheckout -Path $repository
+            }
+            Complete-TestRun -LogPath $logPath -SourceCheckout $testCheckout
         }
         if ($requestedSet.Contains('--setup')) {
             Build-Setups -AlreadyBuilt:($buildMode -ne 'None')

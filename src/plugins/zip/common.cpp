@@ -25,6 +25,7 @@
 #include "typecons.h"
 #include "chicon.h"
 #include "common.h"
+#include "../../common/crc32.h"
 #include "add_del.h"
 #include "sfxmake/sfxmake.h"
 #include "inflate.h"
@@ -181,13 +182,56 @@ bool IsUTF8Encoded(const char* s, int len)
     return units > 0 && units < len; // For unflagged UNIX members, ASCII is ambiguous.
 }
 
+namespace
+{
+// Keep the original trace when a host provides the debug interface. The
+// standalone read-only listing does not require the host services.
+class CZipReaderTrace
+{
+#ifndef CALLSTK_DISABLE
+    std::optional<CCallStackMessage> Trace;
+#endif
+
+public:
+    template <class... Args>
+    explicit CZipReaderTrace(const char* format, Args... args)
+    {
+#ifndef CALLSTK_DISABLE
+        if (SalamanderDebug == NULL)
+            return;
+#if (defined(_DEBUG) || defined(CALLSTK_MEASURETIMES)) && !defined(CALLSTK_DISABLEMEASURETIMES)
+        Trace.emplace(FALSE, 0, format, args...);
+#else
+        Trace.emplace(format, args...);
+#endif
+#else
+        (void)format;
+        ((void)args, ...);
+#endif
+    }
+
+    ~CZipReaderTrace()
+    {
+#ifndef CALLSTK_DISABLE
+        if (Trace)
+        {
+            const DWORD error = GetLastError();
+            Trace.reset();
+            SetLastError(error);
+        }
+#endif
+    }
+};
+}
+
 //CZipCommon
 
 CZipCommon::CZipCommon(const char* zipName, const char* zipRoot,
                        CSalamanderForOperationsAbstract* salamander,
-                       TIndirectArray2<char>* archiveVolumes)
+                       TIndirectArray2<char>* archiveVolumes, bool readOnlyWide)
+    : ReadOnlyWide(readOnlyWide)
 {
-    CALL_STACK_MESSAGE3("CZipCommon::CZipCommon(%s, %s, )", zipName, zipRoot);
+    const CZipReaderTrace trace("CZipCommon::CZipCommon(%s, %s, )", zipName, zipRoot);
     Config = ::Config;
     ZipFile = 0;
     lstrcpy(ZipName, zipName);
@@ -203,14 +247,18 @@ CZipCommon::CZipCommon(const char* zipName, const char* zipRoot,
     Unix = FALSE;
     ArchiveVolumes = archiveVolumes;
 
-    DWORD ret = GetCurrentDirectory(MAX_PATH + 1, OriginalCurrentDir);
-    if (!ret || ret > MAX_PATH + 1)
-        *OriginalCurrentDir = 0;
+    *OriginalCurrentDir = 0;
+    if (!ReadOnlyWide)
+    {
+        const DWORD length = GetCurrentDirectory(MAX_PATH + 1, OriginalCurrentDir);
+        if (!length || length > MAX_PATH + 1)
+            *OriginalCurrentDir = 0;
+    }
 }
 
 CZipCommon::~CZipCommon()
 {
-    CALL_STACK_MESSAGE1("CZipCommon::~CZipCommon()");
+    const CZipReaderTrace trace("CZipCommon::~CZipCommon()");
 
     if (ZipFile)
         CloseCFile(ZipFile);
@@ -222,7 +270,7 @@ CZipCommon::~CZipCommon()
 
 int CZipCommon::CheckZip()
 {
-    CALL_STACK_MESSAGE1("CZipCommon::CheckZip()");
+    const CZipReaderTrace trace("CZipCommon::CheckZip()");
 
     /*
   if (writeAcess)
@@ -585,7 +633,7 @@ int CZipCommon::CreateCFile(CFile** file, LPCTSTR fileName, unsigned int access,
 
 int CZipCommon::CloseCFile(CFile* file)
 {
-    CALL_STACK_MESSAGE1("CZipCommon::CloseCFile()");
+    const CZipReaderTrace trace("CZipCommon::CloseCFile()");
     CloseHandle(file->File);
     free(file->FileName);
     if (file->OutputBuffer)
@@ -599,8 +647,13 @@ int CZipCommon::CloseCFile(CFile* file)
 int CZipCommon::ProcessError(int errorID, int lastError, const char* fileName,
                              int flags, bool* skipAll, char* extText)
 {
-    CALL_STACK_MESSAGE5("CZipCommon::ProcessError(%d, %d, %s, %d, , )", errorID,
+    const CZipReaderTrace trace("CZipCommon::ProcessError(%d, %d, %s, %d, , )", errorID,
                         lastError, fileName, flags);
+    if (ReadOnlyWide)
+    {
+        SetLastError(errorID == IDS_EOF ? ERROR_HANDLE_EOF : (lastError ? lastError : ERROR_READ_FAULT));
+        return ERR_CANCEL;
+    }
     char errorBuf[1024]; //error text to display
     int exitCode;
     int result; //temp variable
@@ -677,7 +730,7 @@ int CZipCommon::ProcessError(int errorID, int lastError, const char* fileName,
 
 int CZipCommon::CheckZipFormat()
 {
-    CALL_STACK_MESSAGE1("CZipCommon::CheckZipFormat()");
+    const CZipReaderTrace trace("CZipCommon::CheckZipFormat()");
     // do not perform additional checks; rely solely on the EOCentrDir at the end of the archive
     // and if it is not found, assume it is a multi-volume archive
 
@@ -719,7 +772,7 @@ int CZipCommon::CheckZipFormat()
 
 int CZipCommon::FindEOCentrDirSig(BOOL* success)
 {
-    CALL_STACK_MESSAGE1("CZipCommon::FindEOCentrDirSig()");
+    const CZipReaderTrace trace("CZipCommon::FindEOCentrDirSig()");
     const int bufSize = 1024;
     char buffer[bufSize];
     QWORD position;
@@ -775,7 +828,9 @@ int CZipCommon::FindEOCentrDirSig(BOOL* success)
                                 break;
                             }
                         }
-                        if (EOCentrDir.CommentLen)
+                        if (ReadOnlyWide && EOCentrDir.CommentLen != ZipFile->Size - EOCentrDirOffs - sizeof(CEOCentrDirRecord))
+                            continue;
+                        if (!ReadOnlyWide && EOCentrDir.CommentLen)
                         {
                             Comment = (char*)malloc(EOCentrDir.CommentLen + 1);
                             if (!Comment)
@@ -840,7 +895,9 @@ int CZipCommon::FindEOCentrDirSig(BOOL* success)
                                     break;
                                 }
                             }
-                            if (EOCentrDir.CommentLen)
+                            if (ReadOnlyWide && EOCentrDir.CommentLen != ZipFile->Size - EOCentrDirOffs - sizeof(CEOCentrDirRecord))
+                                continue;
+                            if (!ReadOnlyWide && EOCentrDir.CommentLen)
                             {
                                 Comment = (char*)malloc(EOCentrDir.CommentLen + 1);
                                 if (!Comment)
@@ -873,6 +930,8 @@ int CZipCommon::FindEOCentrDirSig(BOOL* success)
         }
         if (!found && !error)
         {
+            if (ReadOnlyWide)
+                return IDS_ERRFORMAT;
             if (Extract)
             {
                 INT_PTR ret;
@@ -932,6 +991,12 @@ int CZipCommon::FindEOCentrDirSig(BOOL* success)
         *success = found;
     if (!error)
     {
+        CentralEntryCount = EOCentrDir.TotalEntries;
+        if (ReadOnlyWide &&
+            ((EOCentrDir.DiskNum != 0 && EOCentrDir.DiskNum != 0xFFFF) ||
+             (EOCentrDir.StartDisk != 0 && EOCentrDir.StartDisk != 0xFFFF) ||
+             EOCentrDir.DiskTotalEntries != EOCentrDir.TotalEntries))
+            return IDS_ERRMULTIVOL;
         CentrDirSize = EOCentrDir.CentrDirSize;
         CentrDirOffs = EOCentrDir.CentrDirOffs;
         if (EOCentrDir.DiskNum > 0 &&
@@ -982,7 +1047,7 @@ int CZipCommon::FindEOCentrDirSig(BOOL* success)
 
 int CZipCommon::FindZip64EOCentrDirLocator()
 {
-    CALL_STACK_MESSAGE1("CZipCommon::FindZip64EOCentrDirLocator()");
+    const CZipReaderTrace trace("CZipCommon::FindZip64EOCentrDirLocator()");
     CZip64EOCentrDirLocator zip64Locator;
 
     // does the potential Zip64 end of central directory locator fit before
@@ -997,6 +1062,9 @@ int CZipCommon::FindZip64EOCentrDirLocator()
     // is Zip64 really at the expected position?
     if (zip64Locator.Signature != SIG_ZIP64LOCATOR)
         return 0;
+
+    if (ReadOnlyWide && (zip64Locator.TotalDisks != 1 || zip64Locator.Zip64StartDisk != 0))
+        return IDS_ERRMULTIVOL;
 
     // switch to the disk containing the Zip64 end of central directory record
     if (MultiVol &&
@@ -1031,6 +1099,11 @@ int CZipCommon::FindZip64EOCentrDirLocator()
     default:
         return IDS_ERRFORMAT;
     }
+
+    if (ReadOnlyWide && (zip64Record.DiskNum != 0 || zip64Record.StartDisk != 0 ||
+                         zip64Record.TotalEntries != zip64Record.DiskTotalEntries))
+        return IDS_ERRMULTIVOL;
+    CentralEntryCount = zip64Record.TotalEntries;
 
     // replace the data with corrected values
     Zip64 = true;
@@ -1071,7 +1144,7 @@ int CZipCommon::FindZip64EOCentrDirLocator()
 
 int CZipCommon::CheckForExtraBytes()
 {
-    CALL_STACK_MESSAGE1("CZipCommon::CheckForExtraBytes()");
+    const CZipReaderTrace trace("CZipCommon::CheckForExtraBytes()");
 
     ExtraBytes = 0;
 
@@ -1079,9 +1152,16 @@ int CZipCommon::CheckForExtraBytes()
     if (MultiVol)
         return 0;
 
-    QWORD endOfCentrDir = CentrDirOffs + CentrDirSize;
     QWORD expectedEndOfCentrDir = Zip64 ? Zip64EOCentrDirOffs : EOCentrDirOffs;
 
+    if (ReadOnlyWide)
+    {
+        if (CentrDirOffs > expectedEndOfCentrDir || CentrDirSize > expectedEndOfCentrDir - CentrDirOffs)
+            return IDS_ERRFORMAT;
+        ExtraBytes = expectedEndOfCentrDir - CentrDirOffs - CentrDirSize;
+        return 0;
+    }
+    QWORD endOfCentrDir = CentrDirOffs + CentrDirSize;
     if (endOfCentrDir == expectedEndOfCentrDir)
         return 0; // everything is fine
 
@@ -1168,24 +1248,20 @@ int CZipCommon::ReadCentralHeader(CFileHeader* fileHeader, LPQWORD offset,
         Fatal = true;
         return IDS_MISSCHSIG;
     }
-    if (fileHeader->NameLen + fileHeader->ExtraLen +
-            fileHeader->CommentLen + sizeof(CFileHeader) >
-        MAX_HEADER_SIZE)
+    const unsigned dataSize = fileHeader->NameLen + fileHeader->ExtraLen + fileHeader->CommentLen;
+    if (sizeof(CFileHeader) + dataSize > MAX_HEADER_SIZE ||
+        (ReadOnlyWide && sizeof(CFileHeader) + dataSize > CentrDirOffs + ExtraBytes + CentrDirSize - s))
     {
         Fatal = true;
         return IDS_ERRFORMAT;
     }
     if (Read(ZipFile,
              (char*)fileHeader + sizeof(CFileHeader),
-             fileHeader->NameLen +
-                 fileHeader->ExtraLen +
-                 fileHeader->CommentLen,
+             dataSize,
              &bytesRead,
              NULL))
         return IDS_NODISPLAY;
-    if (bytesRead != (unsigned)fileHeader->NameLen +
-                         fileHeader->ExtraLen +
-                         fileHeader->CommentLen)
+    if (bytesRead != dataSize)
     {
         Fatal = true;
         return IDS_EOF;
@@ -1196,7 +1272,7 @@ int CZipCommon::ReadCentralHeader(CFileHeader* fileHeader, LPQWORD offset,
     return 0;
 }
 
-void CZipCommon::ProcessHeader(CFileHeader* fileHeader, CFileInfo* fileInfo)
+bool CZipCommon::ProcessHeader(CFileHeader* fileHeader, CFileInfo* fileInfo)
 {
     CALL_STACK_MESSAGE_NONE // time-critical method
                             //  CALL_STACK_MESSAGE1("CZipCommon::ProcessHeader(, )");
@@ -1254,7 +1330,8 @@ void CZipCommon::ProcessHeader(CFileHeader* fileHeader, CFileInfo* fileInfo)
     Zip64::MemberFields member{fileHeader->Size, fileHeader->CompSize,
                                fileHeader->LocHeaderOffs, fileHeader->StartDisk};
     const char* extra = reinterpret_cast<const char*>(fileHeader + 1) + fileHeader->NameLen;
-    if (!Zip64::ResolveMemberFields({extra, fileHeader->ExtraLen}, ExtraBytes, member))
+    const bool resolved = Zip64::ResolveMemberFields({extra, fileHeader->ExtraLen}, ExtraBytes, member);
+    if (!resolved)
     {
         // Preserve the legacy handling of incomplete metadata while avoiding
         // partial reads from later extra fields or from the file comment.
@@ -1265,6 +1342,7 @@ void CZipCommon::ProcessHeader(CFileHeader* fileHeader, CFileInfo* fileInfo)
     fileInfo->CompSize = member.PackedSize;
     fileInfo->LocHeaderOffs = member.HeaderOffset;
     fileInfo->StartDisk = static_cast<int>(member.StartDisk);
+    return resolved;
 }
 
 bool CZipCommon::IsDirByHeader(CFileHeader* fileHeader)
@@ -1289,6 +1367,44 @@ bool CZipCommon::IsDirByHeader(CFileHeader* fileHeader)
         }
     }
     return (attr & FILE_ATTRIBUTE_DIRECTORY) != 0;
+}
+
+static bool UsesOemNames(unsigned version)
+{
+    const unsigned system = version >> 8;
+    const unsigned release = version & 0xFF;
+    return system == HS_FAT || system == HS_HPFS ||
+           (system == HS_NTFS && (release <= 20 || release >= 25));
+}
+
+bool CZipCommon::ReadStoredNameW(const CFileHeader& header, std::wstring& name)
+{
+    const auto* bytes = reinterpret_cast<const char*>(&header + 1);
+    const std::string_view raw(bytes, header.NameLen);
+    const auto utf8 = ZipName::FindExplicitUtf8Name(raw, (header.Flag & GPF_UTF8) != 0,
+        {bytes + header.NameLen, header.ExtraLen}, [](std::string_view field) {
+            struct CrcTable
+            {
+                DWORD Values[256];
+                CrcTable() { MakeCrcTable(Values); }
+            };
+            static const CrcTable table;
+            return UpdateCrc(field.data(), static_cast<unsigned>(field.size()), INIT_CRC, table.Values);
+        });
+    if (utf8)
+        return ZipName::DecodeExplicitUtf8(utf8->data(), static_cast<int>(utf8->size()), name);
+    if (raw.empty() || raw.find('\0') != std::string_view::npos)
+        return false;
+    if ((header.Version >> 8) == HS_UNIX &&
+        ZipName::DecodeExplicitUtf8(raw.data(), static_cast<int>(raw.size()), name))
+        return true;
+
+    const UINT codePage = UsesOemNames(header.Version) ? CP_OEMCP : CP_ACP;
+    const int units = MultiByteToWideChar(codePage, MB_ERR_INVALID_CHARS, raw.data(), header.NameLen, NULL, 0);
+    if (units <= 0)
+        return false;
+    name.resize(units);
+    return MultiByteToWideChar(codePage, MB_ERR_INVALID_CHARS, raw.data(), header.NameLen, name.data(), units) == units;
 }
 
 int CZipCommon::ProcessName(CFileHeader* fileHeader, char* outputName)
@@ -1415,9 +1531,7 @@ try
     *dest = 0;
     if (dest == outputName)
         return -1;
-    if (fileHeader->Version >> 8 == HS_FAT || fileHeader->Version >> 8 == HS_HPFS ||
-        (fileHeader->Version >> 8 == HS_NTFS &&
-         ((fileHeader->Version & 0xFF) <= 20 || (fileHeader->Version & 0xFF) >= 25)))
+    if (UsesOemNames(fileHeader->Version))
         // ZIP built-in to WinXP writes Version 0x0b14 and uses OEM
         // AS writes version 0x0016 and uses OEM
         OemToChar(outputName, outputName);

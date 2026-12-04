@@ -584,6 +584,12 @@
       "Reason": ""
     },
     {
+      "Path": "tools/release/tests/Test-ZipUnicode-Listing.ps1",
+      "Kind": "Automatic",
+      "Owner": "tools/Manage-Salamander.ps1",
+      "Reason": ""
+    },
+    {
       "Path": "tools/release/tests/Test-ZipSfxRoundtrip.ps1",
       "Kind": "Automatic",
       "Owner": "tools/Manage-Salamander.ps1",

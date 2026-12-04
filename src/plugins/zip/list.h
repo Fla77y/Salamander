@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "spl_unicode.h"
+
 class CZipList : public CZipCommon
 {
 public:
@@ -10,6 +12,11 @@ public:
     {
         Extract = true;
     }
+    CZipList() : CZipCommon("", "", NULL, NULL, true)
+    {
+        Extract = false;
+    }
+    DWORD ListMembersW(const WCHAR* path, SalamanderSdk::UnicodeArchiveMemberSinkV1 sink, void* context);
     int ListArchive(CSalamanderDirectoryAbstract* dir, BOOL& haveFiles);
     int List(CSalamanderDirectoryAbstract* dir, BOOL& haveFiles);
 };

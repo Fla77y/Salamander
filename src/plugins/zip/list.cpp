@@ -6,6 +6,8 @@
 #include <ostream>
 #include <commctrl.h>
 #include <tchar.h>
+#include <memory>
+#include "../../common/win32_long_path.h"
 
 #include "spl_com.h"
 #include "spl_base.h"
@@ -24,6 +26,104 @@
 #include "chicon.h"
 #include "common.h"
 #include "list.h"
+
+DWORD CZipList::ListMembersW(const WCHAR* path, SalamanderSdk::UnicodeArchiveMemberSinkV1 sink, void* context)
+{
+    if (!path || !sink)
+        return ERROR_INVALID_PARAMETER;
+
+    std::wstring extended;
+    DWORD error = ERROR_SUCCESS;
+    if (!Salamander::TryMakeExtendedLengthPath(path, extended, error))
+        return error;
+
+    auto* file = static_cast<CFile*>(calloc(1, sizeof(CFile)));
+    if (!file)
+        return ERROR_NOT_ENOUGH_MEMORY;
+    file->File = CreateFileW(extended.c_str(), GENERIC_READ, FILE_SHARE_READ,
+                             NULL, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
+    if (file->File == INVALID_HANDLE_VALUE)
+    {
+        error = GetLastError();
+        free(file);
+        return error;
+    }
+    ZipFile = file;
+    file->InputBuffer = static_cast<char*>(malloc(INPUT_BUFFER_SIZE));
+
+    LARGE_INTEGER size;
+    if (!GetFileSizeEx(file->File, &size))
+        return GetLastError();
+    if (size.QuadPart == 0)
+        return ERROR_BAD_FORMAT;
+    file->Size = size.QuadPart;
+
+    SetLastError(ERROR_SUCCESS);
+    const int result = CheckZip();
+    if (result == IDS_NODISPLAY)
+    {
+        error = GetLastError();
+        return error ? error : ERROR_READ_FAULT;
+    }
+    if (result == IDS_ERRMULTIVOL || result == IDS_UNSUP_CD_ENCRYPTION)
+        return ERROR_NOT_SUPPORTED;
+    if (result == IDS_LOWMEM)
+        return ERROR_NOT_ENOUGH_MEMORY;
+    if (result || (!Zip64 && (EOCentrDir.DiskNum == 0xFFFF || EOCentrDir.StartDisk == 0xFFFF ||
+                             EOCentrDir.CentrDirSize == 0xFFFFFFFF || EOCentrDir.CentrDirOffs == 0xFFFFFFFF)))
+        return ERROR_BAD_FORMAT;
+    if (CentralEntryCount > MAXDWORD)
+        return ERROR_NOT_SUPPORTED;
+
+    struct CentralHeaderBuffer
+    {
+        CFileHeader Header;
+        char Tail[MAX_HEADER_SIZE - sizeof(CFileHeader)];
+    };
+    const std::unique_ptr<CentralHeaderBuffer> buffer(new CentralHeaderBuffer);
+    if (!buffer)
+        return ERROR_NOT_ENOUGH_MEMORY;
+    QWORD offset = CentrDirOffs + ExtraBytes;
+    const QWORD end = offset + CentrDirSize;
+    DWORD index = 0;
+    while (offset != end)
+    {
+        if (index >= CentralEntryCount || end - offset < sizeof(CFileHeader))
+            return ERROR_BAD_FORMAT;
+        CFileHeader& header = buffer->Header;
+        const int headerResult = ReadCentralHeader(&header, &offset, NULL);
+        if (headerResult == IDS_NODISPLAY)
+            return GetLastError();
+        if (headerResult || offset > end)
+            return ERROR_BAD_FORMAT;
+
+        std::wstring name;
+        CFileInfo info;
+        if (!ReadStoredNameW(header, name))
+            return ERROR_NO_UNICODE_TRANSLATION;
+        const DWORD attributes = header.ExternAttr;
+        if (!ProcessHeader(&header, &info) || info.StartDisk != 0)
+            return ERROR_BAD_FORMAT;
+
+        SalamanderSdk::UnicodeArchiveMemberV1 member{};
+        member.Size = sizeof(member);
+        member.Index = index++;
+        member.Path = name.c_str();
+        member.UnpackedSize = info.Size;
+        member.PackedSize = info.CompSize;
+        member.PackedSizeDefined = TRUE;
+        member.Attributes = attributes;
+        member.AttributesDefined = TRUE;
+        member.IsDirectory = info.IsDir || name.back() == L'/' || name.back() == L'\\';
+        member.IsEncrypted = (header.Flag & GPF_ENCRYPTED) != 0;
+        FILETIME localTime;
+        member.LastWriteDefined = DosDateTimeToFileTime(header.Date, header.Time, &localTime) &&
+                                  LocalFileTimeToFileTime(&localTime, &member.LastWrite);
+        if (!sink(context, &member))
+            return ERROR_CANCELLED;
+    }
+    return index == CentralEntryCount ? ERROR_SUCCESS : ERROR_BAD_FORMAT;
+}
 
 int CZipList::ListArchive(CSalamanderDirectoryAbstract* dir, BOOL& haveFiles)
 {

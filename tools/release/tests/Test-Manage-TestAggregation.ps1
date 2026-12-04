@@ -66,7 +66,17 @@ try {
 
     Initialize-TestRun -CollectFailures
     Invoke-TestCase -Name 'clean' -Action { }
-    Complete-TestRun -LogPath (Join-Path $temporary 'clean.log') 6>$null
+    $startCheckout = [pscustomobject]@{ Revision = '0123456789abcdef0123456789abcdef01234567'; TrackedClean = $true }
+    $endCheckout = [pscustomobject]@{ Revision = '1123456789abcdef0123456789abcdef01234567'; TrackedClean = $false }
+    $checkout = [pscustomobject]@{ Before = $startCheckout; After = $endCheckout }
+    Complete-TestRun -LogPath (Join-Path $temporary 'clean.log') -SourceCheckout $checkout 6>$null
+    $cleanReport = Get-Content -LiteralPath (Join-Path $temporary 'clean.results.json') -Raw | ConvertFrom-Json
+    if ($cleanReport.SourceCheckout.Before.Revision -cne $startCheckout.Revision -or
+        $cleanReport.SourceCheckout.After.Revision -cne $endCheckout.Revision -or
+        $cleanReport.SourceCheckout.Before.TrackedClean -ne $true -or
+        $cleanReport.SourceCheckout.After.TrackedClean -ne $false) {
+        throw 'Machine-readable reports must identify the checkout before and after the tests.'
+    }
     $clean = Get-Content -LiteralPath (Join-Path $temporary 'clean.results.json') -Raw |
         ConvertFrom-Json
     if ($clean.Failed -ne 0 -or $clean.Skipped -ne 0 -or $clean.Passed -ne 1) {
@@ -159,6 +169,35 @@ try {
     . (Join-Path $PSScriptRoot '..\Wait-SalamanderGuiAvailability.ps1')
     function Invoke-Native { throw 'Planning must not start a child process.' }
     function Wait-ForSalamanderGuiAvailability { throw 'Planning must not wait for GUI availability.' }
+    $sourceHelper = @($managerAst.FindAll({
+        param($node)
+        $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Get-SourceCheckout'
+    }, $true))
+    if ($sourceHelper.Count -ne 1) { throw 'Expected exactly one manager checkout metadata reader.' }
+    . ([scriptblock]::Create($sourceHelper[0].Extent.Text))
+    if (Get-Command git -CommandType Application -ErrorAction SilentlyContinue) {
+        $checkoutRoot = [IO.Directory]::CreateDirectory((Join-Path $temporary 'source-checkout')).FullName
+        & git -C $checkoutRoot init --quiet --template=
+        if ($LASTEXITCODE) { throw 'Cannot initialize source metadata test checkout.' }
+        $tracked = Join-Path $checkoutRoot 'tracked.txt'
+        [IO.File]::WriteAllText($tracked, 'baseline')
+        & git -C $checkoutRoot add -- tracked.txt
+        if ($LASTEXITCODE) { throw 'Cannot stage source metadata fixture.' }
+        & git -C $checkoutRoot -c user.name='Source Metadata Test' -c user.email='test@example.invalid' commit --quiet --no-gpg-sign -m fixture
+        if ($LASTEXITCODE) { throw 'Cannot commit source metadata fixture.' }
+
+        $expected = (& git -C $checkoutRoot rev-parse HEAD).Trim()
+        $cleanCheckout = Get-SourceCheckout -Path $checkoutRoot
+        [IO.File]::AppendAllText($tracked, 'dirty')
+        $dirtyCheckout = Get-SourceCheckout -Path $checkoutRoot
+        $unrelatedDirectory = [IO.Directory]::CreateDirectory((Join-Path $checkoutRoot 'exported-source')).FullName
+        $unknownCheckout = Get-SourceCheckout -Path $unrelatedDirectory
+        if ($cleanCheckout.Revision -cne $expected -or $dirtyCheckout.Revision -cne $expected -or
+            $cleanCheckout.TrackedClean -ne $true -or $dirtyCheckout.TrackedClean -ne $false -or
+            $null -ne $unknownCheckout.Revision -or $null -ne $unknownCheckout.TrackedClean) {
+            throw 'The manager must distinguish a clean, modified, and unavailable source checkout.'
+        }
+    }
     $managerSource = [IO.File]::ReadAllText($managerPath)
     $availableOptions = @([regex]::Matches(
         [regex]::Match($managerSource, '(?s)\$validOptions\s*=\s*@\((.*?)\)').Groups[1].Value,
