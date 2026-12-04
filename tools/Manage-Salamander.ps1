@@ -16,7 +16,7 @@ $configuration = 'Release'
 $validOptions = @('--update', '--build', '--test', '--setup', '--run',
                   '--test-gui-large-unicode-copy', '--test-gui-large-unicode-parent-copy', '--test-gui-long-history', '--test-gui-long-clipboard', '--test-gui-viewer-reliability', '--test-gui-legacy-find', '--test-clipboard-snapshot',
                   '--test-legacy-find-efs', '--test-legacy-find-near-limit', '--test-wer-build', '--test-cross-volume-ads', '--test-cross-volume-recursive-refusal', '--test-cross-volume-recursive-move',
-                  '--debug', '--release', '--all', '--build-delta', '--build-clean', '--test-all', '--test-gui', '--test-gui-max-path', '--test-gui-baseline', '--test-gui-operations-baseline', '--test-gui-names', '--test-gui-unicode-rename', '--test-gui-unicode-recycle', '--test-gui-unicode-permanent-delete', '--test-gui-unicode-parent', '--test-recycle-restore', '--test-plugin-exports', '--test-zip-sfx', '--test-gui-zip-host', '--test-gui-zip-mutation', '--test-gui-7zip-host', '--test-gui-renamer', '--test-plugin-renamer', '--test-plugin-renamer-native', '--test-plugin-zip', '--test-plugin-7z', '--test-plugin-load', '--test-gui-row-identities', '--test-gui-unicode-multiselect', '--test-gui-unicode-directory-rename', '--test-gui-unicode-transfer', '--test-gui-unicode-transfer-collision', '--test-gui-bestfit', '--test-gui-name-collisions', '--test-gui-unsafe-unicode-operations', '--test-gui-unicode-find', '--test-gui-manual', '--test-gui-temp-delete', '--test-pictview', '--test-pictview-window', '--test-pictview-host', '--test-plugin-pictview', '--test-plugin-pictview-unicode', '--diagnose-gui', '--help', '-h', '/?')
+                  '--debug', '--release', '--all', '--build-delta', '--build-clean', '--test-all', '--test-gui', '--test-gui-max-path', '--test-gui-baseline', '--test-gui-operations-baseline', '--test-gui-names', '--test-gui-unicode-rename', '--test-gui-unicode-recycle', '--test-gui-unicode-permanent-delete', '--test-gui-unicode-parent', '--test-recycle-restore', '--test-plugin-exports', '--test-zip-sfx', '--test-gui-zip-host', '--test-gui-zip-mutation', '--test-gui-7zip-host', '--test-gui-archive-recovery', '--test-gui-renamer', '--test-plugin-renamer', '--test-plugin-renamer-native', '--test-plugin-zip', '--test-plugin-7z', '--test-plugin-load', '--test-gui-row-identities', '--test-gui-unicode-multiselect', '--test-gui-unicode-directory-rename', '--test-gui-unicode-transfer', '--test-gui-unicode-transfer-collision', '--test-gui-bestfit', '--test-gui-name-collisions', '--test-gui-unsafe-unicode-operations', '--test-gui-unicode-find', '--test-gui-manual', '--test-gui-temp-delete', '--test-pictview', '--test-pictview-window', '--test-pictview-host', '--test-plugin-pictview', '--test-plugin-pictview-unicode', '--diagnose-gui', '--help', '-h', '/?')
 $requestedSet = [System.Collections.Generic.HashSet[string]]::new(
     [StringComparer]::OrdinalIgnoreCase)
 
@@ -45,6 +45,7 @@ Open Salamander – Verwaltung für Visual Studio 2026
   manage.cmd --test-plugin-zip  Alle vorhandenen ZIP-SFX-/Host-/Mutationstests
   manage.cmd --test-plugin-7z  7-Zip-Host: Dateien und Verzeichnisse entpacken, Abbruch, Unicode, lange Archivpfade und Überschreibkollisionen (Yes/Skip/Cancel) (7-Zip, Windows-Desktop)
   manage.cmd --test-gui-7zip-host  Einzelaktion der 7-Zip-Hostmatrix
+  manage.cmd --test-gui-archive-recovery  Explizite Recovery-Aktion (separate Prozesse)
   manage.cmd --test-plugin-renamer  Native Renamer-Verträge und 124 Hostfälle je gewählter Variante (Windows-Desktop für Hostfälle)
   manage.cmd --test-gui-renamer  Renamer-Hostmatrix; --debug --release prüft beide in einem Bericht
   manage.cmd --test-plugin-renamer-native  Native Renamer-Regel-/Puffergrenztests ohne GUI (Debug/Release, x64/Win32)
@@ -770,7 +771,7 @@ try {
         $hasManagedTests = @($requestedSet | Where-Object { $_ -like '--test*' }).Count -gt 0
         if ($hasManagedTests) {
             . (Join-Path $repository 'tools\release\Test-RunCollection.ps1')
-            Initialize-TestRun -CollectFailures:($requestedSet.Contains('--test-all') -or $requestedSet.Contains('--test-gui-7zip-host') -or $requestedSet.Contains('--test-gui-renamer') -or $requestedSet.Contains('--test-plugin-renamer-native') -or $requestedSet.Contains('--test-cross-volume-ads') -or $requestedSet.Contains('--test-cross-volume-recursive-refusal') -or $requestedSet.Contains('--test-cross-volume-recursive-move')) -GuiTimingRoot (Join-Path $logDirectory 'gui-timings')
+            Initialize-TestRun -CollectFailures:($requestedSet.Contains('--test-all') -or $requestedSet.Contains('--test-gui-7zip-host') -or $requestedSet.Contains('--test-gui-archive-recovery') -or $requestedSet.Contains('--test-gui-renamer') -or $requestedSet.Contains('--test-plugin-renamer-native') -or $requestedSet.Contains('--test-cross-volume-ads') -or $requestedSet.Contains('--test-cross-volume-recursive-refusal') -or $requestedSet.Contains('--test-cross-volume-recursive-move')) -GuiTimingRoot (Join-Path $logDirectory 'gui-timings')
         }
 
         if ($requestedSet.Contains('--test-all') -and $requestedSet.Contains('--test-gui-manual')) {
@@ -1195,6 +1196,16 @@ try {
                         Invoke-TestCase -Name "Renamer plugin host $guiMode $renamerCase" -RequiresGuiSafety -Action {
                             Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-NonInteractive', '-File', $guiTest,
                                 '-SalamanderExe', $testedExe, '-RenamerHostCase', $renamerCase)
+                        }
+                    }
+                }
+                if ($requestedSet.Contains('--test-gui-archive-recovery')) {
+                    $recoveryTest = Join-Path $repository 'tools\release\tests\Test-SalamanderArchiveRecoveryGui.ps1'
+                    $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
+                    foreach ($recoveryCase in @('Restore','Cancel','Occupied')) {
+                        Invoke-TestCase -Name "Archive recovery $guiMode $recoveryCase" -RequiresGuiSafety -Action {
+                            Invoke-Native 'pwsh.exe' @('-Sta', '-NoProfile', '-NonInteractive', '-File', $recoveryTest,
+                                '-SalamanderExe', $testedExe, '-Case', $recoveryCase)
                         }
                     }
                 }
