@@ -692,6 +692,12 @@
       "Reason": ""
     },
     {
+      "Path": "tools/tests/archive_recovery_resolve.cpp",
+      "Kind": "Automatic",
+      "Owner": "tools/Manage-Salamander.ps1",
+      "Reason": ""
+    },
+    {
       "Path": "tools/release/tests/Test-SalamanderArchiveRecoveryGui.ps1",
       "Kind": "Automatic",
       "Owner": "tools/Manage-Salamander.ps1",
