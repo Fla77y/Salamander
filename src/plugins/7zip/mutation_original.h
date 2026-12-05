@@ -4,6 +4,7 @@
 
 #include "mutation_publication.h"
 #include "mutation_streams.h"
+#include "mutation_dacl.h"
 #include "../../common/archive_publication.h"
 
 namespace Salamander
@@ -41,7 +42,7 @@ class ArchiveMutationOriginal
     // The encoder has finished. Preserve the original's creation timestamp
     // and ordinary visibility/indexing flags on the actual staged object.
     // The replacement is new data: keep its write timestamp and set ARCHIVE.
-    // ACLs and filesystem-specific storage attributes are separate work.
+    // Owner, group, SACL and filesystem-specific storage attributes are separate work.
     DWORD PreserveBasicMetadata(HANDLE staging) const noexcept
     {
         FILE_BASIC_INFO source{};
@@ -199,6 +200,10 @@ public:
                 return error;
 
             error = PreserveArchiveNamedStreams(Handle, stage.Handle);
+            if (error != ERROR_SUCCESS)
+                return error;
+
+            error = PreserveArchiveDacl(Handle, stage.Handle);
             if (error != ERROR_SUCCESS)
                 return error;
 

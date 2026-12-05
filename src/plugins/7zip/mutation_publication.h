@@ -129,7 +129,7 @@ public:
 
     const std::wstring& Path() const noexcept { return Name; }
 
-    DWORD CreateAt(const WCHAR* path) noexcept
+    DWORD CreateAt(const WCHAR* path, bool replacement = false) noexcept
     {
         if (Handle != INVALID_HANDLE_VALUE || Preserve)
             return ERROR_INVALID_PARAMETER;
@@ -143,7 +143,10 @@ public:
             error = Parents.Open(extended);
             if (error != ERROR_SUCCESS)
                 return error;
-            Handle = CreateFileW(extended.c_str(), GENERIC_WRITE | DELETE | FILE_READ_ATTRIBUTES,
+            // Only replacement stages need to restore the original DACL.
+            const DWORD access = GENERIC_WRITE | DELETE | FILE_READ_ATTRIBUTES |
+                (replacement ? WRITE_DAC : 0u);
+            Handle = CreateFileW(extended.c_str(), access,
                 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
             if (Handle == INVALID_HANDLE_VALUE)
             {
@@ -203,7 +206,7 @@ public:
                 const auto candidate = parent + leaf;
                 if (CompareStringOrdinal(candidate.c_str(), -1, target, -1, TRUE) == CSTR_EQUAL)
                     continue;
-                const DWORD error = CreateAt(candidate.c_str());
+                const DWORD error = CreateAt(candidate.c_str(), recoveryNames);
                 if (error != ERROR_FILE_EXISTS && error != ERROR_ALREADY_EXISTS)
                     return error;
             }

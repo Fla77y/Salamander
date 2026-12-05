@@ -1,0 +1,120 @@
+// SPDX-FileCopyrightText: 2026 Open Salamander Authors
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+
+#include <windows.h>
+#include <aclapi.h>
+#include <cstring>
+
+// The standalone native tests include the same implementation as the plugin.
+#pragma comment(lib, "advapi32.lib")
+
+namespace Salamander
+{
+namespace MutationDaclDetail
+{
+class Dacl
+{
+    PSECURITY_DESCRIPTOR Descriptor = nullptr;
+
+public:
+    PACL Acl = nullptr;
+    SECURITY_DESCRIPTOR_CONTROL Control{};
+
+    Dacl() = default;
+    Dacl(const Dacl&) = delete;
+    Dacl& operator=(const Dacl&) = delete;
+    ~Dacl() { if (Descriptor) LocalFree(Descriptor); }
+
+    DWORD Read(HANDLE file) noexcept
+    {
+        const DWORD error = GetSecurityInfo(file, SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION, nullptr, nullptr, nullptr, nullptr, &Descriptor);
+        if (error != ERROR_SUCCESS)
+            return error;
+
+        BOOL present = FALSE, defaulted = FALSE;
+        DWORD revision = 0;
+        if (!GetSecurityDescriptorDacl(Descriptor, &present, &Acl, &defaulted) ||
+            !GetSecurityDescriptorControl(Descriptor, &Control, &revision))
+            return GetLastError();
+        // An absent DACL must not accidentally become a permissive NULL
+        // DACL. A present NULL DACL is distinct from an empty ACL.
+        if (!present || (Acl && !IsValidAcl(Acl)))
+            return ERROR_INVALID_DATA;
+        return ERROR_SUCCESS;
+    }
+};
+
+// Compare ordered ACEs, including type, flags, access masks, SID and any
+// additional ACE data. Ignore unused space and padding in the ACL container.
+inline bool Equal(const Dacl& a, const Dacl& b) noexcept
+{
+    constexpr SECURITY_DESCRIPTOR_CONTROL flags = SE_DACL_PROTECTED | SE_DACL_AUTO_INHERITED;
+    if ((a.Control & flags) != (b.Control & flags))
+        return false;
+    if (!a.Acl || !b.Acl)
+        return a.Acl == b.Acl;
+    if (a.Acl->AclRevision != b.Acl->AclRevision || a.Acl->AceCount != b.Acl->AceCount)
+        return false;
+    for (DWORD i = 0; i < a.Acl->AceCount; ++i)
+    {
+        LPVOID left = nullptr, right = nullptr;
+        if (!GetAce(a.Acl, i, &left) || !GetAce(b.Acl, i, &right))
+            return false;
+        const auto* l = static_cast<const ACE_HEADER*>(left);
+        const auto* r = static_cast<const ACE_HEADER*>(right);
+        if (l->AceSize != r->AceSize || memcmp(left, right, l->AceSize) != 0)
+            return false;
+    }
+    return true;
+}
+} // namespace MutationDaclDetail
+
+// Work exclusively on the retained file objects. Apply the original's DACL
+// only after encoding/ADS copying and before publication. Owner, group and
+// SACL are separate work; do not request privileges or change them here.
+inline DWORD PreserveArchiveDacl(HANDLE original, HANDLE staging) noexcept
+{
+    using namespace MutationDaclDetail;
+    DWORD flags = 0;
+    if (!GetVolumeInformationByHandleW(original, nullptr, 0, nullptr, nullptr,
+        &flags, nullptr, 0))
+        return GetLastError();
+    if (!(flags & FILE_PERSISTENT_ACLS))
+        return ERROR_SUCCESS;
+
+    Dacl source, stage;
+    DWORD error = source.Read(original);
+    if (error != ERROR_SUCCESS)
+        return error;
+    error = stage.Read(staging);
+    if (error != ERROR_SUCCESS)
+        return error;
+
+    // Avoid changing inheritance metadata or asking the filesystem to
+    // rewrite an ACL that is already identical.
+    if (!Equal(source, stage))
+    {
+        const SECURITY_INFORMATION protection = (source.Control & SE_DACL_PROTECTED) ?
+            PROTECTED_DACL_SECURITY_INFORMATION : UNPROTECTED_DACL_SECURITY_INFORMATION;
+        error = SetSecurityInfo(staging, SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION | protection, nullptr, nullptr, source.Acl, nullptr);
+        if (error != ERROR_SUCCESS)
+            return error;
+    }
+
+    // Some filesystems recalculate inherited ACEs when applying a DACL.
+    // Refuse to publish if that changes the actual ordered ACL or protection.
+    // This also detects observed source changes, but is not a security lock.
+    Dacl actual, sourceAfter;
+    error = actual.Read(staging);
+    if (error != ERROR_SUCCESS)
+        return error;
+    error = sourceAfter.Read(original);
+    if (error != ERROR_SUCCESS)
+        return error;
+    return Equal(source, sourceAfter) && Equal(source, actual) ?
+        ERROR_SUCCESS : ERROR_INVALID_DATA;
+}
+} // namespace Salamander
