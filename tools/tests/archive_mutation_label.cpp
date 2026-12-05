@@ -120,7 +120,7 @@ struct LocalMemory
 
 using Label = std::vector<std::vector<BYTE>>;
 
-Label ReadLabel(PSECURITY_DESCRIPTOR descriptor)
+Label ReadLabelFromDescriptor(PSECURITY_DESCRIPTOR descriptor)
 {
     BOOL present = FALSE, defaulted = FALSE;
     PACL acl = nullptr;
@@ -152,7 +152,7 @@ Label ReadLabel(const fs::path& path)
     LocalMemory memory;
     memory.Value = descriptor;
     Require(error == ERROR_SUCCESS && descriptor, "cannot query file integrity label");
-    return ReadLabel(descriptor);
+    return ReadLabelFromDescriptor(descriptor);
 }
 
 Label ReadLabel(HANDLE file)
@@ -163,7 +163,7 @@ Label ReadLabel(HANDLE file)
     LocalMemory memory;
     memory.Value = descriptor;
     Require(error == ERROR_SUCCESS && descriptor, "cannot query stage integrity label");
-    return ReadLabel(descriptor);
+    return ReadLabelFromDescriptor(descriptor);
 }
 
 Label SetFixtureLabel(const fs::path& path)
@@ -180,7 +180,7 @@ Label SetFixtureLabel(const fs::path& path)
     PACL acl = nullptr;
     Require(GetSecurityDescriptorSacl(descriptor, &present, &acl, &defaulted) &&
         present && acl && IsValidAcl(acl), "invalid fixture label ACL");
-    const auto expected = ReadLabel(descriptor);
+    const auto expected = ReadLabelFromDescriptor(descriptor);
     Require(expected.size() == 1, "fixture must have one mandatory label ACE");
     auto name = path.wstring();
     const DWORD error = SetNamedSecurityInfoW(name.data(), SE_FILE_OBJECT,
