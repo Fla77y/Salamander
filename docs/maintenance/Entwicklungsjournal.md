@@ -2198,3 +2198,9 @@ Windows NT 10.0.26300, MSVC /W4 /WX /std:c++17, `pictview_wic_decode` und `pictv
 **05.12.2026 – Code-Audit der Ergebnisnavigation im Original-Suchdialog auf `5295096829b2cca1af02d5cc1c6aed0020fd4ae3` (FIND-04 / UP-06).** AUD-FIND-0004 grenzt die ANSI-Abhängigkeit in „Focus File“ von bestehenden Tests für Unicode-Blattnamen und lange ASCII-Verzeichnisse ab. Der statische `Test-LegacyFind-UiContract.ps1` bestand unter Windows. Ein echter Focus-Gegenlauf mit nicht darstellbarem Elternverzeichnis steht aus. AUD-FIND-0003 ist seit `158258b3` implementiert und teilverifiziert. Fehleraufbereitung im echten Worker und parallel geöffnete Dialoge bleiben eigene Prüffälle.
 
 Kein Produktcode oder Test geändert. Der vorhandene Quellenvertrag lief unter Windows NT 10.0.26300 mit Exit 0. Kontinuitäts-, Testlücken- und Diff-Prüfung für die Dokumentation.
+
+### 05.12.2026 – Code-Audit der Release-Paketierung
+
+**05.12.2026 – Code-Audit der Release-Paketierung auf `5cc9dadfa93d5ecd1f09941ec8f414c94cc48dee` (BUILD-02 / PKG-01/02).** AUD-PKG-0002 konkretisiert die Herkunftslücke bei wiederverwendeten Buildoutputs. AUD-PKG-0003 erfasst das alte Setup im internen Inventar bei übersprungenem Installerbuild. Die tatsächliche PowerShell-Auswahl nahm das alte Setup in einer isolierten Fixture auf. Der Release-Workflow- und Public-Artifact-Vertrag bestanden. Paketpipeline und Installer wurden nicht gestartet.
+
+Windows NT 10.0.26300, PowerShell 7.7.0. Die AST-Fixture führte ausschließlich die Dateiauswahl im eigenen Verzeichnis aus. `Test-ReleaseWorkflow-Order.ps1` und `Test-ReleasePublicArtifact.ps1` jeweils Exit 0. Kein Produktcode oder Test geändert. Kontinuitäts-, Testlücken- und Diff-Prüfung für die Dokumentation.
