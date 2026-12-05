@@ -1274,6 +1274,39 @@ if ($pluginLoadFixture -notmatch '\[switch\]\$PluginLoadSmokeOnly' -or
 }
 Write-Host 'PASS: plug-in initialization smoke is owned and bounded; actual load requires explicit trust.'
 
+# Execute the real diagnostic formatter without loading a plug-in or opening a dialog.
+$smoke = Get-FunctionSource 'Test-PluginLoadSmoke'
+if ($smoke.Extent.Text -notmatch 'throw\s+\(Format-PluginLoadFailure -Dialog \$blocked -MissingModules \$missing\.Paths\s+[\x60]?\s*-BuildDirectory \$binaryRoot -WicViewerVerified:\$WicViewerVerified\)') {
+    throw 'The verified blocking-dialog branch must fail with its actual WIC prerequisite state.'
+}
+$formatter = Get-FunctionSource 'Format-PluginLoadFailure'
+. ([scriptblock]::Create($formatter.Extent.Text))
+
+# Arrange
+$missingBuild = Join-Path ([IO.Path]::GetTempPath()) ('OpenSal-PluginDiagnostic-' + [guid]::NewGuid().ToString('N'))
+$module = Join-Path $missingBuild 'plugins\pictview\pictview.spl'
+$dialog = 'Plug-in error | PictView initialization failed (126)'
+$base = "Blocking plug-in initialization dialog: $dialog; Missing target plug-in modules: $module"
+
+# Act
+$wic = Format-PluginLoadFailure -Dialog $dialog -MissingModules @($module) -BuildDirectory $missingBuild -WicViewerVerified
+$legacy = Format-PluginLoadFailure -Dialog $dialog -MissingModules @($module) -BuildDirectory $missingBuild
+$other = Format-PluginLoadFailure -Dialog 'UnRAR initialization failed (126)' -MissingModules @() -BuildDirectory $missingBuild -WicViewerVerified
+
+# Assert
+if ($wic -cne "$base; PictView WIC host preflight: passed") {
+    throw "Verified WIC failure must retain the real dialog and missing module without obsolete prerequisites: $wic"
+}
+$helperPath = Join-Path $missingBuild 'plugins\pictview\SalPVEnv.exe'
+$converter = Join-Path $missingBuild 'plugins\pictview\PVW32Cnv.dll'
+if ($legacy -cne "$base; PictView runtime files: $module (MISSING); $helperPath (MISSING); $converter (MISSING)") {
+    throw "Unverified PictView failure must retain the legacy file diagnostics: $legacy"
+}
+if ($other -cne 'Blocking plug-in initialization dialog: UnRAR initialization failed (126); Missing target plug-in modules: ') {
+    throw "Non-PictView failure must retain its original diagnostics: $other"
+}
+Write-Host 'PASS: plug-in failure diagnostics report the real dialog and distinguish WIC from legacy prerequisites.'
+
 # A close request is asynchronous. Every Renamer host suite must wait for
 # destruction of the same verified HWND, not read captions of dying dialogs.
 foreach ($caseFile in @('Renamer-HostCases.ps1','Renamer-TreeCases.ps1','Renamer-AdvancedCases.ps1')) {

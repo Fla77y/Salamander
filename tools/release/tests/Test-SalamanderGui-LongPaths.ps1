@@ -4345,6 +4345,33 @@ function Test-UnicodeFindGui {
     Write-Host 'PASS: Unicode Find GUI search, actions, shell refusal, cancellation and worker shutdown.'
 }
 
+function Format-PluginLoadFailure {
+    param(
+        [Parameter(Mandatory)][string]$Dialog,
+        [AllowEmptyCollection()][string[]]$MissingModules,
+        [Parameter(Mandatory)][string]$BuildDirectory,
+        [switch]$WicViewerVerified
+    )
+
+    $diagnostic = ("Blocking plug-in initialization dialog: {0}; " +
+                   "Missing target plug-in modules: {1}") -f
+                   $Dialog, ($MissingModules -join '; ')
+    if ($Dialog -match '(?i)pictview') {
+        if ($WicViewerVerified) {
+            return "$diagnostic; PictView WIC host preflight: passed"
+        }
+        $pictViewDirectory = Join-Path $BuildDirectory 'plugins\pictview'
+        $sidecars = @(@('pictview.spl', 'SalPVEnv.exe', 'PVW32Cnv.dll') |
+            ForEach-Object {
+                $candidate = Join-Path $pictViewDirectory $_
+                $status = if ([IO.File]::Exists($candidate)) { 'present' } else { 'MISSING' }
+                "$candidate ($status)"
+            })
+        $diagnostic += '; PictView runtime files: ' + ($sidecars -join '; ')
+    }
+    return $diagnostic
+}
+
 # Exercise the real CPluginsDlg -> CPlugins::TestAll -> InitDLL path
 # using only Salamander's disposable child process, never an external DLL.
 # Confirm target modules by *absolute path*, not by filename alone.
@@ -4440,24 +4467,8 @@ function Test-PluginLoadSmoke {
                     }
                     return $true
                 }
-                $diagnostic = ("Blocking plug-in initialization dialog: {0}; " +
-                               "Missing target plug-in modules: {1}") -f
-                               $blocked, ($missing.Paths -join '; ')
-                if ($blocked -match '(?i)pictview') {
-                    # On x64 PictView launches the 32-bit SalPVEnv helper,
-                    # which depends on PVW32Cnv.dll. Missing files are a
-                    # concrete failure; present files require further
-                    # runtime diagnosis rather than being declared valid.
-                    $pictViewDirectory = Join-Path $binaryRoot 'plugins\pictview'
-                    $sidecars = @(@('pictview.spl', 'SalPVEnv.exe', 'PVW32Cnv.dll') |
-                        ForEach-Object {
-                            $candidate = Join-Path $pictViewDirectory $_
-                            $status = if ([IO.File]::Exists($candidate)) { 'present' } else { 'MISSING' }
-                            "$candidate ($status)"
-                        })
-                    $diagnostic += '; PictView runtime files: ' + ($sidecars -join '; ')
-                }
-                throw $diagnostic
+                throw (Format-PluginLoadFailure -Dialog $blocked -MissingModules $missing.Paths `
+                    -BuildDirectory $binaryRoot -WicViewerVerified:$WicViewerVerified)
             }
             return $false
         } 'Test All completion, every declared plug-in and exact UnRAR DLL loaded in the Salamander process' -TimeoutSecondsOverride 90
