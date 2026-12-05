@@ -740,6 +740,12 @@
       "Reason": "Removal of a distinct explicit stage label when the source has no label ACE, before replacement or backup collision."
     },
     {
+      "Path": "tools/tests/archive_mutation_label_policy.cpp",
+      "Kind": "Automatic",
+      "Owner": "tools/Manage-Salamander.ps1",
+      "Reason": "Exact mandatory integrity policy ACE replacement between explicit labels of the same integrity level, including backup collision."
+    },
+    {
       "Path": "tools/tests/archive_rollback.cpp",
       "Kind": "Automatic",
       "Owner": "tools/Manage-Salamander.ps1",
