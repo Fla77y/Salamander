@@ -1697,6 +1697,8 @@ UP-07 bleibt TEILBELEGT.
 
 ### [ ] BUILD-02 – CI-Gates und reproduzierbare Artefakte (**P1**, OFFEN)
 
+**05.12.2026 – AUD-CI-0001.** Beide öffentlichen Testeinstiege sind ab `fe97e3d179375c7888c3c062dac7d2a290258081` in Push- und PR-Pfadfiltern erfasst, Registry- und Workflow-Verträge lokal GREEN. GitHub meldet keinen Push-Lauf für den Branch; BUILD-02 bleibt offen.
+
 **04.12.2026 – J-20261204-04 (AUD-TEST-0001 / AUD-CI-0001 / MGMT-03 / BUILD-02; A3/A4/A8–A10).** Fortsetzungsauftrag. Quellvergleich mit `5e6dd767a4794ee2bdaf97e626e38dee1cc74114` bestätigt beide Auditlücken. Der Kontinuitätstest schützt jetzt die Überschriften A0–A10 und prüft das Entfernen jeder Überschrift von A8 bis A10 separat im Speicher. RED: Die alte 0–7-Schleife akzeptiert das Entfernen von A8 (Exit 1 der neuen Negativkontrolle). Der Windows-Workflow startet jetzt den echten Registry- und Kontinuitätstest und reagiert bei Push/PR auf ihre Eingabepfade einschließlich Manager, nativer Tests, VS-Tests und Anforderungsdateien. RED/GREEN der lokalen Workflow-Strukturprüfung, einschlägige PowerShell-Verträge (Kontinuität, Gap-Tracker mit 35 IDs, Test-Registry mit 108 Quellen) PASS auf NT 10.0.26300, Test-SHA `4923e678dd77bedb5b0fe96626c360430ee45701`. Keine Änderung am Manager-Selektor oder an Produkttests. GitHub-Job und komplette Freigabematrix separat nachzuweisen. BUILD-02/MGMT-03 bleiben offen.
 - **Fälle:** Alle verpflichtenden PR-Workflows auf endgültigem Commit,
   native Tests x86/x64, Release-Paketerzeugung, Artefakt-Hashvergleich,
@@ -1758,6 +1760,8 @@ Technische Maßnahmen: [AUD-MGMT-0001](Code-Audit-und-Massnahmenkatalog-5.2.md#a
   keine gefälschten PASS-Meldungen.
 
 ### [ ] MGMT-03 – Test-Registry gegen unbemerkte Auslassungen (**P2**, TEILBELEGT)
+
+**05.12.2026 – AUD-CI-0001.** Registry-Regression auf `fe97e3d179375c7888c3c062dac7d2a290258081` prüft beide Testeinstiege und alle registrierten Testquellverzeichnisse in den Push- und PR-Filtern. RED durch fehlenden Push-Filter, GREEN nach Ergänzung, GitHub-Ausführung offen.
 
 **05.12.2026 – Manager-Gegenprüfung auf `22502d0fc5a276cbee8481b162f870e6544f73a6` (AUD-MGMT-0001 / MGMT-02 / MGMT-03).** `Test-Manage-Native-Output.ps1` bestätigt den erforderlichen SKIP im Einzelaufruf als Fehler, im Sammelbericht als SKIP und Vorrang des echten Kindfehlers. `Test-Manage-TestAggregation.ps1` bestätigt den tatsächlichen Plan mit 512 kombinierten und je 299 Debug-/Release-Planplätzen. Der SalSpawn-Test ergänzt genau einen gemeinsamen Planplatz. Die Prüfung erstellt Pläne ohne GUI-Start und ohne Testausführung. Reale GUI-SKIP-Gegenprüfung und neuer Gesamtlauf bleiben offen.
 
