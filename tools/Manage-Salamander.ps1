@@ -668,6 +668,10 @@ function Run-Tests {
                 ) | Set-Content -LiteralPath $cmdPath -Encoding Ascii
                 Write-Host "C++-Regression: $relative"
                 Invoke-Native 'cmd.exe' @('/d', '/c', $cmdPath) -NativeTestName $testName
+                if ($testName -eq 'archive_mutation_owner_group') {
+                    $withoutAudit = Join-Path $repository 'tools\release\tests\Invoke-ArchiveOwnerGroupWithoutAudit.ps1'
+                    Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $withoutAudit, '-TestExe', $exe) -NativeTestName $testName
+                }
                 }
             }
         }

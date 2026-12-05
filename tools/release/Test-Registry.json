@@ -725,7 +725,13 @@
       "Path": "tools/tests/archive_mutation_owner_group.cpp",
       "Kind": "Automatic",
       "Owner": "tools/Manage-Salamander.ps1",
-      "Reason": "Distinct archive owner and primary group, replacement identity and collision protection."
+      "Reason": "Distinct archive owner and primary group, replacement identity and collision protection, including a separate child without SeSecurityPrivilege."
+    },
+    {
+      "Path": "tools/release/tests/Invoke-ArchiveOwnerGroupWithoutAudit.ps1",
+      "Kind": "Helper",
+      "Owner": "tools/Manage-Salamander.ps1",
+      "Reason": "Runs the freshly compiled owner/group regression again in an isolated child without SeSecurityPrivilege; included in its existing test result."
     },
     {
       "Path": "tools/tests/archive_mutation_label.cpp",
