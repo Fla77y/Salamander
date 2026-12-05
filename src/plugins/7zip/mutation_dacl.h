@@ -132,9 +132,258 @@ public:
     }
 };
 
+// Only the current thread may temporarily use an already assigned audit
+// privilege. Never enable it in the shared process token or request elevation.
+class AuditHandle
+{
+public:
+    HANDLE Value = nullptr;
+    AuditHandle() = default;
+    AuditHandle(const AuditHandle&) = delete;
+    AuditHandle& operator=(const AuditHandle&) = delete;
+    ~AuditHandle() { if (Value && Value != INVALID_HANDLE_VALUE) CloseHandle(Value); }
+};
+
+class AuditPrivilege
+{
+    AuditHandle PreviousThread;
+    AuditHandle Token;
+    TOKEN_PRIVILEGES PreviousPrivileges{};
+    bool Installed = false;
+
+public:
+    AuditPrivilege() = default;
+    AuditPrivilege(const AuditPrivilege&) = delete;
+    AuditPrivilege& operator=(const AuditPrivilege&) = delete;
+    ~AuditPrivilege() { if (Installed) Restore(); }
+
+    DWORD Enable(bool& available) noexcept
+    {
+        available = false;
+        AuditHandle process;
+        HANDLE effective = nullptr;
+        if (OpenThreadToken(GetCurrentThread(), TOKEN_QUERY | TOKEN_DUPLICATE |
+                TOKEN_IMPERSONATE, TRUE, &PreviousThread.Value))
+        {
+            SECURITY_IMPERSONATION_LEVEL level{};
+            DWORD returned = 0;
+            if (!GetTokenInformation(PreviousThread.Value, TokenImpersonationLevel,
+                &level, sizeof(level), &returned))
+                return GetLastError();
+            if (level < SecurityImpersonation)
+                return ERROR_BAD_IMPERSONATION_LEVEL;
+            effective = PreviousThread.Value;
+        }
+        else
+        {
+            const DWORD error = GetLastError();
+            if (error != ERROR_NO_TOKEN)
+                return error;
+            PreviousThread.Value = nullptr;
+            if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_DUPLICATE,
+                &process.Value))
+                return GetLastError();
+            effective = process.Value;
+        }
+
+        if (!DuplicateTokenEx(effective, TOKEN_QUERY | TOKEN_ADJUST_PRIVILEGES |
+                TOKEN_IMPERSONATE, nullptr, SecurityImpersonation,
+                TokenImpersonation, &Token.Value))
+            return GetLastError();
+
+        TOKEN_PRIVILEGES requested{};
+        requested.PrivilegeCount = 1;
+        if (!LookupPrivilegeValueW(nullptr, L"SeSecurityPrivilege",
+                &requested.Privileges[0].Luid))
+            return GetLastError();
+        requested.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+        DWORD returned = 0;
+        SetLastError(ERROR_SUCCESS);
+        const BOOL adjusted = AdjustTokenPrivileges(Token.Value, FALSE, &requested,
+            sizeof(PreviousPrivileges), &PreviousPrivileges, &returned);
+        const DWORD error = GetLastError();
+        if (!adjusted)
+            return error != ERROR_SUCCESS ? error : ERROR_INVALID_DATA;
+        if (error == ERROR_NOT_ALL_ASSIGNED)
+            return ERROR_SUCCESS; // retain the existing unprivileged contract
+        if (error != ERROR_SUCCESS)
+            return error;
+        if (!SetThreadToken(nullptr, Token.Value))
+            return GetLastError();
+        Installed = true;
+        available = true;
+        return ERROR_SUCCESS;
+    }
+
+    DWORD Restore() noexcept
+    {
+        if (!Installed)
+            return ERROR_SUCCESS;
+        // Restore the exact previous thread identity, or remove our
+        // impersonation if the caller was using its process token.
+        if (SetThreadToken(nullptr, PreviousThread.Value))
+        {
+            Installed = false;
+            return ERROR_SUCCESS;
+        }
+        const DWORD error = GetLastError();
+        // On restoration failure remove our privilege change before retrying.
+        AdjustTokenPrivileges(Token.Value, FALSE, &PreviousPrivileges, 0, nullptr, nullptr);
+        if (SetThreadToken(nullptr, PreviousThread.Value))
+            Installed = false;
+        return error != ERROR_SUCCESS ? error : ERROR_INVALID_DATA;
+    }
+};
+
+// Query and set only the audit part of the SACL; the mandatory label has
+// its own independent read/write/verification contract below.
+class AuditSacl
+{
+    PSECURITY_DESCRIPTOR Descriptor = nullptr;
+    PACL Acl = nullptr;
+    SECURITY_DESCRIPTOR_CONTROL Control{};
+
+    DWORD Count() const noexcept { return Acl ? Acl->AceCount : 0u; }
+
+public:
+    AuditSacl() = default;
+    AuditSacl(const AuditSacl&) = delete;
+    AuditSacl& operator=(const AuditSacl&) = delete;
+    ~AuditSacl() { if (Descriptor) LocalFree(Descriptor); }
+
+    DWORD Read(HANDLE file) noexcept
+    {
+        const DWORD error = GetSecurityInfo(file, SE_FILE_OBJECT,
+            SACL_SECURITY_INFORMATION, nullptr, nullptr, nullptr, nullptr, &Descriptor);
+        if (error != ERROR_SUCCESS)
+            return error;
+        if (!Descriptor)
+            return ERROR_INVALID_DATA;
+        BOOL present = FALSE, defaulted = FALSE;
+        DWORD revision = 0;
+        if (!GetSecurityDescriptorSacl(Descriptor, &present, &Acl, &defaulted) ||
+            !GetSecurityDescriptorControl(Descriptor, &Control, &revision))
+            return GetLastError();
+        if (!present)
+            Acl = nullptr;
+        if (Acl && !IsValidAcl(Acl))
+            return ERROR_INVALID_DATA;
+        // Refuse to rewrite an unrecognised SACL component in this step.
+        for (DWORD i = 0; i < Count(); ++i)
+        {
+            LPVOID raw = nullptr;
+            if (!GetAce(Acl, i, &raw))
+                return GetLastError();
+            const BYTE type = static_cast<const ACE_HEADER*>(raw)->AceType;
+            if (type != SYSTEM_AUDIT_ACE_TYPE && type != SYSTEM_AUDIT_OBJECT_ACE_TYPE &&
+                type != SYSTEM_AUDIT_CALLBACK_ACE_TYPE && type != SYSTEM_AUDIT_CALLBACK_OBJECT_ACE_TYPE)
+                return ERROR_NOT_SUPPORTED;
+        }
+        return ERROR_SUCCESS;
+    }
+
+    bool Equal(const AuditSacl& other) const noexcept
+    {
+        if ((Control & SE_SACL_PROTECTED) != (other.Control & SE_SACL_PROTECTED) ||
+            Count() != other.Count())
+            return false;
+        if (Count() && Acl->AclRevision != other.Acl->AclRevision)
+            return false;
+        for (DWORD i = 0; i < Count(); ++i)
+        {
+            LPVOID left = nullptr, right = nullptr;
+            if (!GetAce(Acl, i, &left) || !GetAce(other.Acl, i, &right))
+                return false;
+            const auto* l = static_cast<const ACE_HEADER*>(left);
+            const auto* r = static_cast<const ACE_HEADER*>(right);
+            if (l->AceSize != r->AceSize || memcmp(left, right, l->AceSize) != 0)
+                return false;
+        }
+        return true;
+    }
+
+    DWORD ApplyTo(HANDLE file, const AuditSacl& current) const noexcept
+    {
+        if (Equal(current))
+            return ERROR_SUCCESS;
+        ACL empty{};
+        PACL audit = Acl;
+        if (!Count())
+        {
+            if (!InitializeAcl(&empty, sizeof(empty), ACL_REVISION))
+                return GetLastError();
+            audit = &empty;
+        }
+        const SECURITY_INFORMATION protection = (Control & SE_SACL_PROTECTED) ?
+            PROTECTED_SACL_SECURITY_INFORMATION : UNPROTECTED_SACL_SECURITY_INFORMATION;
+        return SetSecurityInfo(file, SE_FILE_OBJECT, SACL_SECURITY_INFORMATION | protection,
+            nullptr, nullptr, nullptr, audit);
+    }
+};
+
+inline DWORD OpenAuditHandle(HANDLE file, AuditHandle& audit) noexcept
+{
+    // ReOpenFile operates on the retained object, never on a path. Request
+    // metadata-only access, not data access that conflicts with stage sharing.
+    audit.Value = ReOpenFile(file, ACCESS_SYSTEM_SECURITY | FILE_READ_ATTRIBUTES,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, FILE_FLAG_OPEN_REPARSE_POINT);
+    if (audit.Value == INVALID_HANDLE_VALUE)
+        return GetLastError();
+    BY_HANDLE_FILE_INFORMATION before{}, reopened{};
+    if (!GetFileInformationByHandle(file, &before) ||
+        !GetFileInformationByHandle(audit.Value, &reopened))
+        return GetLastError();
+    if (before.dwVolumeSerialNumber != reopened.dwVolumeSerialNumber ||
+        before.nFileIndexHigh != reopened.nFileIndexHigh ||
+        before.nFileIndexLow != reopened.nFileIndexLow)
+        return ERROR_INVALID_DATA;
+    return ERROR_SUCCESS;
+}
+
+inline DWORD PreserveAuditSacl(HANDLE original, HANDLE staging) noexcept
+{
+    AuditPrivilege privilege;
+    bool available = false;
+    DWORD error = privilege.Enable(available);
+    if (error != ERROR_SUCCESS || !available)
+        return error;
+
+    // Close both security-only handles before restoring the thread token.
+    error = [&]() noexcept -> DWORD {
+        AuditHandle sourceHandle, stageHandle;
+        DWORD result = OpenAuditHandle(original, sourceHandle);
+        if (result != ERROR_SUCCESS)
+            return result;
+        result = OpenAuditHandle(staging, stageHandle);
+        if (result != ERROR_SUCCESS)
+            return result;
+        AuditSacl source, stage;
+        result = source.Read(sourceHandle.Value);
+        if (result != ERROR_SUCCESS)
+            return result;
+        result = stage.Read(stageHandle.Value);
+        if (result != ERROR_SUCCESS)
+            return result;
+        result = source.ApplyTo(stageHandle.Value, stage);
+        if (result != ERROR_SUCCESS)
+            return result;
+        AuditSacl actual, sourceAfter;
+        result = actual.Read(stageHandle.Value);
+        if (result != ERROR_SUCCESS)
+            return result;
+        result = sourceAfter.Read(sourceHandle.Value);
+        if (result != ERROR_SUCCESS)
+            return result;
+        return source.Equal(actual) && source.Equal(sourceAfter) ?
+            ERROR_SUCCESS : ERROR_INVALID_DATA;
+    }();
+    const DWORD restore = privilege.Restore();
+    return restore != ERROR_SUCCESS ? restore : error;
+}
+
 // LABEL_SECURITY_INFORMATION selects only mandatory integrity label ACEs.
 // READ_CONTROL and WRITE_OWNER are already held by replacement handles;
-// do not read/write the audit SACL or enable SeSecurityPrivilege.
+// this class does not read/write audit ACEs or enable privileges.
 class MandatoryLabel
 {
     PSECURITY_DESCRIPTOR Descriptor = nullptr;
@@ -266,7 +515,7 @@ inline bool Equal(const Dacl& a, const Dacl& b) noexcept
 
 // Work exclusively on retained file objects, after encoding/ADS copying
 // and before publication. Assign owner/group, restore the DACL and mandatory
-// label, then verify all fields. No privilege changes or audit SACL writes.
+// label and, when accessible, audit ACEs; verify before publication.
 inline DWORD PreserveArchiveSecurity(HANDLE original, HANDLE staging) noexcept
 {
     using namespace MutationDaclDetail;
@@ -330,6 +579,10 @@ inline DWORD PreserveArchiveSecurity(HANDLE original, HANDLE staging) noexcept
     if (error != ERROR_SUCCESS)
         return error;
     error = Trace("set stage label", sourceLabel.ApplyTo(staging, stageLabel));
+    if (error != ERROR_SUCCESS)
+        return error;
+
+    error = Trace("preserve audit SACL", PreserveAuditSacl(original, staging));
     if (error != ERROR_SUCCESS)
         return error;
 
