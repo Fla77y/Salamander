@@ -124,6 +124,32 @@ public static class RenamerHostNative
         }
         return b.ToString();
     }
+    // Candidate discovery is read-only. A transient progress dialog can be
+    // destroyed between EnumWindows and WM_GETTEXT, before the real modal
+    // appears. Only a genuinely vanished HWND permits another bounded poll.
+    private static bool IsVanishedCandidate(int error,IntPtr hwnd)
+    {
+        return error==1400 && !IsWindow(hwnd);
+    }
+    private static bool TryCandidateText(IntPtr hwnd,string stage,uint pid,out string value)
+    {
+        value=null;
+        if(!Owned(hwnd,pid))
+        {
+            if(!IsWindow(hwnd)) return false;
+            throw IdentityFailure("Renamer modal candidate identity lost.",stage,hwnd,pid,"ownership");
+        }
+        var b=new StringBuilder(4096);
+        UIntPtr result;
+        if(ReadText(hwnd,0xD,new UIntPtr(4096),b,Flags,1500,out result)==IntPtr.Zero)
+        {
+            int error=Marshal.GetLastPInvokeError();
+            if(IsVanishedCandidate(error,hwnd)) return false;
+            throw MessageFailure("Renamer control text timeout.",stage,hwnd,pid,0xD,1500,error);
+        }
+        value=b.ToString();
+        return true;
+    }
     private static IntPtr Control(IntPtr dlg, uint pid, int id, string cls)
     {
         var hwnd = GetDlgItem(dlg, id);
@@ -450,15 +476,24 @@ public static class RenamerHostNative
             var controls=new List<IntPtr>();
             EnumChildWindows(dlg,(hwnd,arg)=>{if(Owned(hwnd,pid) && ClassIs(hwnd,"Static")) controls.Add(hwnd);return true;},IntPtr.Zero);
             var parts=new List<string>();
-            parts.Add(Text(dlg,"modal-caption",pid));
-            foreach(var ctrl in controls) parts.Add(Text(ctrl,"modal-static",pid));
+            string caption;
+            if(!TryCandidateText(dlg,"modal-caption",pid,out caption)) return false;
+            parts.Add(caption);
+            foreach(var ctrl in controls)
+            {
+                string label;
+                if(!TryCandidateText(ctrl,"modal-static",pid,out label)) return false;
+                parts.Add(label);
+            }
             string message=String.Join("\n",parts);
             bool matches=true;
             foreach(var part in required) if(message.IndexOf(part,StringComparison.Ordinal)<0) matches=false;
             if(!matches) continue;
             var button=Control(dlg,pid,buttonId,"Button");
-            if(button==IntPtr.Zero || !IsWindowEnabled(button) || !IsWindowVisible(button) ||
-               Text(button,"modal-button",pid).Replace("&","")!=buttonText) continue;
+            if(button==IntPtr.Zero || !IsWindowEnabled(button) || !IsWindowVisible(button)) continue;
+            string candidateButton;
+            if(!TryCandidateText(button,"modal-button",pid,out candidateButton)) return false;
+            if(candidateButton.Replace("&","")!=buttonText) continue;
             if(found!=IntPtr.Zero) throw new InvalidOperationException("Ambiguous Renamer confirmation.");
             found=dlg;
         }

@@ -1323,6 +1323,28 @@ foreach ($required in @('Renamer control text timeout.','RenamerDiagnostic: stag
         throw "Renamer invalid HWND must fail with the original diagnostic: $required"
     }
 }
+$vanished = [RenamerHostNative].GetMethod('IsVanishedCandidate',$privateStatic)
+$candidateRead = [RenamerHostNative].GetMethod('TryCandidateText',$privateStatic)
+if (-not $vanished -or -not $candidateRead) { throw 'Renamer modal discovery must handle the observed vanished HWND.' }
+foreach ($errorCode in @(0,5,1400,1460,123)) {
+    if ([bool]$vanished.Invoke($null,[object[]]@([int]$errorCode,[IntPtr]::Zero)) -ne ($errorCode -eq 1400)) {
+        throw "Renamer candidate read must retry only ERROR_INVALID_WINDOW_HANDLE for a vanished HWND: $errorCode"
+    }
+}
+$candidateArgs = [object[]]@([IntPtr]::Zero,'modal-caption',[uint32]0,$null)
+if ($candidateRead.Invoke($null,$candidateArgs) -ne $false -or $null -ne $candidateArgs[3]) {
+    throw 'Vanished Renamer candidate must yield no match and no caption.'
+}
+$modalSource = [regex]::Match($renamerInterop.Groups[1].Value,'(?s)private static bool MatchModal\(.*?\n    \}')
+if (-not $modalSource.Success -or
+    $modalSource.Value -notmatch 'if\(!TryCandidateText\(dlg,"modal-caption",pid,out caption\)\) return false;' -or
+    $modalSource.Value -notmatch 'if\(!TryCandidateText\(ctrl,"modal-static",pid,out label\)\) return false;' -or
+    $modalSource.Value -notmatch 'if\(!TryCandidateText\(button,"modal-button",pid,out candidateButton\)\) return false;' -or
+    $modalSource.Value -notmatch 'Text\(target,"modal-target",pid\)' -or
+    [regex]::Matches($modalSource.Value,'PostMessage\(').Count -ne 1) {
+    throw 'Renamer modal discovery may repoll only before the strict verified action; never replay a command.'
+}
+Write-Host 'PASS: Renamer modal discovery repolls vanished candidates; verified action remains strict.'
 $diagnostic = $null
 try { [RenamerHostNative]::Close([IntPtr]::Zero,[uint32]0) }
 catch { $diagnostic = $_.Exception.GetBaseException().Message }
