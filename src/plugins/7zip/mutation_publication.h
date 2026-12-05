@@ -5,6 +5,7 @@
 #include "../../common/win32_archive_recovery.h"
 #include "../../common/win32_long_path.h"
 #include "mutation_parents.h"
+#include "mutation_dacl.h"
 #include <atomic>
 #include <cwchar>
 #include <new>
@@ -116,6 +117,7 @@ class ArchiveMutationStage
 {
     friend class ArchiveMutationOriginal;
     HANDLE Handle = INVALID_HANDLE_VALUE;
+    bool AuditAccess = false;
     std::wstring Name;
     ArchiveMutationParentPins Parents;
     bool Preserve = false;
@@ -146,11 +148,17 @@ public:
             // Only replacement stages need to restore security metadata.
             const DWORD access = GENERIC_WRITE | DELETE | FILE_READ_ATTRIBUTES |
                 (replacement ? (WRITE_DAC | WRITE_OWNER) : 0u);
-            Handle = CreateFileW(extended.c_str(), access,
-                0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-            if (Handle == INVALID_HANDLE_VALUE)
+            error = MutationDaclDetail::OpenWithAuditAccess(extended.c_str(), access,
+                0, CREATE_NEW, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT,
+                replacement, Handle, AuditAccess);
+            if (error != ERROR_SUCCESS)
             {
-                error = GetLastError();
+                if (Handle != INVALID_HANDLE_VALUE)
+                {
+                    const DWORD cleanup = Close();
+                    if (cleanup != ERROR_SUCCESS)
+                        return cleanup;
+                }
                 Parents.Reset();
                 return error;
             }
@@ -228,7 +236,9 @@ public:
             return ERROR_INVALID_PARAMETER;
         HANDLE duplicate = INVALID_HANDLE_VALUE;
         if (!DuplicateHandle(GetCurrentProcess(), Handle, GetCurrentProcess(), &duplicate,
-            0, FALSE, DUPLICATE_SAME_ACCESS))
+            AuditAccess ? (FILE_GENERIC_WRITE | DELETE | FILE_READ_ATTRIBUTES |
+                WRITE_DAC | WRITE_OWNER) : 0u, FALSE,
+            AuditAccess ? 0u : DUPLICATE_SAME_ACCESS))
             return GetLastError();
         writer = duplicate;
         return ERROR_SUCCESS;
@@ -298,6 +308,7 @@ public:
         if (!CloseHandle(Handle) && error == ERROR_SUCCESS)
             error = GetLastError();
         Handle = INVALID_HANDLE_VALUE;
+        AuditAccess = false;
         Flushed = false;
         Parents.Reset();
         return error;

@@ -331,68 +331,59 @@ public:
     }
 };
 
-inline DWORD OpenAuditHandle(HANDLE file, AuditHandle& audit) noexcept
+// Request the SACL right on the initial retained file handle. ReOpenFile
+// did not yield usable SACL access on the tested Windows configuration.
+// Do not change sharing, reopen by path, or elevate the process token.
+inline DWORD OpenWithAuditAccess(const WCHAR* path, DWORD access, DWORD sharing,
+    DWORD disposition, DWORD flags, bool requestAudit, HANDLE& file, bool& auditAccess) noexcept
 {
-    // ReOpenFile operates on the retained object, never on a path. Request
-    // metadata-only access, not data access that conflicts with stage sharing.
-    audit.Value = ReOpenFile(file, ACCESS_SYSTEM_SECURITY | FILE_READ_ATTRIBUTES,
-        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, FILE_FLAG_OPEN_REPARSE_POINT);
-    if (audit.Value == INVALID_HANDLE_VALUE)
-        return GetLastError();
-    BY_HANDLE_FILE_INFORMATION before{}, reopened{};
-    if (!GetFileInformationByHandle(file, &before) ||
-        !GetFileInformationByHandle(audit.Value, &reopened))
-        return GetLastError();
-    if (before.dwVolumeSerialNumber != reopened.dwVolumeSerialNumber ||
-        before.nFileIndexHigh != reopened.nFileIndexHigh ||
-        before.nFileIndexLow != reopened.nFileIndexLow)
-        return ERROR_INVALID_DATA;
+    auditAccess = false;
+    AuditPrivilege privilege;
+    bool available = false;
+    if (requestAudit)
+    {
+        const DWORD error = Trace("audit enable privilege", privilege.Enable(available), nullptr);
+        if (error != ERROR_SUCCESS)
+            return error;
+        Trace("audit privilege available", available ? ERROR_SUCCESS : ERROR_PRIVILEGE_NOT_HELD, nullptr);
+    }
+    file = CreateFileW(path, access | (available ? ACCESS_SYSTEM_SECURITY : 0u),
+        sharing, nullptr, disposition, flags, nullptr);
+    const DWORD openError = file == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
+    Trace("audit initial open", openError, nullptr);
+    const DWORD restore = Trace("audit restore thread token", privilege.Restore(), nullptr);
+    if (restore != ERROR_SUCCESS)
+        return restore;
+    if (openError != ERROR_SUCCESS)
+        return openError;
+    auditAccess = available;
     return ERROR_SUCCESS;
 }
 
 inline DWORD PreserveAuditSacl(HANDLE original, HANDLE staging) noexcept
 {
-    AuditPrivilege privilege;
-    bool available = false;
-    DWORD error = Trace("audit enable privilege", privilege.Enable(available), nullptr);
-    Trace("audit privilege available", available ? ERROR_SUCCESS : ERROR_PRIVILEGE_NOT_HELD, nullptr);
-    if (error != ERROR_SUCCESS || !available)
-        return error;
-
-    // Close both security-only handles before restoring the thread token.
-    error = [&]() noexcept -> DWORD {
-        AuditHandle sourceHandle, stageHandle;
-        DWORD result = Trace("audit reopen original", OpenAuditHandle(original, sourceHandle), nullptr);
-        if (result != ERROR_SUCCESS)
-            return result;
-        result = Trace("audit reopen stage", OpenAuditHandle(staging, stageHandle), nullptr);
-        if (result != ERROR_SUCCESS)
-            return result;
-        AuditSacl source, stage;
-        result = Trace("audit read original", source.Read(sourceHandle.Value), nullptr);
-        if (result != ERROR_SUCCESS)
-            return result;
-        result = Trace("audit read stage", stage.Read(stageHandle.Value), nullptr);
-        if (result != ERROR_SUCCESS)
-            return result;
-        result = Trace("audit set stage", source.ApplyTo(stageHandle.Value, stage), nullptr);
-        if (result != ERROR_SUCCESS)
-            return result;
-        AuditSacl actual, sourceAfter;
-        result = Trace("audit read stage after", actual.Read(stageHandle.Value), nullptr);
-        if (result != ERROR_SUCCESS)
-            return result;
-        result = Trace("audit read original after", sourceAfter.Read(sourceHandle.Value), nullptr);
-        if (result != ERROR_SUCCESS)
-            return result;
-        const bool stageEqual = source.Equal(actual);
-        const bool originalEqual = source.Equal(sourceAfter);
-        Trace("audit compare stage", stageEqual ? ERROR_SUCCESS : ERROR_INVALID_DATA, nullptr);
-        Trace("audit compare original", originalEqual ? ERROR_SUCCESS : ERROR_INVALID_DATA, nullptr);
-        return stageEqual && originalEqual ? ERROR_SUCCESS : ERROR_INVALID_DATA;
-    }();
-    const DWORD restore = Trace("audit restore thread token", privilege.Restore(), nullptr);
-    return restore != ERROR_SUCCESS ? restore : error;
+    AuditSacl source, stage;
+    DWORD result = Trace("audit read original", source.Read(original), nullptr);
+    if (result != ERROR_SUCCESS)
+        return result;
+    result = Trace("audit read stage", stage.Read(staging), nullptr);
+    if (result != ERROR_SUCCESS)
+        return result;
+    result = Trace("audit set stage", source.ApplyTo(staging, stage), nullptr);
+    if (result != ERROR_SUCCESS)
+        return result;
+    AuditSacl actual, sourceAfter;
+    result = Trace("audit read stage after", actual.Read(staging), nullptr);
+    if (result != ERROR_SUCCESS)
+        return result;
+    result = Trace("audit read original after", sourceAfter.Read(original), nullptr);
+    if (result != ERROR_SUCCESS)
+        return result;
+    const bool stageEqual = source.Equal(actual);
+    const bool originalEqual = source.Equal(sourceAfter);
+    Trace("audit compare stage", stageEqual ? ERROR_SUCCESS : ERROR_INVALID_DATA, nullptr);
+    Trace("audit compare original", originalEqual ? ERROR_SUCCESS : ERROR_INVALID_DATA, nullptr);
+    return stageEqual && originalEqual ? ERROR_SUCCESS : ERROR_INVALID_DATA;
 }
 
 // LABEL_SECURITY_INFORMATION selects only mandatory integrity label ACEs.
@@ -530,7 +521,8 @@ inline bool Equal(const Dacl& a, const Dacl& b) noexcept
 // Work exclusively on retained file objects, after encoding/ADS copying
 // and before publication. Assign owner/group, restore the DACL and mandatory
 // label and, when accessible, audit ACEs; verify before publication.
-inline DWORD PreserveArchiveSecurity(HANDLE original, HANDLE staging) noexcept
+inline DWORD PreserveArchiveSecurity(HANDLE original, HANDLE staging,
+    bool originalAuditAccess, bool stageAuditAccess) noexcept
 {
     using namespace MutationDaclDetail;
     DWORD flags = 0;
@@ -596,9 +588,14 @@ inline DWORD PreserveArchiveSecurity(HANDLE original, HANDLE staging) noexcept
     if (error != ERROR_SUCCESS)
         return error;
 
-    error = Trace("preserve audit SACL", PreserveAuditSacl(original, staging));
-    if (error != ERROR_SUCCESS)
-        return error;
+    if (originalAuditAccess != stageAuditAccess)
+        return Trace("audit access mismatch", ERROR_ACCESS_DENIED);
+    if (originalAuditAccess)
+    {
+        error = Trace("preserve audit SACL", PreserveAuditSacl(original, staging));
+        if (error != ERROR_SUCCESS)
+            return error;
+    }
 
     // Some filesystems recalculate inherited ACEs when applying a DACL.
     // Refuse to publish if that changes the actual ordered ACL or protection.

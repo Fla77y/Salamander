@@ -29,6 +29,7 @@ enum class ArchiveMutationCheckpoint
 class ArchiveMutationOriginal
 {
     HANDLE Handle = INVALID_HANDLE_VALUE;
+    bool AuditAccess = false;
     std::wstring Target;
     std::wstring ExtendedTarget;
     ArchiveMutationParentPins Parents;
@@ -115,11 +116,15 @@ public:
                 Parents.Reset();
                 return error;
             }
-            Handle = CreateFileW(ExtendedTarget.c_str(), GENERIC_READ | DELETE,
-                FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-            if (Handle == INVALID_HANDLE_VALUE)
+            error = MutationDaclDetail::OpenWithAuditAccess(ExtendedTarget.c_str(),
+                GENERIC_READ | DELETE, FILE_SHARE_READ, OPEN_EXISTING,
+                FILE_FLAG_OPEN_REPARSE_POINT, true, Handle, AuditAccess);
+            if (error != ERROR_SUCCESS)
             {
-                error = GetLastError();
+                if (Handle != INVALID_HANDLE_VALUE)
+                    CloseHandle(Handle);
+                Handle = INVALID_HANDLE_VALUE;
+                AuditAccess = false;
                 Parents.Reset();
                 return error;
             }
@@ -155,7 +160,8 @@ public:
             return ERROR_INVALID_PARAMETER;
         HANDLE duplicate = INVALID_HANDLE_VALUE;
         if (!DuplicateHandle(GetCurrentProcess(), Handle, GetCurrentProcess(), &duplicate,
-            0, FALSE, DUPLICATE_SAME_ACCESS))
+            AuditAccess ? (FILE_GENERIC_READ | DELETE) : 0u, FALSE,
+            AuditAccess ? 0u : DUPLICATE_SAME_ACCESS))
             return GetLastError();
         reader = duplicate;
         return ERROR_SUCCESS;
@@ -204,7 +210,7 @@ public:
             if (error != ERROR_SUCCESS)
                 return error;
 
-            error = PreserveArchiveSecurity(Handle, stage.Handle);
+            error = PreserveArchiveSecurity(Handle, stage.Handle, AuditAccess, stage.AuditAccess);
             if (error != ERROR_SUCCESS)
                 return error;
 
