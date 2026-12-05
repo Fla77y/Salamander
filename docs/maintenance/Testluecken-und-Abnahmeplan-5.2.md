@@ -1326,6 +1326,10 @@ und das echte zweite Volume sind noch ausstehend.**
 
 ### [ ] UP-04 – Kopieren/Bewegen über Volume- und Worker-Grenzen (**P0**, TEILBELEGT)
 
+**05.12.2026 – `72d870e5afce16b5d774a7bd57a9796711e7cdd1`.** Acht x64-F5-Worker-GUI-Fälle in Debug und Release unter langen Unicode-Elternpfaden GREEN: Kopie mit Pause/Resume, Abbruch, bestehendes Ziel und gesperrte Quelle. Geschützte Quelle und vorhandenes Ziel unverändert, passende positive Zeit-/Attribut-/ADS-Nachweise.
+
+**05.12.2026 – `72d870e5afce16b5d774a7bd57a9796711e7cdd1`.** Physischer rekursiver F6 auf NTFS→NTFS Debug/Release x64, frischer Zielbaum und bestehender Zielkonflikt 4/4 PASS mit prozesslokalem TEMP/TMP. Exakte Datei-/ADS-Inventare, tatsächlicher Originaldialog, Cleanup und restaurierte Zwischenablage geprüft. Kein aktueller GUI-Nachweis für streamlose Ziele.
+
 **05.12.2026 – `1b5c376375f80deb0d3292384154c0631cd46f85`.** Der native Windows-Gegenlauf belegt 0/1/16/17/32/33 MiB auf zwei NTFS-Volumes in x64 und Win32. Geprüft sind UTF-16-Kopie, exakte Bytes, LastWriteTime, Hidden, Abbruch vor Quelllöschung und regulärer Abschluss. Die vollständige GUI-/Worker-Matrix bleibt offen.
 
 **05.12.2026 – AUD-WORKER-0001.** Unicode-F6-Hintergrundabschluss vergleicht auf `6c2b6f8bb0a982e8b959ace56f7a6b46a8ad9ee0` auch für Einzeldateien ADS vor der Quelllöschung. Native NTFS-Regression x64/Win32 auf abweichende gleich lange Daten, fehlenden leeren ADS und korrekte Übereinstimmung RED → GREEN. Physischer Zweivolumen- und neuer GUI-Gegenlauf offen.
@@ -1743,6 +1747,8 @@ UP-07 bleibt TEILBELEGT.
   `--update` nur nach ausdrücklicher Zustimmung.
 
 ### [ ] MGMT-02 – Fehler- und Isolationsverhalten (**P1**, TEILBELEGT)
+
+**05.12.2026 – `72d870e5afce16b5d774a7bd57a9796711e7cdd1`.** Shared Win32-Volume-GUID statt administrativer Storage-CIM-Abfrage im Cross-Volume-Preflight und der isolierten GUI-Fixture. Vertrag RED → GREEN, regulärer rekursiver Preflight PASS, Session-Plan unverändert. Standard-TEMP-Startblockaden bleiben offen.
 
 **04.12.2026 – J-20261204-05 (AUD-MGMT-0001 / MGMT-02 / MGMT-03; A4/A8/A10).** Fortsetzungsauftrag. Der Einzelaufruf akzeptierte einen expliziten SKIP des GUI-Treibers mit Exitcode 0, weil die Markerbehandlung an den Sammelmodus gebunden war. `Invoke-Native` wertet jetzt zuerst den tatsächlichen Exitcode aus, behandelt einen erforderlichen GUI-SKIP anschließend im Einzelaufruf als Fehler und erfasst im Sammelmodus genau einen erforderlichen SKIP mit Originalgrund. RED: synthetischer nativer GUI-Kindprozess mit SKIP und Exit 0 kehrt im Baseline-Einzelaufruf normal zurück. GREEN: Einzelaufruf schlägt mit dem erwarteten Grund fehl, Sammlung meldet genau einen erforderlichen SKIP, und echter Kind-Exit 17 mit SKIP-Ausgabe bleibt FAIL. Native Ausgabe, Aggregation, Umgebungsvertrag und Test-Registry (108 Quellen), einschließlich Pläne 458/259/259/248, unter Windows NT 10.0.26300 PASS. Test-SHA `48c3ffbb38d56e5d9cbb2f462a25efd5fcb1368f`. Standard-/Volltest-Registrierung blieb bestehen. Keine echte GUI- oder neue Vollregression, MGMT-02/03 bleiben teilbelegt. Die GitHub-Abfrage für den vorigen CI-Push `2a3cb8d3aae0ce208592b19c3a2dcc6e7eef8e3f` meldete keine Workflow-Läufe.
 
@@ -2329,6 +2335,8 @@ Technische Maßnahmen: [AUD-TEST-PICTVIEW-0001](Code-Audit-und-Massnahmenkatalog
 ## 10. Weitere übergreifende Nachweise
 
 ### [ ] QA-01 – Fehler-/Abbruch- und Sicherheitsmatrix (**P0**, OFFEN)
+
+**05.12.2026 – `72d870e5afce16b5d774a7bd57a9796711e7cdd1`.** Reale 32-MiB-F5-Negativfälle Cancel, Collision und LockedSource in beiden x64-Varianten GREEN. Der Worker hinterließ bei Abbruch und Quellsperre kein Teilziel. Die abgebrochene Zielkollision erhielt vorhandene Bytes.
 
 **05.12.2026 – `1b5c376375f80deb0d3292384154c0631cd46f85`.** Je sechs physische NTFS-Zweivolumenfälle in x64/Win32 bestätigen `ERROR_CANCELLED`, beide vollständigen Dateien bei Abbruch vor Quelllöschung und den erfolgreichen Abschluss derselben Kopie. Kein GUI-Abbruchnachweis.
 
