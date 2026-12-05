@@ -1501,7 +1501,7 @@ int main()
             const bool targetHasStreams = (targetVolumeFlags & FILE_NAMED_STREAMS) != 0;
             const std::wstring sourceStream = crossVolumeSourceExtended + L":\u76E3\u67FB";
             const std::wstring targetStream = crossVolumeTargetExtended + L":\u76E3\u67FB";
-            const char streamPayload[] = "independent named stream";
+            const char crossVolumeStreamPayload[] = "independent named stream";
             const auto matchesPayload = [](const std::wstring& path, const char* expected, DWORD count) {
                 const HANDLE handle = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ,
                     nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -1513,11 +1513,11 @@ int main()
                 return ReadFile(handle, actual.data(), count + 1, &read, nullptr) &&
                     read == count && (count == 0 || memcmp(actual.data(), expected, count) == 0);
             };
-            for (const DWORD streamSize : {0UL, static_cast<DWORD>(sizeof(streamPayload))})
+            for (const DWORD streamSize : {0UL, static_cast<DWORD>(sizeof(crossVolumeStreamPayload))})
             {
                 // Arrange: independent expected primary bytes and ADS bytes.
                 if (!writePayload(crossVolumeSourceExtended, movedPayload, sizeof(movedPayload)) ||
-                    !writePayload(sourceStream, streamPayload, streamSize))
+                    !writePayload(sourceStream, crossVolumeStreamPayload, streamSize))
                     return Fail("prepare synchronous cross-volume named-stream source");
 
                 // Act: same route used by small F6 moves and clipboard cut/paste.
@@ -1532,14 +1532,14 @@ int main()
                         GetFileAttributesW(crossVolumeSourceExtended.c_str()) != INVALID_FILE_ATTRIBUTES ||
                         GetLastError() != ERROR_FILE_NOT_FOUND ||
                         !matchesPayload(crossVolumeTargetExtended, movedPayload, sizeof(movedPayload)) ||
-                        !matchesPayload(targetStream, streamPayload, streamSize))
+                        !matchesPayload(targetStream, crossVolumeStreamPayload, streamSize))
                         return Fail("synchronous cross-volume move must preserve main and named streams");
                 }
                 else
                 {
                     if (movedWithStream || completed != 0 || operationError == ERROR_SUCCESS ||
                         !matchesPayload(crossVolumeSourceExtended, movedPayload, sizeof(movedPayload)) ||
-                        !matchesPayload(sourceStream, streamPayload, streamSize))
+                        !matchesPayload(sourceStream, crossVolumeStreamPayload, streamSize))
                         return Fail("synchronous streamless move must retain the exact source and its ADS");
                     if (!DeleteFileW(crossVolumeSourceExtended.c_str()))
                         return Fail("clean verified synchronous streamless source");
