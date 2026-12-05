@@ -722,6 +722,12 @@
       "Reason": "Protected archive DACL, ACE preservation, replacement identity and collision protection."
     },
     {
+      "Path": "tools/tests/archive_mutation_owner_group.cpp",
+      "Kind": "Automatic",
+      "Owner": "tools/Manage-Salamander.ps1",
+      "Reason": "Distinct archive owner and primary group, replacement identity and collision protection."
+    },
+    {
       "Path": "tools/tests/archive_rollback.cpp",
       "Kind": "Automatic",
       "Owner": "tools/Manage-Salamander.ps1",
