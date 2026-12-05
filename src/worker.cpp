@@ -8454,7 +8454,7 @@ unsigned ThreadWorkerBody(void* parameter)
                                 widePaths->TypedSource, widePaths->TypedTarget,
                                 widePaths->SourceIdentity, widePaths->TargetIdentity,
                                 finalizeError, dlgData.CancelWorker,
-                                dlgData.WorkerNotSuspended, widePaths->DirectoryMoveParent != nullptr);
+                                dlgData.WorkerNotSuspended);
                         if (!finished)
                         {
                             Error = TRUE;

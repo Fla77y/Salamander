@@ -115,7 +115,7 @@ try
     published.Reset();
     sourceLock.Reset();
     return TryCompleteUnicodeMoveAfterCopy(source, target, sourceId, targetId, error,
-        nullptr, nullptr, (sourceFlags & targetFlags & FILE_NAMED_STREAMS) != 0, true);
+        nullptr, nullptr, true);
 }
 catch (const std::bad_alloc&)
 {

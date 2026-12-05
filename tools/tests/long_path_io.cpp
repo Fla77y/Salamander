@@ -1546,6 +1546,63 @@ int main()
     if (!destinationByteRestored)
         return Fail("restore exact Unicode destination bytes before success test");
 
+    const auto sourceNamedStream = sourceForWorker + L":\u76E3\u67FB";
+    const auto targetNamedStream = targetForWorker + L":\u76E3\u67FB";
+    const auto sourceEmptyStream = sourceForWorker + L":empty";
+    const auto targetEmptyStream = targetForWorker + L":empty";
+    const auto writeFixtureStream = [](const std::wstring& path, const char* bytes, DWORD count) {
+        const HANDLE stream = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr,
+                                          CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (stream == INVALID_HANDLE_VALUE)
+            return false;
+        DWORD written = 0;
+        const bool ok = WriteFile(stream, bytes, count, &written, nullptr) && written == count;
+        CloseHandle(stream);
+        return ok;
+    };
+    const auto streamHasByte = [](const std::wstring& path, char expected) {
+        const HANDLE stream = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                          OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (stream == INVALID_HANDLE_VALUE)
+            return false;
+        char data[2]{};
+        DWORD readBytes = 0;
+        const bool ok = ReadFile(stream, data, sizeof(data), &readBytes, nullptr) &&
+                        readBytes == 1 && data[0] == expected;
+        CloseHandle(stream);
+        return ok;
+    };
+    if (hasNamedStreams)
+    {
+        // Arrange: same main stream, File IDs and lengths, but different ADS data.
+        if (!writeFixtureStream(sourceNamedStream, "A", 1) ||
+            !writeFixtureStream(targetNamedStream, "B", 1))
+            return Fail("prepare same-sized but different F6 named streams");
+        // Act / Assert: retain both objects together with their own ADS bytes.
+        if (Salamander::TryCompleteUnicodeMoveAfterCopy(
+                ownedWorkerSource, ownedWorkerTarget, expectedWorkerSource,
+                expectedWorkerTarget, operationError) ||
+            operationError != ERROR_CRC || !streamHasByte(sourceNamedStream, 'A') ||
+            !streamHasByte(targetNamedStream, 'B'))
+            return Fail("worker move must retain the source when named stream bytes differ");
+
+        // Arrange: only the source has an extra empty stream.
+        if (!writeFixtureStream(targetNamedStream, "A", 1) ||
+            !writeFixtureStream(sourceEmptyStream, "", 0))
+            return Fail("prepare missing empty F6 named stream");
+        // Act / Assert: zero-length ADS still belongs to the source file.
+        if (Salamander::TryCompleteUnicodeMoveAfterCopy(
+                ownedWorkerSource, ownedWorkerTarget, expectedWorkerSource,
+                expectedWorkerTarget, operationError) ||
+            operationError != ERROR_CRC || !streamHasByte(sourceNamedStream, 'A') ||
+            !streamHasByte(targetNamedStream, 'A'))
+            return Fail("worker move must retain the source when an empty named stream is missing");
+        if (!writeFixtureStream(targetEmptyStream, "", 0))
+            return Fail("match the source's empty named stream before the success test");
+    }
+    else
+        std::puts("SKIP: F6 finalizer named-stream checks require ADS support on the fixture volume");
+
     // Both identities and all data bytes now match. A successful move
     // removes exactly the original source and retains the target.
     if (!Salamander::TryCompleteUnicodeMoveAfterCopy(
@@ -1566,6 +1623,19 @@ int main()
         workerRead == sizeof(workerPayload) &&
         memcmp(workerBytes, workerPayload, sizeof(workerPayload)) == 0;
     CloseHandle(verifiedTarget);
+    if (hasNamedStreams)
+    {
+        const HANDLE emptyStream = CreateFileW(targetEmptyStream.c_str(), GENERIC_READ, FILE_SHARE_READ,
+            nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (emptyStream == INVALID_HANDLE_VALUE)
+            return Fail("open the preserved empty named stream after the move");
+        LARGE_INTEGER size{};
+        const bool empty = GetFileSizeEx(emptyStream, &size) && size.QuadPart == 0;
+        CloseHandle(emptyStream);
+        if (!empty || !streamHasByte(targetNamedStream, 'A'))
+            return Fail("completed worker move must preserve named data and empty streams");
+        std::puts("PASS: F6 finalizer retains both files after ADS mismatch and preserves matching ADS");
+    }
     if (!workerSameBytes || !DeleteFileW(targetForWorker.c_str()))
         return Fail("finalized Unicode background move retained original data");
     std::puts("PASS: worker move finalizer rejects changed identity and differing bytes without removing the source");

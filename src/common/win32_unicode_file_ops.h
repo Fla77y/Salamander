@@ -564,15 +564,15 @@ inline bool CompareMoveBytes(HANDLE source, HANDLE target, ULONGLONG remaining,
 
 // Finalize a background Unicode F6 copy only if the original and published
 // target are still the exact files observed by the worker. Lock both regular
-// files against writes/deletion while comparing their complete primary byte
-// streams, and mark the original for deletion by the SAME verified handle.
+// files against writes/deletion while comparing their main and named streams,
+// and mark the original for deletion by the same verified handle.
 // This intentionally trades an extra read for no silent data loss in F6.
 inline bool TryCompleteUnicodeMoveAfterCopy(
     const Utf16DiskPath& source, const Utf16DiskPath& destination,
     const BY_HANDLE_FILE_INFORMATION& expectedSource,
     const BY_HANDLE_FILE_INFORMATION& expectedTarget, DWORD& error,
     const BOOL* cancelRequested = nullptr, HANDLE resumeEvent = nullptr,
-    bool verifyNamedStreams = false, bool ignoreSourceReadonly = false)
+    bool ignoreSourceReadonly = false)
 {
     if (!UnicodeFileOperationsDetail::HasRegularFileIdentity(expectedSource) ||
         !UnicodeFileOperationsDetail::HasRegularFileIdentity(expectedTarget))
@@ -649,10 +649,19 @@ inline bool TryCompleteUnicodeMoveAfterCopy(
                           cancelRequested, resumeEvent, error))
         return false;
 
-    // Keep streams locked through disposition and check the manifests
-    // again immediately before marking the original for deletion.
+    // Use capabilities from the opened files, including for single-file F6.
+    // Keep named streams locked through source disposition.
+    DWORD sourceFlags = 0, targetFlags = 0;
+    if (!GetVolumeInformationByHandleW(sourceGuard.handle, nullptr, 0, nullptr, nullptr,
+                                       &sourceFlags, nullptr, 0) ||
+        !GetVolumeInformationByHandleW(targetGuard.handle, nullptr, 0, nullptr, nullptr,
+                                       &targetFlags, nullptr, 0))
+    {
+        error = GetLastError();
+        return false;
+    }
     std::vector<HandleGuard> streamLocks;
-    if (verifyNamedStreams)
+    if ((sourceFlags & targetFlags & FILE_NAMED_STREAMS) != 0)
     {
         try
         {
@@ -713,7 +722,8 @@ inline bool TryCompleteUnicodeMoveAfterCopy(
         error = ERROR_CANCELLED;
         return false;
     }
-    if (!VerifyMoveToStreamlessTarget(sourceGuard.handle, targetGuard.handle, error))
+    if ((targetFlags & FILE_NAMED_STREAMS) == 0 &&
+        !VerifyMoveToStreamlessTarget(sourceGuard.handle, targetGuard.handle, error))
         return false;
     if (cancelRequested != nullptr && *cancelRequested)
     {
