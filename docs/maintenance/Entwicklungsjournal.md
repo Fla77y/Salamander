@@ -2186,3 +2186,9 @@ Keine Gap-ID geschlossen.
 **05.12.2026 – Code-Audit der synchronen Unicode-Dateioperationen auf `2f20520d66184ec6f5361d03833ba8364a0228c1`.** AUD-WORKER-0003 erfasst die größenabhängige Anwendung gespeicherter F5-Filter und Kopieroptionen. AUD-WORKER-0004 erfasst die fehlende explizite Haupt-/Nebenstromverifikation im synchronen Zweivolumen-F6. Der zuvor geprüfte Hintergrundworker und die dortigen RED/GREEN-Belege bleiben zugeordnet. Neue Produktänderungen oder Laufzeitbelege für die beiden Audits liegen nicht vor.
 
 Auftrag waren weitere Code-Audits mit regelmäßigen Pushes. Verglichen wurden Paneldispatch, gespeicherte Kopieroptionen, die Win32-Abschlusswege und vorhandene Tests. Die Risikoabstufung P1/P0 betrifft Optionsvertrag und Datenintegrität. Kein Produktcode oder Test geändert. Die Dokumentation wird mit Kontinuitäts-, Testlücken- und Diff-Prüfung kontrolliert.
+
+### 05.12.2026 – Code-Audit des WIC-Thumbnailpfads
+
+**05.12.2026 – Code-Audit PictView-Thumbnails auf `b544e1417e89780852278bbe6f8421f542a67845` (WIC-03 / WIC-06 / QA-03).** AUD-PLUGIN-PICTVIEW-0002 erfasst zwei sichtbar gespeicherte Optionen ohne Auswertung im WIC-Thumbnailpfad. AUD-PLUGIN-PICTVIEW-0003 erfasst die Abbruchlücke während der vollständigen WIC-Dekodierung vor der Zeilenübergabe. Der bestehende Managementvertrag und die unabhängig kompilierten nativen WIC-Decoder-/Formatprüfungen liefen auf Windows x64 und Win32 erfolgreich. Ein Thumbnail-Host- und Abbruchlauf steht aus.
+
+Windows NT 10.0.26300, MSVC /W4 /WX /std:c++17, `pictview_wic_decode` und `pictview_wic_formats` je x64/Win32 Exit 0. `Test-PictView-Management.ps1` Exit 0. Produktcode und Tests unverändert. Kontinuitäts-, Testlücken- und Diff-Prüfung für die Dokumentation.

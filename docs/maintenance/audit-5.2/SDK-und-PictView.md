@@ -1,5 +1,7 @@
 # SDK-103, Viewer-Auswahl und PictView
 
+Neuabgleich zum Stand `b544e1417e89780852278bbe6f8421f542a67845`: Im Hauptkatalog sind [AUD-PLUGIN-PICTVIEW-0002](../Code-Audit-und-Massnahmenkatalog-5.2.md#aud-plugin-pictview-0002) und [AUD-PLUGIN-PICTVIEW-0003](../Code-Audit-und-Massnahmenkatalog-5.2.md#aud-plugin-pictview-0003) zum Thumbnail-Host erfasst. Der folgende Erstbericht bleibt seinem ursprünglichen Quellstand zugeordnet.
+
 Quellstand am 25.11.2026 ist `8c136b618abe727e92243bd215941afb40bbdbb2`. Die ursprüngliche Befundaufnahme auf `20aeee71` lag vor der produktiven Panel-Integration. Die IDs bleiben erhalten. Die erneute Prüfung trennt den jetzt implementierten Pfad von offenen Aufrufern und Testfällen.
 
 ## Geprüfte Verträge und Grenzen

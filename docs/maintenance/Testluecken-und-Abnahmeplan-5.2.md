@@ -2245,6 +2245,8 @@ J-20261204-17 / AUD-FIND-0003: Besitzende Ignore-Snapshots je Suchwurzel und syn
   Opt-in, **nicht Bestandteil von `--test-all`**.
 
 ### [ ] WIC-03 – Thumbnail-Host und Lebenszyklus (**P1**, OFFEN)
+
+**05.12.2026 – AUD-PLUGIN-PICTVIEW-0002/0003.** Der WIC-Thumbnailpfad berücksichtigt die gespeicherte Bildgrößengrenze und eingebettete Vorschauoption nicht. Der Abbruch zwischen Host-Zeilenblöcken beginnt erst nach vollständigem Decode. Nativer WIC-Decoder/Formatmatrix x64 und Win32 GREEN auf `b544e1417e89780852278bbe6f8421f542a67845`. Reale Thumbnail-Reaktion und Optionsfälle bleiben offen.
 - **Fälle:** Thumbnail über Salamanders echten Host,
   BMP/PNG/JPEG/TIFF/GIF/ICO, fehlerhafte Bilder,
   Cancel während Decode, mehrfaches Öffnen/Schließen,
@@ -2279,6 +2281,8 @@ J-20261204-17 / AUD-FIND-0003: Besitzende Ignore-Snapshots je Suchwurzel und syn
   PR #14 erweitert native Exportfälle; GUI-Parität fehlt.
 
 ### [ ] WIC-06 – Historische PictView-Funktionen und Codec-Parität (**P0**, BLOCKIERT)
+
+**05.12.2026 – AUD-PLUGIN-PICTVIEW-0002.** Quellvergleich mit dem Vorgänger der WIC-Umstellung belegt die weggefallene Anwendung zweier sichtbarer Thumbnail-Einstellungen. A0-Abnahme über die echte Plugin-/Panelgrenze offen.
 - **Lücke:** Laut `docs/pictview-wic-migration.md` fehlen u. a.
   Crop/Selection, Undo/History, In-place Save, Print/Capture,
   Slideshow, Metadata/Color-Management, alte Menüs und
