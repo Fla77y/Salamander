@@ -78,81 +78,70 @@ void mainCRTStartup()
     SetConsoleCtrlHandler((PHANDLER_ROUTINE)CtrlHandler, TRUE);
     BOOL help = FALSE;
     BOOL error = FALSE;
-    int retBase = 10000;
-    char exeName[1000];
-    char* cmdline;
+    DWORD retBase = 10000;
     DWORD exitCode;
-
-    exeName[0] = '\0';
 
     // Do not show critical errors such as "no disk in drive A:".
     SetErrorMode(SetErrorMode(0) | SEM_FAILCRITICALERRORS);
 
-    cmdline = GetCommandLine();
+    const wchar_t* cmdline = GetCommandLineW();
     // skip leading spaces
-    while (*cmdline == ' ' || *cmdline == '\t')
+    while (*cmdline == L' ' || *cmdline == L'\t')
         cmdline++;
     // skip exe name
-    if (*cmdline == '"')
+    if (*cmdline == L'"')
     {
         cmdline++;
-        while (*cmdline != '\0' && *cmdline != '"')
+        while (*cmdline != L'\0' && *cmdline != L'"')
             cmdline++;
-        if (*cmdline == '"')
+        if (*cmdline == L'"')
             cmdline++;
     }
     else
-        while (*cmdline != '\0' && *cmdline != ' ' && *cmdline != '\t')
+        while (*cmdline != L'\0' && *cmdline != L' ' && *cmdline != L'\t')
             cmdline++;
-    // get params
-    while (1)
+    // Parse only SalSpawn's switches. Windows and the archiver interpret
+    // the remaining command line, including its original quoting.
+    for (;;)
     {
-        // skip spaces
-        while (*cmdline == ' ' || *cmdline == '\t')
+        while (*cmdline == L' ' || *cmdline == L'\t')
             cmdline++;
-        if (*cmdline == '\0')
+        if (*cmdline != L'-' && *cmdline != L'/')
             break;
-        // is it a switch ?
-        if (*cmdline == '-' || *cmdline == '/')
+
+        switch (*++cmdline)
         {
-            cmdline += 2;
-            switch (*(cmdline - 1))
+        case L'?':
+        case L'h':
+        case L'H':
+            help = TRUE;
+            cmdline++;
+            break;
+        case L'c':
+            cmdline++;
+            if (*cmdline < L'0' || *cmdline > L'9')
             {
-            case '?':
-            case 'h':
-            case 'H':
                 help = TRUE;
                 break;
-            case 'c':
-                if (*cmdline > '9' || *cmdline < '0')
-                {
-                    help = TRUE;
-                    break;
-                }
-                retBase = 0;
-                while (*cmdline <= '9' && *cmdline >= '0')
-                    retBase = retBase * 10 + *cmdline++ - '0';
-                if (*cmdline != ' ' && *cmdline != '\t' && *cmdline != '\0')
-                {
-                    help = TRUE;
-                    break;
-                }
-                break;
-            default:
-                ExitProcess(retBase);
             }
-        }
-        // if not, it must be a line to execute
-        else
-        {
-            int len = 0;
-            while (len < 1000 && *cmdline != '\0')
-                exeName[len++] = *cmdline++;
-            exeName[len] = '\0';
+            retBase = 0;
+            while (*cmdline >= L'0' && *cmdline <= L'9')
+            {
+                const DWORD digit = *cmdline++ - L'0';
+                // Keep all four Windows-error ranges representable.
+                if (retBase > (MAXDWORD / 5 - digit) / 10)
+                    ExitProcess(10000);
+                retBase = retBase * 10 + digit;
+            }
+            if (*cmdline != L' ' && *cmdline != L'\t' && *cmdline != L'\0')
+                help = TRUE;
+            break;
+        default:
+            ExitProcess(retBase);
         }
     }
 
-    if (exeName[0] == '\0' || help)
+    if (*cmdline == L'\0' || help)
     {
         DWORD written;
         WriteFile(GetStdHandle(STD_OUTPUT_HANDLE),
@@ -161,8 +150,19 @@ void mainCRTStartup()
         ExitProcess(retBase + 1);
     }
 
+    // CreateProcessW requires a writable buffer and counts the terminator
+    // in its 32767-unit limit. SalSpawn is linked without a C runtime.
+    const int length = lstrlenW(cmdline);
+    if (length >= 32767)
+        ExitProcess(ERROR_FILENAME_EXCED_RANGE + retBase * 2);
+    HANDLE heap = GetProcessHeap();
+    auto* archiverCommand = static_cast<wchar_t*>(HeapAlloc(heap, 0, (length + 1) * sizeof(wchar_t)));
+    if (archiverCommand == NULL)
+        ExitProcess(ERROR_NOT_ENOUGH_MEMORY + retBase * 2);
+    lstrcpyW(archiverCommand, cmdline);
+
     PROCESS_INFORMATION pi;
-    STARTUPINFO si;
+    STARTUPINFOW si;
     si.cb = sizeof(si);
     si.lpReserved = NULL;
     si.lpTitle = NULL;
@@ -170,11 +170,12 @@ void mainCRTStartup()
     si.cbReserved2 = 0;
     si.lpReserved2 = 0;
     si.dwFlags = 0;
-    if (!CreateProcess(NULL, exeName, NULL, NULL, TRUE, CREATE_NEW_PROCESS_GROUP,
-                       NULL, NULL, &si, &pi))
-    {
-        ExitProcess(GetLastError() + retBase * 2);
-    }
+    const BOOL created = CreateProcessW(NULL, archiverCommand, NULL, NULL, TRUE, CREATE_NEW_PROCESS_GROUP,
+                                        NULL, NULL, &si, &pi);
+    const DWORD createError = created ? ERROR_SUCCESS : GetLastError();
+    HeapFree(heap, 0, archiverCommand);
+    if (!created)
+        ExitProcess(createError + retBase * 2);
 
     if (WaitForSingleObject(pi.hProcess, INFINITE) == WAIT_FAILED)
     {

@@ -544,6 +544,11 @@ function Run-Tests {
         Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $filesystem)
     }
 
+    $salSpawnArguments = Join-Path $repository 'tools\release\tests\Test-SalSpawn-Arguments.ps1'
+    Invoke-TestCase -Name 'Test-SalSpawn-Arguments.ps1' -Action {
+        Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $salSpawnArguments)
+    }
+
     $longPathTest = Join-Path $repository 'tools\tests\Test-LongPaths.ps1'
     Invoke-TestCase -Name 'Test-LongPaths.ps1' -Action {
         Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $longPathTest)

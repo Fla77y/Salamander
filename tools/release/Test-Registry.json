@@ -266,6 +266,12 @@
       "Reason": ""
     },
     {
+      "Path": "tools/release/tests/Test-SalSpawn-Arguments.ps1",
+      "Kind": "Automatic",
+      "Owner": "tools/Manage-Salamander.ps1",
+      "Reason": "Isolated SalSpawn build and real external process argument handoff."
+    },
+    {
       "Path": "tools/release/tests/Test-PluginBinary-Contract.ps1",
       "Kind": "Automatic",
       "Owner": "tools/Manage-Salamander.ps1",
