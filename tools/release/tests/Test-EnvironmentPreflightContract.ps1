@@ -125,6 +125,27 @@ Assert-Contract (@(Get-TestVolumeCandidates -Volumes @($volumes[0]) -SourceId 's
 }
 Write-Host 'PASS: standard preflight accepts absent and existing targets, rejects missing/file/imported stale targets without provisioning.'
 
+if ($IsWindows) {
+    & {
+        . (Join-Path $PSScriptRoot 'CrossVolume-AdsGuiCase.ps1')
+        function Get-Volume { throw [UnauthorizedAccessException]::new('Storage CIM provider unavailable') }
+
+        # Read the real system volume without provisioning or writing to it.
+        $drive = [IO.Path]::GetPathRoot([Environment]::SystemDirectory).Substring(0,1)
+        $volume = Get-AdsFixtureVolume -Drive $drive
+        $expected = [IO.DriveInfo]::new($drive)
+        Assert-Contract ($volume.DriveLetter -eq $drive -and $volume.FileSystem -eq $expected.DriveFormat -and
+            $volume.UniqueId -match '^\\\\\?\\Volume\{[0-9a-f-]{36}\}\\$') 'GUI drive probe requires a real volume GUID and filesystem.'
+        Assert-Contract (-not (Test-TestDrive -Drive $drive -SourceId $volume.UniqueId -FileSystems @($volume.FileSystem))) (
+            'Manager must reject the source volume as a transfer target.')
+        if ($volume.SizeRemaining -ge 32MB) {
+            Assert-Contract (Test-TestDrive -Drive $drive -SourceId 'unrelated-volume' -FileSystems @($volume.FileSystem)) (
+                'Manager must validate an authorized local test drive without Storage CIM.')
+        }
+        Write-Host 'PASS: cross-volume preflight shares an unprivileged Win32 volume identity.'
+    }
+}
+
 $manager = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\..\Manage-Salamander.ps1'))
 $setup = $manager.IndexOf('Initialize-SalamanderTestEnvironment -RequestedSet $requestedSet',[StringComparison]::Ordinal)
 $plan = $manager.IndexOf('Start-TestPlanning',[StringComparison]::Ordinal)

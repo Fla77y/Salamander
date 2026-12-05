@@ -4,6 +4,7 @@
 # Loaded by the manager before the two-pass test plan. No disk formatting,
 # drive-letter changes, package installation or foreign file cleanup.
 Set-StrictMode -Version Latest
+. (Join-Path $PSScriptRoot 'Test-LocalTransferVolume.ps1')
 
 function Read-TestSetupAnswer {
     param([Parameter(Mandatory)][string]$Question)
@@ -110,17 +111,22 @@ function Test-TestDrive {
     param([string]$Drive,[string]$SourceId,[string[]]$FileSystems)
     if ($Drive -notmatch '^[A-Za-z]$') { return $false }
     try {
-        $volumes = @(Get-Volume -DriveLetter $Drive -ErrorAction Stop)
-        $valid = @(Get-TestVolumeCandidates -Volumes $volumes -SourceId $SourceId -FileSystems $FileSystems)
-        return ($volumes.Count -eq 1 -and $valid.Count -eq 1 -and
-            (Test-PlainLocalTestPath ($Drive + ':\')))
+        $volume = Get-LocalTransferTestVolume -Drive $Drive
+        $valid = @(Get-TestVolumeCandidates -Volumes @($volume) -SourceId $SourceId -FileSystems $FileSystems)
+        return ($valid.Count -eq 1 -and (Test-PlainLocalTestPath ($Drive + ':\')))
     }
     catch { return $false }
 }
 
 function Select-TestDrive {
     param([string]$SourceId,[string[]]$FileSystems)
-    $available = @(Get-TestVolumeCandidates -Volumes @(Get-Volume -ErrorAction Stop) -SourceId $SourceId -FileSystems $FileSystems |
+    $volumes = @(foreach ($drive in [IO.DriveInfo]::GetDrives()) {
+        if ($drive.IsReady -and [string]$drive.DriveType -in @('Fixed', 'Removable')) {
+            try { Get-LocalTransferTestVolume -Drive $drive.Name.Substring(0,1) }
+            catch { Write-Verbose $_.Exception.Message }
+        }
+    })
+    $available = @(Get-TestVolumeCandidates -Volumes $volumes -SourceId $SourceId -FileSystems $FileSystems |
         Where-Object { Test-PlainLocalTestPath ([string]$_.DriveLetter + ':\') })
     if ($available.Count -eq 0) {
         throw "Kein geeignetes Zusatzvolume ($($FileSystems -join '/')) vorhanden. Ein eigenes Testvolume bereitstellen, dann erneut starten. Kein vorhandener Datenträger wird formatiert."
@@ -214,12 +220,11 @@ function Initialize-SalamanderTestEnvironment {
     if ($full -or $recursive -or $ads) {
         $temp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
         if (-not (Test-PlainLocalTestPath $temp)) { throw 'TEMP muss ein gewöhnliches lokales Verzeichnis sein.' }
-        $source = @(Get-Volume -DriveLetter $temp.Substring(0,1) -ErrorAction Stop)
-        if ($source.Count -ne 1 -or $source[0].FileSystem -ne 'NTFS' -or
-            [string]::IsNullOrWhiteSpace([string]$source[0].UniqueId) -or $source[0].SizeRemaining -lt 32MB) {
+        $source = Get-LocalTransferTestVolume -Drive $temp.Substring(0,1)
+        if ($source.FileSystem -ne 'NTFS' -or $source.SizeRemaining -lt 32MB) {
             throw 'Die Cross-Volume-Matrix benötigt NTFS-TEMP mit eindeutigem Volume und mindestens 32 MiB frei.'
         }
-        $sourceId = [string]$source[0].UniqueId
+        $sourceId = [string]$source.UniqueId
         $ntfsDrive = $null
         if ($full -or $recursive) {
             $setting = @{

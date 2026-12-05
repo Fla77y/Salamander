@@ -3,13 +3,11 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Dot-sourced by the isolated GUI driver. No formatting, mounting or volume
 # discovery by guessing; only the explicitly authorized drive is touched.
+. (Join-Path $PSScriptRoot '..\Test-LocalTransferVolume.ps1')
+
 function Get-AdsFixtureVolume {
     param([string]$Drive)
-    $volumes = @(Get-Volume -DriveLetter $Drive -ErrorAction Stop)
-    if ($volumes.Count -ne 1 -or [string]::IsNullOrWhiteSpace($volumes[0].UniqueId)) {
-        throw "Cannot identify test volume $Drive unambiguously."
-    }
-    return $volumes[0]
+    Get-LocalTransferTestVolume -Drive $Drive
 }
 
 function Assert-AdsOrdinaryDirectory {
