@@ -2583,6 +2583,7 @@ $process = $null
 $testConfigurationCleanupAllowed = $true
 $clipboardRestorationFailed = $false
 $clipboardOwnerShutdownFailed = $false
+$renamerReadOnlyCleanupFailed = $false
 $primaryGuiFailure = $null
 $copyTestReached = $null
 $copyTestContinue = $null
@@ -6724,6 +6725,11 @@ finally {
         }
         else { Write-Host "Diagnostic recursive F6 move target retained: $script:recursiveTargetDir" }
     }
+    # Preserve the read-only Renamer evidence if host/clipboard teardown failed.
+    if ($RenamerHostCase -eq 'AdvancedReadOnly' -and
+        (-not $testConfigurationCleanupAllowed -or $clipboardRestorationFailed -or $clipboardOwnerShutdownFailed)) {
+        $KeepFixture = $true
+    }
     # A failed F8 regression must not leave another GUID-owned temp tree.
     if (($passed -or $TemporaryDirectoryDeletionOnly) -and -not $KeepFixture) {
         try {
@@ -6736,9 +6742,20 @@ finally {
                     }
                 }
             }
+            if ($RenamerHostCase -eq 'AdvancedReadOnly') {
+                Clear-RenamerReadOnlyFixtureForCleanup -Fixture $renamerFixture
+            }
             [IO.Directory]::Delete($root, $true)
         }
-        catch { Write-Warning "Test fixture cleanup failed: $root - $($_.Exception.Message)" }
+        catch {
+            Write-Warning "Test fixture cleanup failed: $root - $($_.Exception.Message)"
+            if ($RenamerHostCase -eq 'AdvancedReadOnly') {
+                $renamerReadOnlyCleanupFailed = $true
+                $passed = $false
+                $KeepFixture = $true
+                if ([string]::IsNullOrEmpty($primaryGuiFailure)) { $primaryGuiFailure = $_.Exception.Message }
+            }
+        }
     }
     else {
         Write-Host "Diagnostic fixture retained: $root"
@@ -6769,6 +6786,9 @@ finally {
     catch { Write-Warning "GUI timing report unavailable: $($_.Exception.Message)" }
     if (($IsolatedConfiguration -or $ZipHostEncryption -or $RenamerHostCase) -and ($clipboardRestorationFailed -or -not $testConfigurationCleanupAllowed)) {
         throw ('Isolated GUI cleanup failed; acceptance cannot be reported as passed. Primary GUI failure: ' + $primaryGuiFailure)
+    }
+    if ($renamerReadOnlyCleanupFailed) {
+        throw "Renamer read-only fixture cleanup failed: $primaryGuiFailure"
     }
     if ($CrossVolumeRecursiveRefusal -and -not $passed -and $null -ne $recursiveFixture -and -not [string]::IsNullOrEmpty($primaryGuiFailure)) {
         throw "Recursive F6 acceptance failed: $primaryGuiFailure"

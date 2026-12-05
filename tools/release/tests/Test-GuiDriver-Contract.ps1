@@ -1295,6 +1295,69 @@ foreach ($caseFile in @('Renamer-HostCases.ps1','Renamer-TreeCases.ps1','Renamer
 }
 Write-Host 'PASS: Renamer close waits require actual HWND destruction without racing WM_GETTEXT.'
 
+# Reproduce the observed cleanup failure without launching a GUI. Use the
+# real advanced state and cleanup functions on a new owned fixture only.
+& {
+    . (Join-Path $PSScriptRoot 'Renamer-TreeCases.ps1')
+    . (Join-Path $PSScriptRoot 'Renamer-AdvancedCases.ps1')
+    $root=Join-Path ([IO.Path]::GetTempPath()) ('OpenSal-GuiLong-'+[guid]::NewGuid().ToString('N'))
+    $source=Join-Path $root 'source'
+    $destination=Join-Path $root 'destination'
+    $names=@('new-a.txt','new-b.txt')
+    try {
+        $null=[IO.Directory]::CreateDirectory($source)
+        $null=[IO.Directory]::CreateDirectory($destination)
+        $guard=Join-Path $destination 'untouched.bin'
+        [IO.File]::WriteAllText($guard,'guard')
+        $after=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+        foreach ($name in $names) {
+            $path=Join-Path $source $name
+            [IO.File]::WriteAllText($path,$name)
+            [IO.File]::SetAttributes($path,([IO.File]::GetAttributes($path) -bor [IO.FileAttributes]::ReadOnly))
+            $after.Add($name,@{Directory=$false;Hash=(Get-FileHash -LiteralPath $path).Hash
+                WriteUtc=[IO.File]::GetLastWriteTimeUtc($path);Streams=$null;Attributes=[IO.File]::GetAttributes($path)})
+        }
+        $fixture=[pscustomobject]@{After=$after;Guard=$guard;GuardHash=(Get-FileHash -LiteralPath $guard).Hash}
+        $unexpected=Join-Path $source 'unexpected.txt'
+        [IO.File]::WriteAllText($unexpected,'unexpected')
+        $refused=$false
+        try { Clear-RenamerReadOnlyFixtureForCleanup -Fixture $fixture }
+        catch { if ($_.Exception.Message -notlike 'Renamer read-only cleanup requires the exact verified final fixture*') { throw }; $refused=$true }
+        if (-not $refused) { throw 'Renamer cleanup accepted an unexpected file.' }
+        foreach ($name in $names) {
+            if ([IO.File]::GetAttributes((Join-Path $source $name)) -ne $after[$name].Attributes) {
+                throw 'Rejected cleanup modified original fixture attributes.'
+            }
+        }
+        [IO.File]::Delete($unexpected)
+        if (-not (Test-RenamerAdvancedState $after $fixture)) { throw 'Read-only cleanup fixture differs before teardown.' }
+        Clear-RenamerReadOnlyFixtureForCleanup -Fixture $fixture
+        foreach ($name in $names) {
+            $path=Join-Path $source $name
+            $expected=[IO.FileAttributes]([int]$after[$name].Attributes -band (-bnot [int][IO.FileAttributes]::ReadOnly))
+            if ([int]$expected -eq 0) { $expected=[IO.FileAttributes]::Normal }
+            if ([IO.File]::GetAttributes($path) -ne $expected -or
+                (Get-FileHash -LiteralPath $path).Hash -cne $after[$name].Hash -or
+                [IO.File]::GetLastWriteTimeUtc($path) -ne $after[$name].WriteUtc) {
+                throw 'Read-only teardown changed more than the expected read-only flag.'
+            }
+        }
+        if ((Get-FileHash -LiteralPath $guard).Hash -cne $fixture.GuardHash) { throw 'Cleanup changed independent guard.' }
+        [IO.Directory]::Delete($root,$true)
+        if ([IO.Directory]::Exists($root)) { throw 'Read-only fixture was not deleted.' }
+    }
+    finally {
+        if ([IO.Directory]::Exists($root)) {
+            foreach ($name in $names) {
+                $path=Join-Path $source $name
+                if ([IO.File]::Exists($path)) { [IO.File]::SetAttributes($path,[IO.FileAttributes]::Normal) }
+            }
+            [IO.Directory]::Delete($root,$true)
+        }
+    }
+}
+Write-Host 'PASS: verified Renamer read-only fixture teardown clears only expected flags after validation and refuses unexpected files.'
+
 # Compile the actual Renamer interop, not a duplicate of its implementation.
 # Exercise the failure path without launching Salamander or sending input to
 # a live window: HWND 0 is invalid (it is not HWND_BROADCAST).
