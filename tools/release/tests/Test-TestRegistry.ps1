@@ -123,6 +123,22 @@ foreach ($option in $testOptions) {
         throw "No manager dispatch for $option"
     }
 }
+# The registry preflight must also run when only a top-level runner changes.
+$workflow = Get-Content -Raw -LiteralPath (Join-Path $repository '.github/workflows/pr-test-gap-preflight.yml')
+$events = [regex]::Match($workflow, '(?m)^on:\r?\n(?<body>(?:^ +[^\r\n]*\r?\n)+)').Groups['body'].Value
+foreach ($eventName in @('push', 'pull_request')) {
+    $eventPattern = '(?m)^  ' + $eventName + ':\r?\n(?<body>(?:^ {4}[^\r\n]*\r?\n)+)'
+    $event = [regex]::Match($events, $eventPattern).Groups['body'].Value
+    $paths = [regex]::Match($event, '(?m)^    paths:\r?\n(?<paths>(?:^      - [^\r\n]*\r?\n)+)').Groups['paths'].Value
+    foreach ($path in @('manage.cmd', 'manage-gui-session.ps1', 'tools/Manage-Salamander.ps1',
+                        'tools/tests/**', 'src/vcxproj/tests/**', 'tools/release/**')) {
+        if ($paths -notmatch ("(?m)^      - '" + [regex]::Escape($path) + "'\r?$")) {
+            throw "Registry preflight $eventName filter is missing $path."
+        }
+    }
+}
+Write-Host 'PASS: registry preflight paths include both public runners and all registered test roots.'
+
 # Planned exclusions remain visible SKIPs. Required skips still fail.
 . (Join-Path $PSScriptRoot '..\Test-RunCollection.ps1')
 $temporary = Join-Path ([IO.Path]::GetTempPath()) ('OpenSal-Registry-' + [guid]::NewGuid().ToString('N'))
