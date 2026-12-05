@@ -687,6 +687,16 @@ function Test-SessionResultReporting {
 }
 
 if ($sessionSet.Contains('--check')) {
+    # The adapter's main script parses independently of its dot-sourced
+    # Renamer helpers. Reject syntax errors in those files before GUI input.
+    foreach ($caseFile in @('Renamer-HostCases.ps1','Renamer-TreeCases.ps1','Renamer-AdvancedCases.ps1')) {
+        $helperTokens=$null
+        $helperErrors=$null
+        $null=[System.Management.Automation.Language.Parser]::ParseFile(
+            (Join-Path $sessionDriverRoot $caseFile),[ref]$helperTokens,[ref]$helperErrors)
+        if (@($helperErrors).Count -ne 0) { throw "Renamer helper parse failure: $caseFile - $($helperErrors -join '; ')" }
+    }
+    Write-Host 'PASS: all Renamer helper scripts parse.'
     Test-SessionResultReporting
     Test-SessionWorkerOutput
     # Exercise both checkout styles independently of the current script EOL.
