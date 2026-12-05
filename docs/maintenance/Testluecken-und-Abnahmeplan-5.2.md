@@ -1003,6 +1003,8 @@ Technische Maßnahmen: [AUD-ARCH-0001](Code-Audit-und-Massnahmenkatalog-5.2.md#a
 
 ### [ ] UP-03 – Archive und externe/virtuelle Dateisysteme (**P0**, OFFEN)
 
+**05.12.2026 – AUD-ARCHIVER-0001.** SalSpawn-Übergabe auf `22502d0fc5a276cbee8481b162f870e6544f73a6` RED → GREEN, Debug/Release × x64/Win32. Die ursprüngliche UTF-16-Eingabe und Argumentgrenzen kommen im Prüfprozess an. Befehlserzeugung und echte externe Pack-/List-Aktionen weiter offen.
+
 J-20261204-21 / AUD-PLUGIN-ZIP-0001 / UP-02: ZIP listet Mitglieder über den lesenden W-SDK-Vertrag. Geladene x64-/Win32-Debug-/Release-Module unterscheiden exakte Unicode-Identitäten in langen Einzelvolume-ZIPs. Der registrierte x64-Test prüft zusätzlich 0x7075, Abbruch, Leerliste und unveränderte Bytes. SHA und Nachweise in Journal und Audit. Hostpanel, Extraktion, Mutation und weitere Archivvarianten bleiben offen.
 
 J-20261204-15 / AUD-PLUGIN-ZIP-0001: ZIP64-Mitgliedsoffsets werden vor der Präfixkorrektur aufgelöst. Natives RED/GREEN des produktiven Metadatenablaufs, SDK-Test x86/x64 und vier VS-2026-ZIP-Varianten auf `989f2e2b7f7df5532f241ed5956ef8f5478e9015` belegt. Reale ZIP64-Archive mit Präfix und der gesamte ZIP-W-Aufrufpfad bleiben offen.
@@ -1482,6 +1484,8 @@ der Shell-Properties steht noch aus.
 
 ### [ ] UP-06 – Shell, Zwischenablage, externe Programme, Dateiattribute (**P1**, OFFEN)
 
+**05.12.2026 – AUD-ARCHIVER-0001.** SalSpawn-Teilabnahme auf `22502d0fc5a276cbee8481b162f870e6544f73a6`: vier MSBuild-Varianten und gestarteter Kindprozess bestätigen Unicode, exakte Argumentgrenzen und Fehlerzuordnung. Der ANSI-Eingang im Hauptprogramm bleibt offen.
+
 J-20261204-23 / QA-03: Direkte Win32-Gegenprobe bestätigt Fehler 3 beim langen Programm und 267 beim langen Arbeitsverzeichnis sowie identische Volume-/Datei-ID der jeweiligen Kurzaliase. Kurze Unicode-Referenz startet. Renamer-Teilregression bleibt im getesteten Windows-Host offen.
 
 J-20261204-19 / UP-04 / QA-03: Unicode-Einzeldatei-CF_HDROP per tatsächlichem Produktbefehl bei exakten Quell- und Zielbytes Debug/Release x64 PASS. Die physische Ctrl+V-Reproduktion bleibt offen. Test-SHA und Laufprotokolle stehen im Journal und in der Übergabe.
@@ -1754,6 +1758,8 @@ Technische Maßnahmen: [AUD-MGMT-0001](Code-Audit-und-Massnahmenkatalog-5.2.md#a
   keine gefälschten PASS-Meldungen.
 
 ### [ ] MGMT-03 – Test-Registry gegen unbemerkte Auslassungen (**P2**, TEILBELEGT)
+
+**05.12.2026 – Manager-Gegenprüfung auf `22502d0fc5a276cbee8481b162f870e6544f73a6` (AUD-MGMT-0001 / MGMT-02 / MGMT-03).** `Test-Manage-Native-Output.ps1` bestätigt den erforderlichen SKIP im Einzelaufruf als Fehler, im Sammelbericht als SKIP und Vorrang des echten Kindfehlers. `Test-Manage-TestAggregation.ps1` bestätigt den tatsächlichen Plan mit 512 kombinierten und je 299 Debug-/Release-Planplätzen. Der SalSpawn-Test ergänzt genau einen gemeinsamen Planplatz. Die Prüfung erstellt Pläne ohne GUI-Start und ohne Testausführung. Reale GUI-SKIP-Gegenprüfung und neuer Gesamtlauf bleiben offen.
 
 **Verbindlicher Prüfschritt seit 04.12.2026 (A4/A10):** Bei jedem neuen oder geänderten Test sind `manage.cmd` (einschließlich `tools/Manage-Salamander.ps1` und `tools/release/Test-Registry.json`) und `manage-gui-session.ps1` im selben Änderungsauftrag synchron zu prüfen und erforderlichenfalls zu pflegen. Für alle GUI-Tests müssen Selektoren, Aliase, Debug-/Release-Auswahl, Fallinventar, Voraussetzungen, fachliche Assertions, Fehler-/Exitcode-Verträge und Ergebnisberichte übereinstimmen. Änderungen am gemeinsamen GUI-Treiber und seinen Hilfsdateien erfordern die Prüfung der gepinnten Treiberidentität, Adapter-Anker und Reset-/Dialog-/Cleanup-Verträge. Neue oder geänderte GUI-Fälle in beiden Runnern registrieren und mit den vorhandenen Plan-/Adapterprüfungen (`--list`, `--check`) sowie relevanten Windows-Gegenläufen in beiden Runnern verifizieren. Nicht-GUI-Tests verbleiben im regulären Manager; GUI-Fälle, die zwingend einen isolierten Neustart oder besondere Instrumentierung benötigen, sind im Session-Runner explizit mit Grund als BLOCKED auszuweisen und im regulären Manager ausführbar zu halten. Keine stillen Auslassungen, keine schwächeren Assertions, kein PASS für nicht ausgeführte Fälle. Der Session-Runner bleibt für kompatible Fälle bei genau einem Host pro Buildvariante; Neustart nur bei bestätigtem Absturz oder Hängen. A8 bleibt unverändert. Fehlt die Laufzeitumgebung, die offenen Gegenläufe dokumentieren; keine Freigabe aus einem bloßen Session-PASS ableiten.
 
