@@ -1367,15 +1367,32 @@ if ($renamerSource -notmatch '(?s)Assert-True \(Test-RenamerDisk \$Fixture\.Afte
 Write-Host 'PASS: Renamer Undo readiness preserves ownership, one post, exact confirmation and disk restoration.'
 Write-Host 'PASS: Renamer interop compiles; invalid HWND fails with Win32 and identity diagnostics.'
 
-# The 7-Zip delete/update callers abort on OPER_CANCEL. A failed
-# GetNumberOfItems must reach that path before an empty item list is allocated.
+# The 7-Zip delete/update callers abort on OPER_CANCEL. Keep the original
+# HRESULT and INT_MAX guards and also require the added null/size checks.
+# Match the actual preallocation control flow, not the former exact if header.
 $sevenZipClient = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\..\..\src\plugins\7zip\7zclient.cpp') -Raw
 $mutationList = [regex]::Match($sevenZipClient, '(?s)int C7zClient::GetArchiveItemList\(.*?\n\}')
-if (-not $mutationList.Success -or $mutationList.Value -notmatch
-    '(?s)if \(archive->GetNumberOfItems\(&itemCount\) != S_OK\s*\|\|\s*itemCount > INT_MAX\).*?return OPER_CANCEL;.*?new TIndirectArray<CArchiveItem>') {
+$mutationGuard = '(?s)^int C7zClient::GetArchiveItemList\([^\r\n]*\)\s*\{\s*\*archiveItems\s*=\s*NULL;\s*\*numItems\s*=\s*0;\s*UINT32 itemCount\s*=\s*0;\s*if\s*\(\s*!archive\s*\|\|\s*archive->GetNumberOfItems\(&itemCount\)\s*!=\s*S_OK\s*\|\|\s*itemCount\s*>\s*INT_MAX\s*\|\|\s*static_cast<UINT64>\(itemCount\)\s*\*\s*sizeof\(CArchiveItem\*\)\s*>\s*SIZE_MAX\s*\)\s*\{\s*Error\(IDS_ERROR\);\s*return OPER_CANCEL;\s*\}\s*try\s*\{\s*(?://[^\r\n]*\r?\n\s*)*std::unique_ptr<TIndirectArray<CArchiveItem>>\s+items\s*\(\s*new TIndirectArray<CArchiveItem>'
+if (-not $mutationList.Success -or $mutationList.Value -cnotmatch $mutationGuard) {
     throw '7-Zip delete/update must reject an unsuccessful or oversized item count before allocating the archive item list.'
 }
-Write-Host 'PASS: 7-Zip delete/update rejects invalid counts before building a mutation list.'
+
+# Prove the revised source contract still rejects removal of each guard and
+# cancellation, as well as allocating before validation.
+$mutationNegatives = @(
+    ($mutationList.Value -creplace '!archive\s*\|\|\s*', ''),
+    ($mutationList.Value -creplace 'archive->GetNumberOfItems\(&itemCount\)\s*!=\s*S_OK\s*\|\|\s*', ''),
+    ($mutationList.Value -creplace 'itemCount\s*>\s*INT_MAX\s*\|\|\s*', ''),
+    ($mutationList.Value -creplace '\s*\|\|\s*static_cast<UINT64>\(itemCount\)\s*\*\s*sizeof\(CArchiveItem\*\)\s*>\s*SIZE_MAX', ''),
+    ($mutationList.Value -creplace 'return OPER_CANCEL;', 'return OPER_OK;'),
+    ($mutationList.Value -creplace 'UINT32 itemCount\s*=\s*0;', 'UINT32 itemCount = 0; new TIndirectArray<CArchiveItem>(1, 20, dtDelete);')
+)
+foreach ($negative in $mutationNegatives) {
+    if ($negative -ceq $mutationList.Value -or $negative -cmatch $mutationGuard) {
+        throw '7-Zip mutation count source contract failed to reject a negative fixture.'
+    }
+}
+Write-Host 'PASS: 7-Zip delete/update rejects invalid counts before building a mutation list; negative source fixtures rejected.'
 
 # The legacy SDK ignores the failure output, but the plugin must only publish
 # an interface it has transferred to the caller.
