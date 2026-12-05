@@ -37,6 +37,38 @@ class ArchiveMutationOriginal
     bool RecordRetained = false;
     bool Attempted = false;
 
+    // The encoder has finished. Preserve the original's creation timestamp
+    // and ordinary visibility/indexing flags on the actual staged object.
+    // The replacement is new data: keep its write timestamp and set ARCHIVE.
+    // ACLs, ADS and filesystem-specific storage attributes are separate work.
+    DWORD PreserveBasicMetadata(HANDLE staging) const noexcept
+    {
+        FILE_BASIC_INFO source{};
+        if (!GetFileInformationByHandleEx(Handle, FileBasicInfo, &source, sizeof(source)))
+            return GetLastError();
+
+        constexpr DWORD preserved = FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM |
+            FILE_ATTRIBUTE_NOT_CONTENT_INDEXED;
+        FILE_BASIC_INFO update{};
+        update.CreationTime = source.CreationTime;
+        update.FileAttributes = (source.FileAttributes & preserved) | FILE_ATTRIBUTE_ARCHIVE;
+        // Zero access/write/change timestamps leave the stage's values alone.
+        if (!SetFileInformationByHandle(staging, FileBasicInfo, &update, sizeof(update)))
+            return GetLastError();
+
+        FILE_BASIC_INFO actual{};
+        if (!GetFileInformationByHandleEx(staging, FileBasicInfo, &actual, sizeof(actual)))
+            return GetLastError();
+        if ((source.CreationTime.QuadPart != 0 &&
+             actual.CreationTime.QuadPart != source.CreationTime.QuadPart) ||
+            (actual.FileAttributes & (preserved | FILE_ATTRIBUTE_ARCHIVE)) != update.FileAttributes)
+            return ERROR_INVALID_DATA;
+
+        // Finish and flush metadata before creating the recovery intent or
+        // moving the original. Failure leaves the original and completed stage.
+        return FlushFileBuffers(staging) ? ERROR_SUCCESS : GetLastError();
+    }
+
     DWORD CloseRecord(bool preserve) noexcept
     {
         if (Record == INVALID_HANDLE_VALUE)
@@ -162,6 +194,10 @@ public:
                 return ERROR_ACCESS_DENIED;
 
             error = CheckArchiveMutationRecovery(ExtendedTarget);
+            if (error != ERROR_SUCCESS)
+                return error;
+
+            error = PreserveBasicMetadata(stage.Handle);
             if (error != ERROR_SUCCESS)
                 return error;
 

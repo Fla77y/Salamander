@@ -581,6 +581,7 @@ function Run-Tests {
         'tools\tests\archive_mutation_parents.cpp',
         'tools\tests\archive_mutation_recovery.cpp',
         'tools\tests\archive_mutation_rollback.cpp',
+        'tools\tests\archive_mutation_file_metadata.cpp',
         'tools\tests\archive_rollback.cpp',
         'tools\tests\archive_crash_recovery.cpp',
         'tools\tests\archive_recovery_inspection.cpp',

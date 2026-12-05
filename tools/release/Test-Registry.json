@@ -704,6 +704,12 @@
       "Reason": "Actual archive mutation rollback, blocked restore, process termination and exact recovery inventories."
     },
     {
+      "Path": "tools/tests/archive_mutation_file_metadata.cpp",
+      "Kind": "Automatic",
+      "Owner": "tools/Manage-Salamander.ps1",
+      "Reason": "Archive file creation time, attributes, replacement write time and collision preservation."
+    },
+    {
       "Path": "tools/tests/archive_rollback.cpp",
       "Kind": "Automatic",
       "Owner": "tools/Manage-Salamander.ps1",

@@ -143,7 +143,7 @@ public:
             error = Parents.Open(extended);
             if (error != ERROR_SUCCESS)
                 return error;
-            Handle = CreateFileW(extended.c_str(), GENERIC_WRITE | DELETE,
+            Handle = CreateFileW(extended.c_str(), GENERIC_WRITE | DELETE | FILE_READ_ATTRIBUTES,
                 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
             if (Handle == INVALID_HANDLE_VALUE)
             {
