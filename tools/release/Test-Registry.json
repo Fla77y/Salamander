@@ -746,6 +746,12 @@
       "Reason": "Exact mandatory integrity policy ACE replacement between explicit labels of the same integrity level, including backup collision."
     },
     {
+      "Path": "tools/tests/archive_mutation_audit_sacl.cpp",
+      "Kind": "Automatic",
+      "Owner": "tools/Manage-Salamander.ps1",
+      "Reason": "Audit ACE preservation on replacement and backup collision; requires assigned SeSecurityPrivilege and persistent ACLs, otherwise BLOCKED with nonzero exit."
+    },
+    {
       "Path": "tools/tests/archive_rollback.cpp",
       "Kind": "Automatic",
       "Owner": "tools/Manage-Salamander.ps1",

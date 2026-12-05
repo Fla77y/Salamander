@@ -588,6 +588,7 @@ function Run-Tests {
         'tools\tests\archive_mutation_label.cpp',
         'tools\tests\archive_mutation_label_removal.cpp',
         'tools\tests\archive_mutation_label_policy.cpp',
+        'tools\tests\archive_mutation_audit_sacl.cpp',
         'tools\tests\archive_rollback.cpp',
         'tools\tests\archive_crash_recovery.cpp',
         'tools\tests\archive_recovery_inspection.cpp',
@@ -645,6 +646,7 @@ function Run-Tests {
                     'archive_mutation_label' { ' advapi32.lib' }
                     'archive_mutation_label_removal' { ' advapi32.lib' }
                     'archive_mutation_label_policy' { ' advapi32.lib' }
+                    'archive_mutation_audit_sacl' { ' advapi32.lib' }
                     'legacy_default_directory_registry' { ' advapi32.lib' }
                     'saved_panel_path_registry' { ' advapi32.lib' }
                     'win32_unicode_rename_dialog' { ' user32.lib' }
