@@ -2186,6 +2186,8 @@ J-20261204-17 / AUD-FIND-0003: Besitzende Ignore-Snapshots je Suchwurzel und syn
 
 ### [ ] WIC-02 – Echter F3-Host über mehrere Bildformate (**P0**, TEILBELEGT)
 
+**05.12.2026 – AUD-GUI-0001.** Synthetischer Windows-Gegenlauf zur Fehlerdiagnose des globalen Plugin-Tests auf `c53b4dbb313d9aec28fb7d4ac827e75d63929cf6` RED → GREEN. Die WIC-Fehlermeldung enthält den Originaldialog, fehlende Module und den belegten WIC-Vorlauf. Legacy- und Fremdplugin-Diagnosen bleiben geprüft. Kein neuer realer F3/Plugin-Load-Lauf, WIC-02 weiterhin TEILBELEGT.
+
 **25.11.2026 – PictView Opt-in GREEN auf `1d278190`:** `--test-pictview-window` 16/16 native x86/x64 PASS, 13 WIC-Endungen, Fenster-/Lock-, Transformations-, Schreib-, Clipboardverträge, 63,756 s (`manage-20261125-140551-021-c13787.log`); `--test-pictview-host` 6/6 BMP/PNG/JPEG/GIF/TIFF/ICO F3 PASS, 10,433 s (`manage-20261125-140655-228-adfaba.log`). Kein Nachweis vollständiger historischer Codec-/Funktionsparität.
 
 **25.11.2026 – echte Plugin-Manager-Initialisierung GREEN auf `1d278190`:** `--test-plugin-load --debug/--release` 4,986/4,726 s PASS; BMP-F3 und Plug-in Manager Test All für 7zip/checksum/filecomp/renamer, Unicode-Fixture unverändert, STA beendet. Logs `manage-20261125-140352-348-ee6b7b.log`, `manage-20261125-140357-779-f52bd8.log`. Keine vollständige Funktionsabnahme aller Plugins.
@@ -2397,6 +2399,8 @@ Technische Maßnahmen: [AUD-TEST-PLUGIN-0001](Code-Audit-und-Massnahmenkatalog-5
   Ausschlüsse (WinAPI-/GUI-Boundaries).
 
 ### [ ] QA-03 – Wiederholbarkeit, GUI-Flakiness und Ressourcen (**P1**, TEILBELEGT)
+
+**05.12.2026 – AUD-GUI-0001.** Treibervertrag inklusive Negativfall und Session-Adapterprüfung auf `c53b4dbb313d9aec28fb7d4ac827e75d63929cf6` bestanden. `--list` weist Plugin-Load weiterhin in Debug und Release als BLOCKED aus. Debug-/Release-Gegenlauf des regulären GUI-Plugin-Tests offen.
 
 J-20261204-18 / UP-04/06 / MGMT-03: Der registrierte Release-GUI-Treiber verwendet für beobachtbar fehlschlagende Zwischenablage-Prüfwerte die vorhandene native Sta-Publikation. Quellen-RED/GREEN, Clipboard und PermanentDirectoryDelete isoliert PASS. Der allgemeine Release-Langpfadfall ist offen. Ein fortgeschrittener Versuch bestand beide TAB-Pfadassertionen, übersprang UNC und meldete Fehler 13 bei Ctrl+V. Finale Wiederholung vor Tastatureingaben umgebungsblockiert. Details einschließlich SHA und Lognamen in Übergabe und Journal.
 

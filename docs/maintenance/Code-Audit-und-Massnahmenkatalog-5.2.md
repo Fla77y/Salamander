@@ -82,7 +82,7 @@
 | [AUD-CACHE-0001](#aud-cache-0001) | Fehlgeschlagene Benachrichtigung blockiert weitere Bereinigungsaufträge | P2 | IMPLEMENTED_UNVERIFIED | STANDARD |
 | [AUD-WORKER-0001](#aud-worker-0001) | Das Ziel ohne Stream-Unterstützung kann trotz benannter Quelldatenströme freigegeben werden | P0 | IMPLEMENTED_UNVERIFIED | STANDARD |
 | [AUD-WORKER-0002](#aud-worker-0002) | Permanentes rekursives Unicode-Löschen umgeht Originalfortschritt und Worker | P1 | IMPLEMENTED_UNVERIFIED | ADVANCED |
-| [AUD-GUI-0001](#aud-gui-0001) | WIC-Fehlerdiagnose meldet historische PictView-Helfer als fehlend | P2 | READY | SIMPLE |
+| [AUD-GUI-0001](#aud-gui-0001) | WIC-Fehlerdiagnose meldet historische PictView-Helfer als fehlend | P2 | IMPLEMENTED_UNVERIFIED | SIMPLE |
 | [AUD-SHELL-0001](#aud-shell-0001) | Auswahl an SalOpen pro Start unveränderlich übergeben | P1 | READY | ADVANCED |
 | [AUD-ARCHIVER-0001](#aud-archiver-0001) | Externe Archiver ohne schmale Befehlszeilenkopie starten | P1 | OPEN | ADVANCED |
 
@@ -1131,6 +1131,8 @@ Die reguläre Gegenprobe ist `.\manage.cmd --test-all --test-plugin-load` auf ei
 <a id="aud-gui-0001"></a>
 
 ## AUD-GUI-0001 – WIC-Fehlerdiagnose meldet historische PictView-Helfer als fehlend
+
+**05.12.2026 – AUD-GUI-0001 (WIC-02 / QA-03 / MGMT-03; A4/A7/A8/A10).** Quellabgleich auf `34d39c0c276c3f6ea48cbdffc4d9b972903e5ac3`: Der blockierende PictView-Dialog meldete trotz bestätigtem WIC-Host die beiden alten Helfer als fehlend. Der extrahierte Formatter reproduzierte den Fehler im neuen Treibervertrag (Exit 1). Korrektur in `c53b4dbb313d9aec28fb7d4ac827e75d63929cf6`: Bei bestätigtem WIC-Vorlauf bleiben tatsächlicher Dialog und fehlende deklarierte Module sichtbar, ergänzt um den erfolgreichen WIC-Vorlauf. Der unbestätigte Legacy-Zweig und die Diagnose anderer Plugins wurden mitgeprüft. Der Treiber wirft weiterhin beim blockierenden Dialog. Windows NT 10.0.26300, PowerShell 7.7.0: Treibervertrag, PictView-Prerequisites, Registry (136 Quellen), Syntax (93 Skripte), Session-`--check` und Plugin-`--list` (Debug/Release beide BLOCKED gemäß Session-Vertrag) jeweils Exit 0. Der reguläre Manager führt den bestehenden Treibervertrag aus, keine neuen Selektoren oder Fälle. Gepinnter Treiberblob `855726c62268ddd4e4c703d201f51a24572ce298`. Tatsächlicher Plugin-Load-Gegenlauf am neuen Stand offen.
 
 **P2 · CONFIRMED_STATIC · READY · SIMPLE · A4/A7/A8 · WIC-02, QA-03.** Mittleres Diagnoserisiko. Geschätzter Aufwand ein halber Tag für Treiber, bestehenden Vertragscheck und eine positive und negative Textfixture. Keine Abhängigkeit von einer Produktänderung.
 
