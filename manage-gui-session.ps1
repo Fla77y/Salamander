@@ -710,10 +710,37 @@ if ($sessionSet.Contains('--check')) {
     $zip=@(Get-ValidatedCases ZipHostMutation)
     if ($renamer.Count -ne 124 -or $seven.Count -ne 25 -or $zip.Count -ne 4) { throw 'Pinned GUI matrix count mismatch.' }
     Write-Host "PASS: adapter parses; Renamer=$($renamer.Count), 7-Zip=$($seven.Count), ZIP mutations=$($zip.Count)"
+    # Exercise the actual public plan path, not a copy of the selection logic.
+    # -and and -or have equal precedence in PowerShell; both explicit flags
+    # previously produced only Debug. No GUI process is started by --list.
+    $variantChecks=@(
+        @{Options=@('--test-gui-renamer'); Modes=@('Release')}
+        @{Options=@('--test-gui-renamer','--debug'); Modes=@('Debug')}
+        @{Options=@('--test-gui-renamer','--release'); Modes=@('Release')}
+        @{Options=@('--test-gui-renamer','--debug','--release'); Modes=@('Release','Debug')}
+        @{Options=@('--test-gui-renamer','--release','--debug'); Modes=@('Release','Debug')}
+        @{Options=@('--test-all'); Modes=@('Release','Debug')}
+        @{Options=@('--test-all','--debug'); Modes=@('Debug')}
+        @{Options=@('--test-all','--release'); Modes=@('Release')}
+        @{Options=@('--test-all','--debug','--release'); Modes=@('Release','Debug')}
+    )
+    foreach ($variantCheck in $variantChecks) {
+        $options=$variantCheck.Options
+        $lines=@(& (Join-Path $PSHOME 'pwsh.exe') -NoProfile -NonInteractive -File $sessionScript @options --list)
+        if ($LASTEXITCODE -ne 0) { throw "Session plan failed: $($options -join ' ')" }
+        $actual=@($lines | Where-Object { $_ -match '^PLANNED: (Release|Debug) Renamer ' })
+        $expected=@(foreach ($variant in $variantCheck.Modes) {
+            foreach ($name in $renamer) { "PLANNED: $variant Renamer $name" }
+        })
+        if (($actual -join "`n") -cne ($expected -join "`n")) {
+            throw "Session Renamer variant plan mismatch: $($options -join ' '); expected $($expected.Count), got $($actual.Count)"
+        }
+    }
+    Write-Host 'PASS: actual session plan selects exact Renamer cases for default, single and dual variants, including --test-all.'
     exit 0
 }
-$sessionModes=if ($sessionSet.Contains('--debug') -and $sessionSet.Contains('--release') -or
-    $sessionSet.Contains('--test-all') -and -not $sessionSet.Contains('--debug') -and -not $sessionSet.Contains('--release')) {
+$sessionModes=if (($sessionSet.Contains('--debug') -and $sessionSet.Contains('--release')) -or
+    ($sessionSet.Contains('--test-all') -and -not $sessionSet.Contains('--debug') -and -not $sessionSet.Contains('--release'))) {
     @('Release','Debug')
 } elseif ($sessionSet.Contains('--debug')) { @('Debug') } else { @('Release') }
 $sessionPlan=[Collections.Generic.List[object]]::new()
