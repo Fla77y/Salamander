@@ -132,6 +132,91 @@ public:
     }
 };
 
+// LABEL_SECURITY_INFORMATION selects only mandatory integrity label ACEs.
+// READ_CONTROL and WRITE_OWNER are already held by replacement handles;
+// do not read/write the audit SACL or enable SeSecurityPrivilege.
+class MandatoryLabel
+{
+    PSECURITY_DESCRIPTOR Descriptor = nullptr;
+    PACL Acl = nullptr;
+
+    DWORD Count() const noexcept { return Acl ? Acl->AceCount : 0u; }
+
+public:
+    MandatoryLabel() = default;
+    MandatoryLabel(const MandatoryLabel&) = delete;
+    MandatoryLabel& operator=(const MandatoryLabel&) = delete;
+    ~MandatoryLabel() { if (Descriptor) LocalFree(Descriptor); }
+
+    DWORD Read(HANDLE file) noexcept
+    {
+        const DWORD error = GetSecurityInfo(file, SE_FILE_OBJECT,
+            LABEL_SECURITY_INFORMATION, nullptr, nullptr, nullptr, nullptr, &Descriptor);
+        if (error != ERROR_SUCCESS)
+            return error;
+        if (!Descriptor)
+            return ERROR_INVALID_DATA;
+
+        BOOL present = FALSE, defaulted = FALSE;
+        if (!GetSecurityDescriptorSacl(Descriptor, &present, &Acl, &defaulted))
+            return GetLastError();
+        if (!present)
+            Acl = nullptr;
+        if (Acl && !IsValidAcl(Acl))
+            return ERROR_INVALID_DATA;
+
+        // Only pass label ACEs to SetSecurityInfo. An unexpected ACE type
+        // is not authority to change other security information.
+        for (DWORD i = 0; i < Count(); ++i)
+        {
+            LPVOID raw = nullptr;
+            if (!GetAce(Acl, i, &raw))
+                return GetLastError();
+            if (static_cast<const ACE_HEADER*>(raw)->AceType != SYSTEM_MANDATORY_LABEL_ACE_TYPE)
+                return ERROR_INVALID_DATA;
+        }
+        return ERROR_SUCCESS;
+    }
+
+    bool Equal(const MandatoryLabel& other) const noexcept
+    {
+        // Absence of label ACEs is distinct from an explicit medium label.
+        // Ignore the container representation of an empty label list.
+        if (Count() != other.Count())
+            return false;
+        for (DWORD i = 0; i < Count(); ++i)
+        {
+            LPVOID left = nullptr, right = nullptr;
+            if (!GetAce(Acl, i, &left) || !GetAce(other.Acl, i, &right))
+                return false;
+            const auto* l = static_cast<const ACE_HEADER*>(left);
+            const auto* r = static_cast<const ACE_HEADER*>(right);
+            if (l->AceSize != r->AceSize || memcmp(left, right, l->AceSize) != 0)
+                return false;
+        }
+        return true;
+    }
+
+    DWORD ApplyTo(HANDLE file, const MandatoryLabel& current) const noexcept
+    {
+        if (Equal(current))
+            return ERROR_SUCCESS;
+
+        // Explicit empty label ACL for a source without label ACEs.
+        // Never set SACL_SECURITY_INFORMATION or SACL protection flags.
+        ACL empty{};
+        PACL label = Acl;
+        if (!Count())
+        {
+            if (!InitializeAcl(&empty, sizeof(empty), ACL_REVISION))
+                return GetLastError();
+            label = &empty;
+        }
+        return SetSecurityInfo(file, SE_FILE_OBJECT, LABEL_SECURITY_INFORMATION,
+            nullptr, nullptr, nullptr, label);
+    }
+};
+
 // Opt-in native diagnostic, without changing the publication contract.
 // Do not emit SID values, paths or ACL contents.
 inline DWORD Trace(const char* operation, DWORD error, const Dacl* dacl = nullptr) noexcept
@@ -180,8 +265,8 @@ inline bool Equal(const Dacl& a, const Dacl& b) noexcept
 } // namespace MutationDaclDetail
 
 // Work exclusively on retained file objects, after encoding/ADS copying
-// and before publication. Assign owner/group before restoring the DACL,
-// then verify all three. No privilege changes or SACL writes.
+// and before publication. Assign owner/group, restore the DACL and mandatory
+// label, then verify all fields. No privilege changes or audit SACL writes.
 inline DWORD PreserveArchiveSecurity(HANDLE original, HANDLE staging) noexcept
 {
     using namespace MutationDaclDetail;
@@ -197,6 +282,11 @@ inline DWORD PreserveArchiveSecurity(HANDLE original, HANDLE staging) noexcept
     if (error != ERROR_SUCCESS)
         return error;
     error = Trace("read stage owner/group", stageIds.Read(staging));
+    if (error != ERROR_SUCCESS)
+        return error;
+
+    MandatoryLabel sourceLabel;
+    error = Trace("read original label", sourceLabel.Read(original));
     if (error != ERROR_SUCCESS)
         return error;
 
@@ -233,6 +323,16 @@ inline DWORD PreserveArchiveSecurity(HANDLE original, HANDLE staging) noexcept
             return error;
     }
 
+    // Read the stage label after owner/group and DACL assignment, then
+    // change only this field if necessary.
+    MandatoryLabel stageLabel;
+    error = Trace("read stage label", stageLabel.Read(staging));
+    if (error != ERROR_SUCCESS)
+        return error;
+    error = Trace("set stage label", sourceLabel.ApplyTo(staging, stageLabel));
+    if (error != ERROR_SUCCESS)
+        return error;
+
     // Some filesystems recalculate inherited ACEs when applying a DACL.
     // Refuse to publish if that changes the actual ordered ACL or protection.
     // This also detects observed source changes, but is not a security lock.
@@ -258,6 +358,18 @@ inline DWORD PreserveArchiveSecurity(HANDLE original, HANDLE staging) noexcept
     if (error != ERROR_SUCCESS)
         return error;
     const bool idsEqual = sourceIds.Equal(actualIds) && sourceIds.Equal(sourceAfterIds);
-    return Trace("compare owner/group", idsEqual ? ERROR_SUCCESS : ERROR_INVALID_DATA);
+    if (!idsEqual)
+        return Trace("compare owner/group", ERROR_INVALID_DATA);
+    Trace("compare owner/group", ERROR_SUCCESS);
+
+    MandatoryLabel actualLabel, sourceAfterLabel;
+    error = Trace("read stage label after", actualLabel.Read(staging));
+    if (error != ERROR_SUCCESS)
+        return error;
+    error = Trace("read original label after", sourceAfterLabel.Read(original));
+    if (error != ERROR_SUCCESS)
+        return error;
+    const bool labelsEqual = sourceLabel.Equal(actualLabel) && sourceLabel.Equal(sourceAfterLabel);
+    return Trace("compare label", labelsEqual ? ERROR_SUCCESS : ERROR_INVALID_DATA);
 }
 } // namespace Salamander
