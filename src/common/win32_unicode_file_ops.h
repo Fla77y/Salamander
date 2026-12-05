@@ -126,7 +126,12 @@ inline bool PublishVerifiedCopy(const std::wstring& temporary, const std::wstrin
                                 const BY_HANDLE_FILE_INFORMATION& expected, DWORD& error,
                                 HANDLE* retainDestination = nullptr)
 {
-    const HANDLE staged = CreateFileW(temporary.c_str(), DELETE | FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES,
+    // A cross-volume move retains this exact published file for byte/stream
+    // verification. Request read access before publication, not by releasing
+    // the identity lock and reopening the destination name afterwards.
+    const DWORD access = DELETE | FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES |
+        (retainDestination != nullptr ? GENERIC_READ : 0);
+    const HANDLE staged = CreateFileW(temporary.c_str(), access,
         FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
     if (staged == INVALID_HANDLE_VALUE)
     {
@@ -562,17 +567,19 @@ inline bool CompareMoveBytes(HANDLE source, HANDLE target, ULONGLONG remaining,
 }
 } // namespace UnicodeFileOperationsDetail
 
-// Finalize a background Unicode F6 copy only if the original and published
-// target are still the exact files observed by the worker. Lock both regular
-// files against writes/deletion while comparing their main and named streams,
-// and mark the original for deletion by the same verified handle.
+// Finalize a Unicode F6 copy only if the original and published target are
+// still the exact files observed by the copier. Lock both regular files
+// against writes/deletion while comparing their main and named streams, and
+// mark the original for deletion by the same verified handle.
+// The synchronous clipboard path can borrow its already pinned, readable
+// publication handle (FILE_SHARE_READ); it stays owned by the caller.
 // This intentionally trades an extra read for no silent data loss in F6.
 inline bool TryCompleteUnicodeMoveAfterCopy(
     const Utf16DiskPath& source, const Utf16DiskPath& destination,
     const BY_HANDLE_FILE_INFORMATION& expectedSource,
     const BY_HANDLE_FILE_INFORMATION& expectedTarget, DWORD& error,
     const BOOL* cancelRequested = nullptr, HANDLE resumeEvent = nullptr,
-    bool ignoreSourceReadonly = false)
+    bool ignoreSourceReadonly = false, HANDLE retainedTarget = INVALID_HANDLE_VALUE)
 {
     if (!UnicodeFileOperationsDetail::HasRegularFileIdentity(expectedSource) ||
         !UnicodeFileOperationsDetail::HasRegularFileIdentity(expectedTarget))
@@ -605,13 +612,25 @@ inline bool TryCompleteUnicodeMoveAfterCopy(
         }
     };
     HandleGuard targetGuard{
-        CreateFileW(targetPath.c_str(), GENERIC_READ | FILE_READ_ATTRIBUTES,
-                    FILE_SHARE_READ, nullptr, OPEN_EXISTING,
-                    FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_SEQUENTIAL_SCAN, nullptr)};
-    if (targetGuard.handle == INVALID_HANDLE_VALUE)
+        retainedTarget == INVALID_HANDLE_VALUE
+            ? CreateFileW(targetPath.c_str(), GENERIC_READ | FILE_READ_ATTRIBUTES,
+                          FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                          FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_SEQUENTIAL_SCAN, nullptr)
+            : INVALID_HANDLE_VALUE};
+    const HANDLE targetFile = retainedTarget == INVALID_HANDLE_VALUE ? targetGuard.handle : retainedTarget;
+    if (targetFile == INVALID_HANDLE_VALUE)
     {
         error = GetLastError();
         return false;
+    }
+    if (retainedTarget != INVALID_HANDLE_VALUE)
+    {
+        LARGE_INTEGER start{};
+        if (!SetFilePointerEx(targetFile, start, nullptr, FILE_BEGIN))
+        {
+            error = GetLastError();
+            return false;
+        }
     }
     HandleGuard sourceGuard{
         CreateFileW(sourcePath.c_str(), GENERIC_READ | FILE_READ_ATTRIBUTES | DELETE,
@@ -625,7 +644,7 @@ inline bool TryCompleteUnicodeMoveAfterCopy(
 
     BY_HANDLE_FILE_INFORMATION actualSource{}, actualTarget{};
     if (!GetFileInformationByHandle(sourceGuard.handle, &actualSource) ||
-        !GetFileInformationByHandle(targetGuard.handle, &actualTarget))
+        !GetFileInformationByHandle(targetFile, &actualTarget))
     {
         error = GetLastError();
         return false;
@@ -645,7 +664,7 @@ inline bool TryCompleteUnicodeMoveAfterCopy(
         (static_cast<ULONGLONG>(actualSource.nFileSizeHigh) << 32) |
         actualSource.nFileSizeLow;
     using namespace UnicodeFileOperationsDetail;
-    if (!CompareMoveBytes(sourceGuard.handle, targetGuard.handle, bytes,
+    if (!CompareMoveBytes(sourceGuard.handle, targetFile, bytes,
                           cancelRequested, resumeEvent, error))
         return false;
 
@@ -654,7 +673,7 @@ inline bool TryCompleteUnicodeMoveAfterCopy(
     DWORD sourceFlags = 0, targetFlags = 0;
     if (!GetVolumeInformationByHandleW(sourceGuard.handle, nullptr, 0, nullptr, nullptr,
                                        &sourceFlags, nullptr, 0) ||
-        !GetVolumeInformationByHandleW(targetGuard.handle, nullptr, 0, nullptr, nullptr,
+        !GetVolumeInformationByHandleW(targetFile, nullptr, 0, nullptr, nullptr,
                                        &targetFlags, nullptr, 0))
     {
         error = GetLastError();
@@ -667,7 +686,7 @@ inline bool TryCompleteUnicodeMoveAfterCopy(
         {
             MoveStreams sourceStreams, targetStreams;
             if (!ReadMoveStreams(sourceGuard.handle, sourceStreams, error) ||
-                !ReadMoveStreams(targetGuard.handle, targetStreams, error))
+                !ReadMoveStreams(targetFile, targetStreams, error))
                 return false;
             if (sourceStreams != targetStreams)
             {
@@ -702,7 +721,7 @@ inline bool TryCompleteUnicodeMoveAfterCopy(
             targetStreams.clear();
             MoveStreams currentSourceStreams;
             if (!ReadMoveStreams(sourceGuard.handle, currentSourceStreams, error) ||
-                !ReadMoveStreams(targetGuard.handle, targetStreams, error))
+                !ReadMoveStreams(targetFile, targetStreams, error))
                 return false;
             if (sourceStreams != currentSourceStreams || sourceStreams != targetStreams)
             {
@@ -723,7 +742,7 @@ inline bool TryCompleteUnicodeMoveAfterCopy(
         return false;
     }
     if ((targetFlags & FILE_NAMED_STREAMS) == 0 &&
-        !VerifyMoveToStreamlessTarget(sourceGuard.handle, targetGuard.handle, error))
+        !VerifyMoveToStreamlessTarget(sourceGuard.handle, targetFile, error))
         return false;
     if (cancelRequested != nullptr && *cancelRequested)
     {

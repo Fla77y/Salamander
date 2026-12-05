@@ -145,40 +145,27 @@ inline HANDLE OpenUnicodeClipboardSource(const std::wstring& path, DWORD effect,
     return INVALID_HANDLE_VALUE;
 }
 
-// Hold a read handle that allows deletion but denies writes throughout this
-// operation. A separate handle pins the exact name before deleting the source.
+// The caller holds a read handle that allows deletion but denies writes.
+// Retain the published destination through the same verified completion used
+// by the background F6 worker. A failed verification preserves the source;
+// never remove a published destination on that failure.
 inline bool MoveUnicodeClipboardFileByCopy(const Utf16DiskPath& source,
                                            const Utf16DiskPath& destination,
                                            const BY_HANDLE_FILE_INFORMATION& expected, DWORD& error)
 {
-    std::wstring path;
     HANDLE copiedFile = INVALID_HANDLE_VALUE;
-    if (!UnicodeFileOperationsDetail::TryGetExtendedPath(source, path, error) ||
-        !TryCopyUnicodeFileNoOverwrite(source, destination, error, &expected, &copiedFile))
+    if (!TryCopyUnicodeFileNoOverwrite(source, destination, error, &expected, &copiedFile))
         return false;
 
     struct CopyGuard { HANDLE file; ~CopyGuard() { CloseHandle(file); } } copy{copiedFile};
-    const HANDLE original = CreateFileW(path.c_str(), DELETE | FILE_READ_ATTRIBUTES,
-        FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-    if (original == INVALID_HANDLE_VALUE)
+    BY_HANDLE_FILE_INFORMATION copiedIdentity{};
+    if (!GetFileInformationByHandle(copiedFile, &copiedIdentity))
     {
         error = GetLastError();
         return false;
     }
-
-    BY_HANDLE_FILE_INFORMATION actual{};
-    if (!GetFileInformationByHandle(original, &actual))
-        error = GetLastError();
-    else if (!UnicodeFileOperationsDetail::IsSameRegularFile(expected, actual))
-        error = ERROR_FILE_INVALID;
-    else
-    {
-        FILE_DISPOSITION_INFO disposition{TRUE};
-        error = SetFileInformationByHandle(original, FileDispositionInfo, &disposition, sizeof(disposition))
-            ? ERROR_SUCCESS : GetLastError();
-    }
-    CloseHandle(original);
-    return error == ERROR_SUCCESS;
+    return TryCompleteUnicodeMoveAfterCopy(source, destination, expected,
+        copiedIdentity, error, nullptr, nullptr, false, copiedFile);
 }
 
 inline bool RenameUnicodeClipboardSource(HANDLE source, const Utf16DiskPath& destination, DWORD& error)
