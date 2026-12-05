@@ -10,8 +10,10 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -81,6 +83,100 @@ DWORD CALLBACK ProbeCopyHandles(LARGE_INTEGER, LARGE_INTEGER, LARGE_INTEGER, LAR
     }
     return PROGRESS_CONTINUE;
 }
+// Use a different byte pattern in each chunk to detect misplaced blocks.
+bool CheckTransferPayload(const std::wstring& path, ULONGLONG size, bool write)
+{
+    const HANDLE file = CreateFileW(path.c_str(), write ? GENERIC_WRITE : GENERIC_READ,
+        FILE_SHARE_READ, nullptr, write ? CREATE_NEW : OPEN_EXISTING,
+        FILE_FLAG_SEQUENTIAL_SCAN | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+        return false;
+    const std::unique_ptr<void, decltype(&CloseHandle)> closeFile(file, CloseHandle);
+    BYTE expected[65536], actual[65536];
+    for (ULONGLONG offset = 0; offset < size;)
+    {
+        const auto count = static_cast<DWORD>((std::min)(size - offset, static_cast<ULONGLONG>(sizeof(expected))));
+        for (DWORD i = 0; i < count; ++i)
+            expected[i] = static_cast<BYTE>((offset / sizeof(expected)) + i * 31);
+        DWORD transferred = 0;
+        if (write)
+        {
+            if (!WriteFile(file, expected, count, &transferred, nullptr) || transferred != count)
+                return false;
+        }
+        else if (!ReadFile(file, actual, count, &transferred, nullptr) ||
+                 transferred != count || std::memcmp(expected, actual, count) != 0)
+            return false;
+        offset += count;
+    }
+    LARGE_INTEGER actualSize{};
+    return GetFileSizeEx(file, &actualSize) && static_cast<ULONGLONG>(actualSize.QuadPart) == size;
+}
+
+bool TestCrossVolumeTransferSize(const std::wstring& sourceDirectory,
+                                 const std::wstring& targetDirectory, DWORD sizeMiB)
+{
+    const std::wstring leaf = L"worker-" + std::to_wstring(GetCurrentProcessId()) +
+        L"-東京-" + std::to_wstring(sizeMiB) + L"MiB.bin";
+    const auto source = sourceDirectory + L"\\" + leaf;
+    const auto target = targetDirectory + L"\\" + leaf;
+    std::wstring sourceExtended, targetExtended;
+    Salamander::Utf16DiskPath ownedSource, ownedTarget;
+    DWORD error = ERROR_SUCCESS;
+    const ULONGLONG size = static_cast<ULONGLONG>(sizeMiB) * 1024 * 1024;
+    BY_HANDLE_FILE_INFORMATION sourceId{}, targetId{};
+    const SYSTEMTIME fixedTime{2020, 1, 0, 2, 3, 4, 6, 0};
+    FILETIME lastWrite{};
+
+    // Arrange: make a patterned source and a verified completed copy.
+    if (!Convert(source, sourceExtended) || !Convert(target, targetExtended) ||
+        !OwnPath(source, ownedSource) || !OwnPath(target, ownedTarget) ||
+        !CheckTransferPayload(sourceExtended, size, true) ||
+        !SystemTimeToFileTime(&fixedTime, &lastWrite))
+    {
+        std::fprintf(stderr, "FAIL: create %lu MiB Unicode source fixture (GetLastError=%lu)\n", sizeMiB, GetLastError());
+        return false;
+    }
+    const HANDLE metadata = CreateFileW(sourceExtended.c_str(), FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ,
+        nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (metadata == INVALID_HANDLE_VALUE)
+        return false;
+    const bool setTime = SetFileTime(metadata, nullptr, nullptr, &lastWrite) != FALSE;
+    CloseHandle(metadata);
+    if (!setTime || !SetFileAttributesW(sourceExtended.c_str(), FILE_ATTRIBUTE_HIDDEN) ||
+        !Salamander::TryReadUnicodeRegularFileIdentity(ownedSource, sourceId, error) ||
+        !Salamander::TryCopyUnicodeFileNoOverwrite(ownedSource, ownedTarget, error, &sourceId) ||
+        !Salamander::TryReadUnicodeRegularFileIdentity(ownedTarget, targetId, error) ||
+        CompareFileTime(&targetId.ftLastWriteTime, &lastWrite) != 0 ||
+        (targetId.dwFileAttributes & FILE_ATTRIBUTE_HIDDEN) == 0)
+    {
+        std::fprintf(stderr, "FAIL: prepare %lu MiB worker move (operationError=%lu)\n", sizeMiB, error);
+        return false;
+    }
+
+    // Act / Assert: cancellation before source retirement preserves both files.
+    const BOOL cancel = TRUE;
+    if (Salamander::TryCompleteUnicodeMoveAfterCopy(ownedSource, ownedTarget, sourceId, targetId, error, &cancel) ||
+        error != ERROR_CANCELLED || !CheckTransferPayload(sourceExtended, size, false) ||
+        !CheckTransferPayload(targetExtended, size, false))
+    {
+        std::fprintf(stderr, "FAIL: cancel %lu MiB worker move (operationError=%lu)\n", sizeMiB, error);
+        return false;
+    }
+
+    // Act / Assert: finishing the same verified copy retires only its source.
+    if (!Salamander::TryCompleteUnicodeMoveAfterCopy(ownedSource, ownedTarget, sourceId, targetId, error) ||
+        error != ERROR_SUCCESS || GetFileAttributesW(sourceExtended.c_str()) != INVALID_FILE_ATTRIBUTES ||
+        GetLastError() != ERROR_FILE_NOT_FOUND || !CheckTransferPayload(targetExtended, size, false) ||
+        !DeleteFileW(targetExtended.c_str()))
+    {
+        std::fprintf(stderr, "FAIL: finish %lu MiB worker move (operationError=%lu)\n", sizeMiB, error);
+        return false;
+    }
+    std::printf("PASS: cross-volume %lu MiB Unicode copy (bytes/time/attributes) and cancelled/completed F6 finalization\n", sizeMiB);
+    return true;
+}
+
 } // namespace
 
 int main()
@@ -1393,6 +1489,11 @@ int main()
             !DeleteFileW(crossVolumeTargetExtended.c_str()))
             return Fail("cross-volume no-overwrite must preserve both file identities");
         std::puts("PASS: real two-volume Unicode move, exact bytes and no-overwrite");
+        for (const DWORD sizeMiB : {0UL, 1UL, 16UL, 17UL, 32UL, 33UL})
+        {
+            if (!TestCrossVolumeTransferSize(current, otherRoot, sizeMiB))
+                return 1;
+        }
     }
 
     // A delayed F8 confirmation must never delete a different file
