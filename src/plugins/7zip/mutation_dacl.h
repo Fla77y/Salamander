@@ -83,6 +83,55 @@ public:
     }
 };
 
+// The descriptor owns the two SID pointers returned by GetSecurityInfo.
+class OwnerGroup
+{
+    PSECURITY_DESCRIPTOR Descriptor = nullptr;
+
+public:
+    PSID Owner = nullptr;
+    PSID Group = nullptr;
+
+    OwnerGroup() = default;
+    OwnerGroup(const OwnerGroup&) = delete;
+    OwnerGroup& operator=(const OwnerGroup&) = delete;
+    ~OwnerGroup() { if (Descriptor) LocalFree(Descriptor); }
+
+    DWORD Read(HANDLE file) noexcept
+    {
+        const DWORD error = GetSecurityInfo(file, SE_FILE_OBJECT,
+            OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION,
+            &Owner, &Group, nullptr, nullptr, &Descriptor);
+        if (error != ERROR_SUCCESS)
+            return error;
+        if (!Owner || !Group || !IsValidSid(Owner) || !IsValidSid(Group))
+            return ERROR_INVALID_DATA;
+        return ERROR_SUCCESS;
+    }
+
+    bool Equal(const OwnerGroup& other) const noexcept
+    {
+        return EqualSid(Owner, other.Owner) && EqualSid(Group, other.Group);
+    }
+
+    DWORD ApplyTo(HANDLE file, const OwnerGroup& current) const noexcept
+    {
+        // Do not request assignment of an already matching SID: even the
+        // existing owner might not be assignable by the current token.
+        SECURITY_INFORMATION fields = 0;
+        if (!EqualSid(Owner, current.Owner))
+            fields |= OWNER_SECURITY_INFORMATION;
+        if (!EqualSid(Group, current.Group))
+            fields |= GROUP_SECURITY_INFORMATION;
+        if (!fields)
+            return ERROR_SUCCESS;
+        return SetSecurityInfo(file, SE_FILE_OBJECT, fields,
+            (fields & OWNER_SECURITY_INFORMATION) ? Owner : nullptr,
+            (fields & GROUP_SECURITY_INFORMATION) ? Group : nullptr,
+            nullptr, nullptr);
+    }
+};
+
 // Opt-in native diagnostic, without changing the publication contract.
 // Do not emit SID values, paths or ACL contents.
 inline DWORD Trace(const char* operation, DWORD error, const Dacl* dacl = nullptr) noexcept
@@ -130,10 +179,10 @@ inline bool Equal(const Dacl& a, const Dacl& b) noexcept
 }
 } // namespace MutationDaclDetail
 
-// Work exclusively on the retained file objects. Apply the original's DACL
-// only after encoding/ADS copying and before publication. Owner, group and
-// SACL are separate work; do not request privileges or change them here.
-inline DWORD PreserveArchiveDacl(HANDLE original, HANDLE staging) noexcept
+// Work exclusively on retained file objects, after encoding/ADS copying
+// and before publication. Assign owner/group before restoring the DACL,
+// then verify all three. No privilege changes or SACL writes.
+inline DWORD PreserveArchiveSecurity(HANDLE original, HANDLE staging) noexcept
 {
     using namespace MutationDaclDetail;
     DWORD flags = 0;
@@ -143,8 +192,20 @@ inline DWORD PreserveArchiveDacl(HANDLE original, HANDLE staging) noexcept
     if (!(flags & FILE_PERSISTENT_ACLS))
         return ERROR_SUCCESS;
 
+    OwnerGroup sourceIds, stageIds;
+    DWORD error = Trace("read original owner/group", sourceIds.Read(original));
+    if (error != ERROR_SUCCESS)
+        return error;
+    error = Trace("read stage owner/group", stageIds.Read(staging));
+    if (error != ERROR_SUCCESS)
+        return error;
+
     Dacl source, stage;
-    DWORD error = Trace("read original", source.Read(original), &source);
+    error = Trace("read original", source.Read(original), &source);
+    if (error != ERROR_SUCCESS)
+        return error;
+
+    error = Trace("set stage owner/group", sourceIds.ApplyTo(staging, stageIds));
     if (error != ERROR_SUCCESS)
         return error;
     error = Trace("read stage before", stage.Read(staging), &stage);
@@ -186,6 +247,17 @@ inline DWORD PreserveArchiveDacl(HANDLE original, HANDLE staging) noexcept
     const bool stageEqual = Equal(source, actual);
     Trace("compare original", sourceEqual ? ERROR_SUCCESS : ERROR_INVALID_DATA);
     Trace("compare stage", stageEqual ? ERROR_SUCCESS : ERROR_INVALID_DATA);
-    return sourceEqual && stageEqual ? ERROR_SUCCESS : ERROR_INVALID_DATA;
+    if (!sourceEqual || !stageEqual)
+        return ERROR_INVALID_DATA;
+
+    OwnerGroup actualIds, sourceAfterIds;
+    error = Trace("read stage owner/group after", actualIds.Read(staging));
+    if (error != ERROR_SUCCESS)
+        return error;
+    error = Trace("read original owner/group after", sourceAfterIds.Read(original));
+    if (error != ERROR_SUCCESS)
+        return error;
+    const bool idsEqual = sourceIds.Equal(actualIds) && sourceIds.Equal(sourceAfterIds);
+    return Trace("compare owner/group", idsEqual ? ERROR_SUCCESS : ERROR_INVALID_DATA);
 }
 } // namespace Salamander

@@ -42,7 +42,7 @@ class ArchiveMutationOriginal
     // The encoder has finished. Preserve the original's creation timestamp
     // and ordinary visibility/indexing flags on the actual staged object.
     // The replacement is new data: keep its write timestamp and set ARCHIVE.
-    // Owner, group, SACL and filesystem-specific storage attributes are separate work.
+    // Security metadata is handled separately; SACL and filesystem-specific storage attributes remain open.
     DWORD PreserveBasicMetadata(HANDLE staging) const noexcept
     {
         FILE_BASIC_INFO source{};
@@ -204,7 +204,7 @@ public:
             if (error != ERROR_SUCCESS)
                 return error;
 
-            error = PreserveArchiveDacl(Handle, stage.Handle);
+            error = PreserveArchiveSecurity(Handle, stage.Handle);
             if (error != ERROR_SUCCESS)
                 return error;
 

@@ -143,9 +143,9 @@ public:
             error = Parents.Open(extended);
             if (error != ERROR_SUCCESS)
                 return error;
-            // Only replacement stages need to restore the original DACL.
+            // Only replacement stages need to restore security metadata.
             const DWORD access = GENERIC_WRITE | DELETE | FILE_READ_ATTRIBUTES |
-                (replacement ? WRITE_DAC : 0u);
+                (replacement ? (WRITE_DAC | WRITE_OWNER) : 0u);
             Handle = CreateFileW(extended.c_str(), access,
                 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
             if (Handle == INVALID_HANDLE_VALUE)
