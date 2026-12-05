@@ -2192,3 +2192,9 @@ Auftrag waren weitere Code-Audits mit regelmäßigen Pushes. Verglichen wurden P
 **05.12.2026 – Code-Audit PictView-Thumbnails auf `b544e1417e89780852278bbe6f8421f542a67845` (WIC-03 / WIC-06 / QA-03).** AUD-PLUGIN-PICTVIEW-0002 erfasst zwei sichtbar gespeicherte Optionen ohne Auswertung im WIC-Thumbnailpfad. AUD-PLUGIN-PICTVIEW-0003 erfasst die Abbruchlücke während der vollständigen WIC-Dekodierung vor der Zeilenübergabe. Der bestehende Managementvertrag und die unabhängig kompilierten nativen WIC-Decoder-/Formatprüfungen liefen auf Windows x64 und Win32 erfolgreich. Ein Thumbnail-Host- und Abbruchlauf steht aus.
 
 Windows NT 10.0.26300, MSVC /W4 /WX /std:c++17, `pictview_wic_decode` und `pictview_wic_formats` je x64/Win32 Exit 0. `Test-PictView-Management.ps1` Exit 0. Produktcode und Tests unverändert. Kontinuitäts-, Testlücken- und Diff-Prüfung für die Dokumentation.
+
+### 05.12.2026 – Code-Audit der Originalsuchergebnisse
+
+**05.12.2026 – Code-Audit der Ergebnisnavigation im Original-Suchdialog auf `5295096829b2cca1af02d5cc1c6aed0020fd4ae3` (FIND-04 / UP-06).** AUD-FIND-0004 grenzt die ANSI-Abhängigkeit in „Focus File“ von bestehenden Tests für Unicode-Blattnamen und lange ASCII-Verzeichnisse ab. Der statische `Test-LegacyFind-UiContract.ps1` bestand unter Windows. Ein echter Focus-Gegenlauf mit nicht darstellbarem Elternverzeichnis steht aus. AUD-FIND-0003 ist seit `158258b3` implementiert und teilverifiziert. Fehleraufbereitung im echten Worker und parallel geöffnete Dialoge bleiben eigene Prüffälle.
+
+Kein Produktcode oder Test geändert. Der vorhandene Quellenvertrag lief unter Windows NT 10.0.26300 mit Exit 0. Kontinuitäts-, Testlücken- und Diff-Prüfung für die Dokumentation.
