@@ -728,6 +728,12 @@
       "Reason": "Distinct archive owner and primary group, replacement identity and collision protection."
     },
     {
+      "Path": "tools/tests/archive_mutation_label.cpp",
+      "Kind": "Automatic",
+      "Owner": "tools/Manage-Salamander.ps1",
+      "Reason": "Explicit mandatory integrity label ACE preservation, replacement identity and collision protection."
+    },
+    {
       "Path": "tools/tests/archive_rollback.cpp",
       "Kind": "Automatic",
       "Owner": "tools/Manage-Salamander.ps1",

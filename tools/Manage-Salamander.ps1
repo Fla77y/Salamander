@@ -585,6 +585,7 @@ function Run-Tests {
         'tools\tests\archive_mutation_ads.cpp',
         'tools\tests\archive_mutation_dacl.cpp',
         'tools\tests\archive_mutation_owner_group.cpp',
+        'tools\tests\archive_mutation_label.cpp',
         'tools\tests\archive_rollback.cpp',
         'tools\tests\archive_crash_recovery.cpp',
         'tools\tests\archive_recovery_inspection.cpp',
@@ -639,6 +640,7 @@ function Run-Tests {
                 $platformLibraries = switch ($testName) {
                     'archive_mutation_dacl' { ' advapi32.lib' }
                     'archive_mutation_owner_group' { ' advapi32.lib' }
+                    'archive_mutation_label' { ' advapi32.lib' }
                     'legacy_default_directory_registry' { ' advapi32.lib' }
                     'saved_panel_path_registry' { ' advapi32.lib' }
                     'win32_unicode_rename_dialog' { ' user32.lib' }
