@@ -710,6 +710,12 @@
       "Reason": "Archive file creation time, attributes, replacement write time and collision preservation."
     },
     {
+      "Path": "tools/tests/archive_mutation_ads.cpp",
+      "Kind": "Automatic",
+      "Owner": "tools/Manage-Salamander.ps1",
+      "Reason": "Archive named streams, Unicode names, binary bytes, empty streams and collision preservation."
+    },
+    {
       "Path": "tools/tests/archive_rollback.cpp",
       "Kind": "Automatic",
       "Owner": "tools/Manage-Salamander.ps1",
