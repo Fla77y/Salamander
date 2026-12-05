@@ -73,6 +73,58 @@ $ads = @(Get-TestVolumeCandidates -Volumes $volumes -SourceId 'source' -FileSyst
 Assert-Contract (($ntfs.DriveLetter -join ',') -ceq 'D' -and ($ads.DriveLetter -join ',') -ceq 'E,F') 'Volume selector offered unsafe, same-volume or unsuitable candidates.'
 Assert-Contract (@(Get-TestVolumeCandidates -Volumes @($volumes[0]) -SourceId 'source' -FileSystems @('NTFS')).Count -eq 0) 'Single-volume machine was accepted as two-volume setup.'
 
+# Regression for the standard-run failure before the native transfer.
+# Only this child scope replaces the import routine. Restore the process
+# setting in finally; no user configuration, directories or volumes change.
+& {
+    $name = 'OPENSAL_CROSS_VOLUME_TEST_DIR'
+    $savedProcess = [Environment]::GetEnvironmentVariable($name, 'Process')
+    $fixture = @{ Imported = $null }
+    function Import-TestEnvironmentSettings {
+        if ([string]::IsNullOrEmpty($env:OPENSAL_CROSS_VOLUME_TEST_DIR)) {
+            [Environment]::SetEnvironmentVariable($name, $fixture.Imported, 'Process')
+        }
+    }
+    function Get-Volume { throw 'Standard directory preflight must not require Get-Volume.' }
+    $requested = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    [void]$requested.Add('--test')
+    try {
+        # Missing optional setting and an existing directory remain accepted.
+        [Environment]::SetEnvironmentVariable($name, $null, 'Process')
+        Initialize-SalamanderTestEnvironment -RequestedSet $requested
+        [Environment]::SetEnvironmentVariable($name, $PSScriptRoot, 'Process')
+        Initialize-SalamanderTestEnvironment -RequestedSet $requested
+
+        $missing = Join-Path $PSScriptRoot ([guid]::NewGuid().ToString('N'))
+        $file = Join-Path $PSScriptRoot 'Test-EnvironmentPreflightContract.ps1'
+        Assert-Contract (-not [IO.Directory]::Exists($missing) -and [IO.File]::Exists($file)) 'Invalid-path fixtures are not valid.'
+        foreach ($candidate in @($missing, $file)) {
+            [Environment]::SetEnvironmentVariable($name, $candidate, 'Process')
+            $caught = $false
+            try { Initialize-SalamanderTestEnvironment -RequestedSet $requested }
+            catch {
+                if ($_.Exception.Message -notmatch 'OPENSAL_CROSS_VOLUME_TEST_DIR.*kein erreichbares Verzeichnis') { throw }
+                $caught = $true
+            }
+            Assert-Contract $caught 'Standard preflight accepted a configured missing or non-directory target.'
+            Assert-Contract ($env:OPENSAL_CROSS_VOLUME_TEST_DIR -ceq $candidate) 'Standard preflight modified an invalid setting.'
+        }
+
+        # Simulate the saved setting imported into a fresh process.
+        [Environment]::SetEnvironmentVariable($name, $null, 'Process')
+        $fixture.Imported = $missing
+        $caught = $false
+        try { Initialize-SalamanderTestEnvironment -RequestedSet $requested }
+        catch {
+            if ($_.Exception.Message -notmatch 'OPENSAL_CROSS_VOLUME_TEST_DIR.*kein erreichbares Verzeichnis') { throw }
+            $caught = $true
+        }
+        Assert-Contract ($caught -and $env:OPENSAL_CROSS_VOLUME_TEST_DIR -ceq $missing) 'Imported stale standard target was not rejected.'
+    }
+    finally { [Environment]::SetEnvironmentVariable($name, $savedProcess, 'Process') }
+}
+Write-Host 'PASS: standard preflight accepts absent and existing targets, rejects missing/file/imported stale targets without provisioning.'
+
 $manager = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\..\Manage-Salamander.ps1'))
 $setup = $manager.IndexOf('Initialize-SalamanderTestEnvironment -RequestedSet $requestedSet',[StringComparison]::Ordinal)
 $plan = $manager.IndexOf('Start-TestPlanning',[StringComparison]::Ordinal)

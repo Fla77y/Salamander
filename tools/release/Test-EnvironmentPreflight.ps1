@@ -193,6 +193,16 @@ function Initialize-SalamanderTestEnvironment {
           [switch]$ExplicitPluginLoad)
     Import-TestEnvironmentSettings
     $full = $RequestedSet.Contains('--test-all')
+    # Standard regression keeps the unconfigured native subcase optional.
+    # A configured but missing directory is an environment error, not a SKIP.
+    # Do not require administrative Get-Volume access or provision a volume
+    # here; the native test still checks the actual volume and identity.
+    if (-not $full -and $RequestedSet.Contains('--test')) {
+        $nativeRoot = $env:OPENSAL_CROSS_VOLUME_TEST_DIR
+        if (-not [string]::IsNullOrEmpty($nativeRoot) -and -not [IO.Directory]::Exists($nativeRoot)) {
+            throw "OPENSAL_CROSS_VOLUME_TEST_DIR verweist auf kein erreichbares Verzeichnis: '$nativeRoot'. Testverzeichnis vor --test wiederherstellen oder mit ausdrücklicher Zustimmung neu einrichten."
+        }
+    }
     $recursive = $RequestedSet.Contains('--test-cross-volume-recursive-refusal') -or
                  $RequestedSet.Contains('--test-cross-volume-recursive-move')
     $ads = $RequestedSet.Contains('--test-cross-volume-ads')
