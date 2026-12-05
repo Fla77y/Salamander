@@ -29,6 +29,40 @@ public:
     Dacl& operator=(const Dacl&) = delete;
     ~Dacl() { if (Descriptor) LocalFree(Descriptor); }
 
+    // SetSecurityInfo converts old-style DACLs to the automatic inheritance
+    // model, even on a protected file. For a descriptor without that flag,
+    // use the lower-level native operation on the same retained handle.
+    // Resolve at runtime; if unavailable or rejected, fail before publication.
+    DWORD ApplyWithoutAutoInheritance(HANDLE file) const noexcept
+    {
+        const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+        if (!ntdll)
+            return GetLastError();
+        const FARPROC setProc = GetProcAddress(ntdll, "NtSetSecurityObject");
+        const FARPROC errorProc = GetProcAddress(ntdll, "RtlNtStatusToDosError");
+        if (!setProc || !errorProc)
+            return ERROR_PROC_NOT_FOUND;
+
+        using SetSecurity = LONG (NTAPI*)(HANDLE, SECURITY_INFORMATION, PSECURITY_DESCRIPTOR);
+        using ConvertStatus = ULONG (NTAPI*)(LONG);
+        SetSecurity setSecurity = nullptr;
+        ConvertStatus convertStatus = nullptr;
+        static_assert(sizeof(setSecurity) == sizeof(setProc), "Unexpected native function pointer size");
+        static_assert(sizeof(convertStatus) == sizeof(errorProc), "Unexpected native function pointer size");
+        // GetProcAddress returns an untyped function pointer; copy its
+        // representation to the exact Windows ABI signatures (x86/x64).
+        memcpy(&setSecurity, &setProc, sizeof(setSecurity));
+        memcpy(&convertStatus, &errorProc, sizeof(convertStatus));
+
+        // The descriptor carries the protection bit. Request only the
+        // DACL; never change owner, group, SACL or request extra privileges.
+        const LONG status = setSecurity(file, DACL_SECURITY_INFORMATION, Descriptor);
+        if (status == 0)
+            return ERROR_SUCCESS;
+        const DWORD error = convertStatus(status);
+        return error != ERROR_SUCCESS ? error : ERROR_INVALID_DATA;
+    }
+
     DWORD Read(HANDLE file) noexcept
     {
         const DWORD error = GetSecurityInfo(file, SE_FILE_OBJECT,
@@ -121,11 +155,19 @@ inline DWORD PreserveArchiveDacl(HANDLE original, HANDLE staging) noexcept
     // rewrite an ACL that is already identical.
     if (!Equal(source, stage))
     {
-        const SECURITY_INFORMATION protection = (source.Control & SE_DACL_PROTECTED) ?
-            PROTECTED_DACL_SECURITY_INFORMATION : UNPROTECTED_DACL_SECURITY_INFORMATION;
-        error = SetSecurityInfo(staging, SE_FILE_OBJECT,
-            DACL_SECURITY_INFORMATION | protection, nullptr, nullptr, source.Acl, nullptr);
-        Trace("SetSecurityInfo", error);
+        if (!(source.Control & SE_DACL_AUTO_INHERITED))
+        {
+            error = source.ApplyWithoutAutoInheritance(staging);
+            Trace("NtSetSecurityObject", error);
+        }
+        else
+        {
+            const SECURITY_INFORMATION protection = (source.Control & SE_DACL_PROTECTED) ?
+                PROTECTED_DACL_SECURITY_INFORMATION : UNPROTECTED_DACL_SECURITY_INFORMATION;
+            error = SetSecurityInfo(staging, SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION | protection, nullptr, nullptr, source.Acl, nullptr);
+            Trace("SetSecurityInfo", error);
+        }
         if (error != ERROR_SUCCESS)
             return error;
     }
