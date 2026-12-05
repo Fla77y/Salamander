@@ -132,6 +132,8 @@ public:
     }
 };
 
+inline DWORD Trace(const char* operation, DWORD error, const Dacl* dacl) noexcept;
+
 // Only the current thread may temporarily use an already assigned audit
 // privilege. Never enable it in the shared process token or request elevation.
 class AuditHandle
@@ -284,6 +286,14 @@ public:
 
     bool Equal(const AuditSacl& other) const noexcept
     {
+#ifdef SALAMANDER_MUTATION_DACL_DIAGNOSTICS
+        std::fprintf(stderr,
+            "SACL: compare control=0x%04X/0x%04X revision=%u/%u aces=%lu/%lu\n",
+            static_cast<unsigned>(Control), static_cast<unsigned>(other.Control),
+            Acl ? static_cast<unsigned>(Acl->AclRevision) : 0u,
+            other.Acl ? static_cast<unsigned>(other.Acl->AclRevision) : 0u,
+            static_cast<unsigned long>(Count()), static_cast<unsigned long>(other.Count()));
+#endif
         if ((Control & SE_SACL_PROTECTED) != (other.Control & SE_SACL_PROTECTED) ||
             Count() != other.Count())
             return false;
@@ -344,40 +354,44 @@ inline DWORD PreserveAuditSacl(HANDLE original, HANDLE staging) noexcept
 {
     AuditPrivilege privilege;
     bool available = false;
-    DWORD error = privilege.Enable(available);
+    DWORD error = Trace("audit enable privilege", privilege.Enable(available), nullptr);
+    Trace("audit privilege available", available ? ERROR_SUCCESS : ERROR_PRIVILEGE_NOT_HELD, nullptr);
     if (error != ERROR_SUCCESS || !available)
         return error;
 
     // Close both security-only handles before restoring the thread token.
     error = [&]() noexcept -> DWORD {
         AuditHandle sourceHandle, stageHandle;
-        DWORD result = OpenAuditHandle(original, sourceHandle);
+        DWORD result = Trace("audit reopen original", OpenAuditHandle(original, sourceHandle), nullptr);
         if (result != ERROR_SUCCESS)
             return result;
-        result = OpenAuditHandle(staging, stageHandle);
+        result = Trace("audit reopen stage", OpenAuditHandle(staging, stageHandle), nullptr);
         if (result != ERROR_SUCCESS)
             return result;
         AuditSacl source, stage;
-        result = source.Read(sourceHandle.Value);
+        result = Trace("audit read original", source.Read(sourceHandle.Value), nullptr);
         if (result != ERROR_SUCCESS)
             return result;
-        result = stage.Read(stageHandle.Value);
+        result = Trace("audit read stage", stage.Read(stageHandle.Value), nullptr);
         if (result != ERROR_SUCCESS)
             return result;
-        result = source.ApplyTo(stageHandle.Value, stage);
+        result = Trace("audit set stage", source.ApplyTo(stageHandle.Value, stage), nullptr);
         if (result != ERROR_SUCCESS)
             return result;
         AuditSacl actual, sourceAfter;
-        result = actual.Read(stageHandle.Value);
+        result = Trace("audit read stage after", actual.Read(stageHandle.Value), nullptr);
         if (result != ERROR_SUCCESS)
             return result;
-        result = sourceAfter.Read(sourceHandle.Value);
+        result = Trace("audit read original after", sourceAfter.Read(sourceHandle.Value), nullptr);
         if (result != ERROR_SUCCESS)
             return result;
-        return source.Equal(actual) && source.Equal(sourceAfter) ?
-            ERROR_SUCCESS : ERROR_INVALID_DATA;
+        const bool stageEqual = source.Equal(actual);
+        const bool originalEqual = source.Equal(sourceAfter);
+        Trace("audit compare stage", stageEqual ? ERROR_SUCCESS : ERROR_INVALID_DATA, nullptr);
+        Trace("audit compare original", originalEqual ? ERROR_SUCCESS : ERROR_INVALID_DATA, nullptr);
+        return stageEqual && originalEqual ? ERROR_SUCCESS : ERROR_INVALID_DATA;
     }();
-    const DWORD restore = privilege.Restore();
+    const DWORD restore = Trace("audit restore thread token", privilege.Restore(), nullptr);
     return restore != ERROR_SUCCESS ? restore : error;
 }
 
