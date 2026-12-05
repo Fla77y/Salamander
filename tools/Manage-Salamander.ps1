@@ -583,6 +583,7 @@ function Run-Tests {
         'tools\tests\archive_mutation_rollback.cpp',
         'tools\tests\archive_mutation_file_metadata.cpp',
         'tools\tests\archive_mutation_ads.cpp',
+        'tools\tests\archive_mutation_dacl.cpp',
         'tools\tests\archive_rollback.cpp',
         'tools\tests\archive_crash_recovery.cpp',
         'tools\tests\archive_recovery_inspection.cpp',
@@ -635,6 +636,7 @@ function Run-Tests {
                 # The shell and Unicode dialog require explicit platform libraries.
                 # Keep other standalone tests independent of these dependencies.
                 $platformLibraries = switch ($testName) {
+                    'archive_mutation_dacl' { ' advapi32.lib' }
                     'legacy_default_directory_registry' { ' advapi32.lib' }
                     'saved_panel_path_registry' { ' advapi32.lib' }
                     'win32_unicode_rename_dialog' { ' user32.lib' }

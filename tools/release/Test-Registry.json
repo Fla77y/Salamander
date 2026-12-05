@@ -716,6 +716,12 @@
       "Reason": "Archive named streams, Unicode names, binary bytes, empty streams and collision preservation."
     },
     {
+      "Path": "tools/tests/archive_mutation_dacl.cpp",
+      "Kind": "Automatic",
+      "Owner": "tools/Manage-Salamander.ps1",
+      "Reason": "Protected archive DACL, ACE preservation, replacement identity and collision protection."
+    },
+    {
       "Path": "tools/tests/archive_rollback.cpp",
       "Kind": "Automatic",
       "Owner": "tools/Manage-Salamander.ps1",
