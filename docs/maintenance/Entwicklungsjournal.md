@@ -2180,3 +2180,9 @@ Das für streamlose GUI-Fälle gespeicherte Testvolume ist aktuell NTFS. Ein and
 **05.12.2026 – F5-Worker-GUI-Gegenlauf (UP-04 / UP-07 / QA-01 / QA-03).** Testquellstand `72d870e5afce16b5d774a7bd57a9796711e7cdd1`, produktgleiche isolierte x64-Binaries aus `6c2b6f8b`, Windows NT 10.0.26300, prozesslokales TEMP/TMP. Acht direkte GUI-Läufe EXIT 0: Debug und Release je Copy, Cancel, Collision und LockedSource mit 32 MiB, Unicode-Eltern und Pfaden jenseits MAX_PATH. Der echte F5-Worker bestätigte Pause/Resume, exakte Bytes, Schreibzeit, Schreibschutz und den Unicode-ADS. Abbruch und gesperrte Quelle hinterließen kein unvollständiges Ziel. Die abgebrochene Kollision erhielt das fremde Ziel bytegenau. Alle Quellprüfungen, Clipboard-Restaurierung und STA-Shutdown PASS. Logs `f5-workspace-temp-{Debug,Release}-{Copy,Cancel,Collision,LockedSource}.log`. Kein integrierter Gesamtlauf.
 
 Keine Gap-ID geschlossen.
+
+### 05.12.2026 – Code-Audit der synchronen Unicode-Dateiübertragung
+
+**05.12.2026 – Code-Audit der synchronen Unicode-Dateioperationen auf `2f20520d66184ec6f5361d03833ba8364a0228c1`.** AUD-WORKER-0003 erfasst die größenabhängige Anwendung gespeicherter F5-Filter und Kopieroptionen. AUD-WORKER-0004 erfasst die fehlende explizite Haupt-/Nebenstromverifikation im synchronen Zweivolumen-F6. Der zuvor geprüfte Hintergrundworker und die dortigen RED/GREEN-Belege bleiben zugeordnet. Neue Produktänderungen oder Laufzeitbelege für die beiden Audits liegen nicht vor.
+
+Auftrag waren weitere Code-Audits mit regelmäßigen Pushes. Verglichen wurden Paneldispatch, gespeicherte Kopieroptionen, die Win32-Abschlusswege und vorhandene Tests. Die Risikoabstufung P1/P0 betrifft Optionsvertrag und Datenintegrität. Kein Produktcode oder Test geändert. Die Dokumentation wird mit Kontinuitäts-, Testlücken- und Diff-Prüfung kontrolliert.

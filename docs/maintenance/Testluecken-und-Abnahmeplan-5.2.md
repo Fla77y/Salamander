@@ -796,6 +796,8 @@ und Unicode-/Langpfad-Grenzen klassifizieren.
 
 ### [ ] A0-01 – Vollständiger Legacy-Verhaltenskatalog (**P0**, TEILBELEGT)
 
+**05.12.2026 – AUD-WORKER-0003.** Die gleiche gespeicherte Kopierkonfiguration wird im synchronen Unicode-F5 und im Hintergrundworker verschieden behandelt. Abnahme anhand von Masken und `IgnoreADS` auf isoliertem Profil offen.
+
 **04.12.2026 – J-20261204-10 (AUD-VIEW-0001 / AUD-VIEW-0002 / A0-01 / UP-02 / WIC-07; A0/A1/A2/A8/A10).** Fortsetzungsauftrag. Quellabgleich mit `6db48f51d4ffd5b47a08976e15727af1db89f12a` bestätigt beide Befunde. `ViewFileInt` übernimmt einen automatischen Kandidaten erst nach der bisherigen SDK-103-`CanViewFile`-Prüfung. Bei abgelehntem letztem Kandidaten bleibt die Auswahl leer; damit entfallen dessen Öffnung und Verlaufseintrag. `ViewWideDiskFile` prüft bei automatischer Auswahl nach `ERROR_PROC_NOT_FOUND` den nächsten passenden Kandidaten. Explizite Handlerwahl, vorhandene Diagnostik beim Ende der Suche und terminale Fehler wie Tabelleninkompatibilität behalten ihren Pfad. Der PictView-Management-Vertrag prüft beide Kontrollflüsse additiv. RED/GREEN zusätzlich mit denselben extrahierten produktiven Auswahl-/Dispatchblöcken und synthetischen Kandidaten x86/x64: Ausgang je zwei Legacy- und ein W-Fehler, korrigiert jeweils null. Fälle: alleiniger Ablehner in Normal-/Alternativliste, Ablehner vor akzeptiertem Kandidaten, explizite ID, fehlender optionaler Export vor W-fähigem Kandidaten und ohne Alternative, abgelehnte Tabelle und fachliches FALSE. VS-2026-Hostbuilds mit isolierter Testkonfiguration Debug/Release × Win32/x64 und PictView-/Legacy-Find-Verträge PASS, Test-SHA `c4675e2672f3229d747ccf613ea25deaf1ed43f6`, NT 10.0.26300. Der Testadapter ersetzt die Pluginaufrufe und UI. Echte gemischte SPL-Hostmatrix und W-Viewer aus Legacy-Find bleiben als gesonderte Abnahme bzw. Entwicklung offen.
 
 **02.12.2026 – `2ad11e95` Delta-Build und Standardtest GREEN:** 55 Planplätze, kein FAIL, ein zusätzlicher Cross-Volume-SKIP; rekursiver GUI-F6-Sicherheitsgegenlauf und ADS-Parität noch nicht ausgeführt. Siehe J-20261202-12; keine Schließung.
@@ -1325,6 +1327,8 @@ kompiliert und ausgeführt werden.
 und das echte zweite Volume sind noch ausstehend.**
 
 ### [ ] UP-04 – Kopieren/Bewegen über Volume- und Worker-Grenzen (**P0**, TEILBELEGT)
+
+**05.12.2026 – Code-Audit auf `2f20520d66184ec6f5361d03833ba8364a0228c1`.** AUD-WORKER-0003 (F5-Optionen unterhalb der Worker-Grenze) und AUD-WORKER-0004 (abweichender F6-Abschluss bei kleinem Zweivolumentransfer) sind als getrennte offene Maßnahmen erfasst. Die vorhandenen Hintergrundworker-Nachweise gelten weiterhin für die dokumentierten Fälle.
 
 **05.12.2026 – `72d870e5afce16b5d774a7bd57a9796711e7cdd1`.** Acht x64-F5-Worker-GUI-Fälle in Debug und Release unter langen Unicode-Elternpfaden GREEN: Kopie mit Pause/Resume, Abbruch, bestehendes Ziel und gesperrte Quelle. Geschützte Quelle und vorhandenes Ziel unverändert, passende positive Zeit-/Attribut-/ADS-Nachweise.
 
@@ -2335,6 +2339,8 @@ Technische Maßnahmen: [AUD-TEST-PICTVIEW-0001](Code-Audit-und-Massnahmenkatalog
 ## 10. Weitere übergreifende Nachweise
 
 ### [ ] QA-01 – Fehler-/Abbruch- und Sicherheitsmatrix (**P0**, OFFEN)
+
+**05.12.2026 – AUD-WORKER-0004.** Für kleine synchrone F6-/Clipboard-Transfers fehlen Gegenläufe zu leeren und befüllten ADS auf streamlosen Zielen. Die statisch abweichende Quellfreigabe ist im Audit dokumentiert.
 
 **05.12.2026 – `72d870e5afce16b5d774a7bd57a9796711e7cdd1`.** Reale 32-MiB-F5-Negativfälle Cancel, Collision und LockedSource in beiden x64-Varianten GREEN. Der Worker hinterließ bei Abbruch und Quellsperre kein Teilziel. Die abgebrochene Zielkollision erhielt vorhandene Bytes.
 

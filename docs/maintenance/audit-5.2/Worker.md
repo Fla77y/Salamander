@@ -1,5 +1,7 @@
 # Dateiübertragung zwischen Volumes im UTF-16-F6-Pfad
 
+Neuabgleich zum Stand `2f20520d66184ec6f5361d03833ba8364a0228c1`: Im Hauptkatalog sind [AUD-WORKER-0003](../Code-Audit-und-Massnahmenkatalog-5.2.md#aud-worker-0003) und [AUD-WORKER-0004](../Code-Audit-und-Massnahmenkatalog-5.2.md#aud-worker-0004) erfasst. Der Hintergrundabschluss verifiziert seit `6c2b6f8b` Haupt- und Nebenströme, wenn beide geöffneten Volumes ADS unterstützen. Die folgende Tabelle beschreibt den historisch geprüften Quellstand.
+
 Stand `8c136b618abe727e92243bd215941afb40bbdbb2`. Dieser Prüfschnitt ergänzt UP-04, UP-05 und QA-01. Die Kontrollflussanalyse betrifft reguläre Dateien im nativen Diskpanel. Verzeichnisse, Archive, Plugin-Dateisysteme und der allgemeine Legacy-Move-Worker haben eigene Pfade.
 
 | Übergang | Beobachteter Vertrag | Prüfgrenze |
