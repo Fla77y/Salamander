@@ -41,13 +41,13 @@ inline DWORD Query(HANDLE file, Inventory& result)
         if (remaining < prefix)
             return ERROR_INVALID_DATA;
         FILE_STREAM_INFO info{};
-        std::memcpy(&info, buffer.data() + offset, prefix);
+        memcpy(&info, buffer.data() + offset, prefix);
         if (info.StreamNameLength > remaining - prefix ||
             info.StreamNameLength % sizeof(WCHAR) != 0 || info.StreamSize.QuadPart < 0)
             return ERROR_INVALID_DATA;
         std::wstring name(info.StreamNameLength / sizeof(WCHAR), L'\0');
         if (!name.empty())
-            std::memcpy(name.data(), buffer.data() + offset + prefix, info.StreamNameLength);
+            memcpy(name.data(), buffer.data() + offset + prefix, info.StreamNameLength);
         if (!name.empty() && name != L"::$DATA")
         {
             // Only named $DATA streams are supported here, not other NTFS
@@ -115,7 +115,7 @@ public:
             const DWORD left = requested - received;
             const DWORD ready = Available - Position;
             const DWORD count = left < ready ? left : ready;
-            std::memcpy(out + received, Buffer + Position, count);
+            memcpy(out + received, Buffer + Position, count);
             Position += count;
             received += count;
         }
@@ -200,7 +200,7 @@ inline DWORD Copy(HANDLE original, HANDLE staging, const Inventory& expected)
         if (received != prefix)
             return ERROR_INVALID_DATA;
         WIN32_STREAM_ID info{};
-        std::memcpy(&info, header.data(), prefix);
+        memcpy(&info, header.data(), prefix);
         if (info.Size.QuadPart < 0 || info.dwStreamNameSize % sizeof(WCHAR) != 0 ||
             info.dwStreamNameSize > 65536u)
             return ERROR_INVALID_DATA;
@@ -222,7 +222,7 @@ inline DWORD Copy(HANDLE original, HANDLE staging, const Inventory& expected)
 
         std::wstring name(info.dwStreamNameSize / sizeof(WCHAR), L'\0');
         if (!name.empty())
-            std::memcpy(name.data(), header.data() + prefix, info.dwStreamNameSize);
+            memcpy(name.data(), header.data() + prefix, info.dwStreamNameSize);
         const auto found = expected.find(name);
         if (found == expected.end() || found->second != info.Size.QuadPart ||
             info.dwStreamAttributes != 0 ||
