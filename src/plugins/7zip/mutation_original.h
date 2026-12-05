@@ -163,7 +163,8 @@ public:
 
     DWORD Replace(ArchiveMutationStage& stage) noexcept
     {
-        return ReplaceWithCheckpoint(stage, [](ArchiveMutationCheckpoint) noexcept {});
+        const DWORD error = ReplaceWithCheckpoint(stage, [](ArchiveMutationCheckpoint) noexcept {});
+        return MutationDaclDetail::Trace("Replace", error);
     }
 
     template<class Checkpoint>

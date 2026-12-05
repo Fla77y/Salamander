@@ -5,6 +5,9 @@
 #include <windows.h>
 #include <aclapi.h>
 #include <cstring>
+#ifdef SALAMANDER_MUTATION_DACL_DIAGNOSTICS
+#include <cstdio>
+#endif
 
 // The standalone native tests include the same implementation as the plugin.
 #pragma comment(lib, "advapi32.lib")
@@ -46,6 +49,28 @@ public:
     }
 };
 
+// Opt-in native diagnostic, without changing the publication contract.
+// Do not emit SID values, paths or ACL contents.
+inline DWORD Trace(const char* operation, DWORD error, const Dacl* dacl = nullptr) noexcept
+{
+#ifdef SALAMANDER_MUTATION_DACL_DIAGNOSTICS
+    std::fprintf(stderr, "DACL: %s result=%lu", operation, static_cast<unsigned long>(error));
+    if (error == ERROR_SUCCESS && dacl)
+    {
+        std::fprintf(stderr, " control=0x%04X revision=%u aces=%u null=%u",
+            static_cast<unsigned>(dacl->Control),
+            dacl->Acl ? static_cast<unsigned>(dacl->Acl->AclRevision) : 0u,
+            dacl->Acl ? static_cast<unsigned>(dacl->Acl->AceCount) : 0u,
+            dacl->Acl ? 0u : 1u);
+    }
+    std::fputc('\n', stderr);
+#else
+    (void)operation;
+    (void)dacl;
+#endif
+    return error;
+}
+
 // Compare ordered ACEs, including type, flags, access masks, SID and any
 // additional ACE data. Ignore unused space and padding in the ACL container.
 inline bool Equal(const Dacl& a, const Dacl& b) noexcept
@@ -80,15 +105,15 @@ inline DWORD PreserveArchiveDacl(HANDLE original, HANDLE staging) noexcept
     DWORD flags = 0;
     if (!GetVolumeInformationByHandleW(original, nullptr, 0, nullptr, nullptr,
         &flags, nullptr, 0))
-        return GetLastError();
+        return Trace("volume query", GetLastError());
     if (!(flags & FILE_PERSISTENT_ACLS))
         return ERROR_SUCCESS;
 
     Dacl source, stage;
-    DWORD error = source.Read(original);
+    DWORD error = Trace("read original", source.Read(original), &source);
     if (error != ERROR_SUCCESS)
         return error;
-    error = stage.Read(staging);
+    error = Trace("read stage before", stage.Read(staging), &stage);
     if (error != ERROR_SUCCESS)
         return error;
 
@@ -100,6 +125,7 @@ inline DWORD PreserveArchiveDacl(HANDLE original, HANDLE staging) noexcept
             PROTECTED_DACL_SECURITY_INFORMATION : UNPROTECTED_DACL_SECURITY_INFORMATION;
         error = SetSecurityInfo(staging, SE_FILE_OBJECT,
             DACL_SECURITY_INFORMATION | protection, nullptr, nullptr, source.Acl, nullptr);
+        Trace("SetSecurityInfo", error);
         if (error != ERROR_SUCCESS)
             return error;
     }
@@ -108,13 +134,16 @@ inline DWORD PreserveArchiveDacl(HANDLE original, HANDLE staging) noexcept
     // Refuse to publish if that changes the actual ordered ACL or protection.
     // This also detects observed source changes, but is not a security lock.
     Dacl actual, sourceAfter;
-    error = actual.Read(staging);
+    error = Trace("read stage after", actual.Read(staging), &actual);
     if (error != ERROR_SUCCESS)
         return error;
-    error = sourceAfter.Read(original);
+    error = Trace("read original after", sourceAfter.Read(original), &sourceAfter);
     if (error != ERROR_SUCCESS)
         return error;
-    return Equal(source, sourceAfter) && Equal(source, actual) ?
-        ERROR_SUCCESS : ERROR_INVALID_DATA;
+    const bool sourceEqual = Equal(source, sourceAfter);
+    const bool stageEqual = Equal(source, actual);
+    Trace("compare original", sourceEqual ? ERROR_SUCCESS : ERROR_INVALID_DATA);
+    Trace("compare stage", stageEqual ? ERROR_SUCCESS : ERROR_INVALID_DATA);
+    return sourceEqual && stageEqual ? ERROR_SUCCESS : ERROR_INVALID_DATA;
 }
 } // namespace Salamander
