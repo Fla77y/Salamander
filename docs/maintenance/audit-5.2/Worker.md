@@ -2,6 +2,8 @@
 
 Neuabgleich zum Stand `2f20520d66184ec6f5361d03833ba8364a0228c1`: Im Hauptkatalog sind [AUD-WORKER-0003](../Code-Audit-und-Massnahmenkatalog-5.2.md#aud-worker-0003) und [AUD-WORKER-0004](../Code-Audit-und-Massnahmenkatalog-5.2.md#aud-worker-0004) erfasst. Der Hintergrundabschluss verifiziert seit `6c2b6f8b` Haupt- und Nebenströme, wenn beide geöffneten Volumes ADS unterstützen. Die folgende Tabelle beschreibt den historisch geprüften Quellstand.
 
+**06.12.2026 – AUD-WORKER-0004.** `5acf07d898e4f297f1e8dc108e909623130af6d7` ergänzt einen dauerhaften Negativfall für den synchronen F6-Abschluss bei gleichbleibender Datei-ID und geänderter Quellgröße. Die Testquelle und die veröffentlichte Kopie müssen vollständig erhalten bleiben. Der Gegenlauf auf dem bereits integrierten F6-Fix ist unter Windows x64 und Win32 einschließlich leerer und gefüllter ADS auf zwei NTFS-Volumes erfolgreich. Ein kleiner synchroner GUI-/Clipboard-Transfer auf exFAT und SMB bleiben offen.
+
 Stand `8c136b618abe727e92243bd215941afb40bbdbb2`. Dieser Prüfschnitt ergänzt UP-04, UP-05 und QA-01. Die Kontrollflussanalyse betrifft reguläre Dateien im nativen Diskpanel. Verzeichnisse, Archive, Plugin-Dateisysteme und der allgemeine Legacy-Move-Worker haben eigene Pfade.
 
 | Übergang | Beobachteter Vertrag | Prüfgrenze |

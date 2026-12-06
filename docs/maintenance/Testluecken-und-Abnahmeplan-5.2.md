@@ -1328,6 +1328,8 @@ und das echte zweite Volume sind noch ausstehend.**
 
 ### [ ] UP-04 – Kopieren/Bewegen über Volume- und Worker-Grenzen (**P0**, TEILBELEGT)
 
+**06.12.2026 – AUD-WORKER-0004.** `5acf07d898e4f297f1e8dc108e909623130af6d7` ergänzt einen dauerhaften Negativfall für den synchronen F6-Abschluss bei gleichbleibender Datei-ID und geänderter Quellgröße. Die Testquelle und die veröffentlichte Kopie müssen vollständig erhalten bleiben. Der Gegenlauf auf dem bereits integrierten F6-Fix ist unter Windows x64 und Win32 einschließlich leerer und gefüllter ADS auf zwei NTFS-Volumes erfolgreich. Ein kleiner synchroner GUI-/Clipboard-Transfer auf exFAT und SMB bleiben offen.
+
 **05.12.2026 – Code-Audit auf `2f20520d66184ec6f5361d03833ba8364a0228c1`.** AUD-WORKER-0003 (F5-Optionen unterhalb der Worker-Grenze) und AUD-WORKER-0004 (abweichender F6-Abschluss bei kleinem Zweivolumentransfer) sind als getrennte offene Maßnahmen erfasst. Die vorhandenen Hintergrundworker-Nachweise gelten weiterhin für die dokumentierten Fälle.
 
 **05.12.2026 – `72d870e5afce16b5d774a7bd57a9796711e7cdd1`.** Acht x64-F5-Worker-GUI-Fälle in Debug und Release unter langen Unicode-Elternpfaden GREEN: Kopie mit Pause/Resume, Abbruch, bestehendes Ziel und gesperrte Quelle. Geschützte Quelle und vorhandenes Ziel unverändert, passende positive Zeit-/Attribut-/ADS-Nachweise.
