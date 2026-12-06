@@ -298,10 +298,11 @@ static bool RefuseUnicodeFileCopyWithSavedFilters(HWND window, const wchar_t* ti
     return true;
 }
 
-static bool SavedUnicodeCopyIgnoresADS()
+static bool SavedUnicodeCopyRequiresWorker()
 {
     const CCriteriaData* criteria = CopyMoveOptions.Get();
-    return criteria != NULL && criteria->IgnoreADS;
+    return criteria != NULL &&
+        (criteria->IgnoreADS || (criteria->UseSpeedLimit && criteria->SpeedLimit != 0));
 }
 
 // Handles a small, explicitly selected set of regular files without ever
@@ -450,9 +451,9 @@ BOOL CFilesWindow::TryUnicodeMultiFileTransfer(CActionType type, CFilesWindow* t
     if (type == atCopy && RefuseUnicodeFileCopyWithSavedFilters(HWindow, L"Unicode batch transfer"))
         return TRUE;
 
-    const bool copyWithoutADS = type == atCopy && SavedUnicodeCopyIgnoresADS();
-    const bool protectCopyTarget = copyWithoutADS && !useWorker;
-    useWorker = useWorker || copyWithoutADS;
+    const bool copyOptionsNeedWorker = type == atCopy && SavedUnicodeCopyRequiresWorker();
+    const bool protectCopyTarget = copyOptionsNeedWorker && !useWorker;
+    useWorker = useWorker || copyOptionsNeedWorker;
 
     const std::wstring prompt =
         std::wstring(type == atCopy ? L"Copy " : L"Move ") +
@@ -581,7 +582,7 @@ BOOL CFilesWindow::TryUnicodeMultiFileTransfer(CActionType type, CFilesWindow* t
             script->CopySecurity = criteria.CopySecurity;
             script->OverwriteOlder = FALSE; // preflight rejects all existing targets
             script->StartOnIdle = criteria.StartOnIdle;
-            if (criteria.UseSpeedLimit)
+            if (criteria.UseSpeedLimit && criteria.SpeedLimit != 0)
                 script->SetSpeedLimit(TRUE, criteria.SpeedLimit);
             script->UnicodeCopyNotificationPath = targetPanelPath;
 
@@ -791,9 +792,8 @@ BOOL CFilesWindow::TryUnicodeSingleFileTransfer(CActionType type, CFilesWindow* 
     const ULONGLONG fileSize =
         (static_cast<ULONGLONG>(attributes.nFileSizeHigh) << 32) |
         attributes.nFileSizeLow;
-    const bool copyWithoutADS = type == atCopy && SavedUnicodeCopyIgnoresADS();
-    const bool protectCopyTarget = copyWithoutADS && fileSize <= MaxSynchronousTransferBytes;
-    const bool useWorker = type == atCopy && (fileSize > MaxSynchronousTransferBytes || copyWithoutADS);
+    const bool useWorker = type == atCopy && fileSize > MaxSynchronousTransferBytes;
+    const bool protectCopyTarget = !useWorker && type == atCopy && SavedUnicodeCopyRequiresWorker();
     const bool largeMoveMayNeedWorker =
         type == atMove && fileSize > MaxSynchronousTransferBytes;
     // A same-volume F6 move is a metadata rename, not a byte copy. The
@@ -868,7 +868,7 @@ BOOL CFilesWindow::TryUnicodeSingleFileTransfer(CActionType type, CFilesWindow* 
         currentTargetAttributes == INVALID_FILE_ATTRIBUTES ||
         (currentTargetAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0 ||
         (currentTargetAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 ||
-        (type == atCopy && !useWorker &&
+        (type == atCopy && !useWorker && !protectCopyTarget &&
          ((static_cast<ULONGLONG>(currentAttributes.nFileSizeHigh) << 32) |
           currentAttributes.nFileSizeLow) > MaxSynchronousTransferBytes))
     {
@@ -899,7 +899,7 @@ BOOL CFilesWindow::TryUnicodeSingleFileTransfer(CActionType type, CFilesWindow* 
             script->CopySecurity = criteria.CopySecurity;
             script->OverwriteOlder = !protectCopyTarget && criteria.OverwriteOlder;
             script->StartOnIdle = criteria.StartOnIdle;
-            if (criteria.UseSpeedLimit)
+            if (criteria.UseSpeedLimit && criteria.SpeedLimit != 0)
                 script->SetSpeedLimit(TRUE, criteria.SpeedLimit);
             script->UnicodeCopyNotificationPath = targetPanelPath;
             if (!PrepareUnicodeFileCopy(script.get(), source, destination, currentAttributes,
@@ -935,7 +935,7 @@ BOOL CFilesWindow::TryUnicodeSingleFileTransfer(CActionType type, CFilesWindow* 
             return TRUE;
         }
     };
-    if (useWorker)
+    if (useWorker || protectCopyTarget)
         return startWideWorker();
 
     // Refresh may be delayed until the operation completes. All filesystem

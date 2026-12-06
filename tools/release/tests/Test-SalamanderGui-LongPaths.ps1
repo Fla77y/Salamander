@@ -35,6 +35,7 @@ param(
     [switch]$ShortUnicodeTransferOnly,
     [switch]$SavedUnicodeCopyFilter,
     [switch]$SavedUnicodeIgnoreAds,
+    [switch]$SavedUnicodeCopySpeed,
     [ValidateSet('EmptyStream','DataStream','NoStream')][string]$CrossVolumeAdsCase,
     [switch]$CrossVolumeRecursiveRefusal,
     [switch]$CrossVolumeRecursiveMove,
@@ -134,6 +135,10 @@ if ($SavedUnicodeCopyFilter -and (-not $IsolatedConfiguration -or -not $ShortUni
 if ($SavedUnicodeIgnoreAds -and
     (-not $IsolatedConfiguration -or -not $ShortUnicodeMultiSelectOnly -or $SavedUnicodeCopyFilter)) {
     throw 'Saved Ignore ADS requires its own isolated short Unicode transfer scenario.'
+}
+if ($SavedUnicodeCopySpeed -and (-not $IsolatedConfiguration -or -not $ShortUnicodeMultiSelectOnly -or
+    $SavedUnicodeCopyFilter -or $SavedUnicodeIgnoreAds)) {
+    throw 'Saved copy speed requires its own isolated short Unicode transfer scenario.'
 }
 if ($VerifyRecycleRestore -and -not $ShortUnicodeRecycleOnly) {
     throw '-VerifyRecycleRestore requires -ShortUnicodeRecycleOnly.'
@@ -2810,6 +2815,15 @@ function Initialize-IsolatedGuiConfiguration {
         $copyOptions = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey(
             $testConfigurationKey + '\Config0\Configuration\Copy Move Options\1')
         try { $copyOptions.SetValue('Ignore ADS', 1, [Microsoft.Win32.RegistryValueKind]::DWord) }
+        finally { $copyOptions.Dispose() }
+    }
+    if ($SavedUnicodeCopySpeed) {
+        $copyOptions = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey(
+            $testConfigurationKey + '\Config0\Configuration\Copy Move Options\1')
+        try {
+            $copyOptions.SetValue('Use Speed Limit', 1, [Microsoft.Win32.RegistryValueKind]::DWord)
+            $copyOptions.SetValue('Speed Limit', 128KB, [Microsoft.Win32.RegistryValueKind]::DWord)
+        }
         finally { $copyOptions.Dispose() }
     }
 }
@@ -5745,6 +5759,70 @@ try {
         Assert-True (Test-Content (Join-Path $copiedDirectory 'child.txt')) 'F6 retains independent F5 copy'
         $passed = $true
         Write-Host 'PASS: Unicode F2 directory rename preserves nested contents.'
+        return
+    }
+
+    if ($SavedUnicodeCopySpeed) {
+        $preparedBytes = @{}
+        $preparedBytes[$utfName] = [Text.Encoding]::UTF8.GetBytes('Unicode-東京-' * 55000)
+        $preparedBytes[$secondName] = [Text.Encoding]::ASCII.GetBytes('ASCII-control-' * 55000)
+        $writeTime = [DateTime]::new(2020, 1, 2, 3, 4, 6, [DateTimeKind]::Utc)
+        foreach ($name in $preparedBytes.Keys) {
+            $file = Join-Path $source $name
+            [IO.File]::WriteAllBytes($file, $preparedBytes[$name])
+            [IO.File]::SetLastWriteTimeUtc($file, $writeTime)
+            Assert-True ([IO.FileInfo]::new($file).Length -lt 1MB) 'Saved copy speed fixture uses small files'
+        }
+
+        $scenarios = @(
+            @{ Destination = $destination; Names = @($utfName); Prompt = 'Copy the Unicode file' }
+            @{ Destination = $moveDir; Names = @($utfName, $secondName); Prompt = 'Copy 2 selected Unicode/ASCII disk files' }
+        )
+        foreach ($case in $scenarios) {
+            Send-Keys '{TAB}'
+            Go-ToPath $case.Destination
+            Send-Keys '{TAB}'
+            Assert-True ((Read-PanelPath) -ceq $source) 'Saved copy speed source panel verified'
+            if ($case.Names.Count -eq 1) {
+                Focus-DirectoryRow -Name $utfName
+                Assert-True ((Read-FocusedFullname) -ceq $unicodeShortFile) 'Saved copy speed source identity verified'
+            } else {
+                Select-TwoRegularFiles -ExpectedNames $case.Names
+            }
+
+            Send-Keys '{F5}'
+            Wait-Until { (Get-TestDialog) -match $case.Prompt } 'saved copy speed F5 confirmation'
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            Send-Keys '{ENTER}'
+            $worker = @{ Window = [IntPtr]::Zero }
+            $firstTarget = Join-Path $case.Destination $utfName
+            Wait-Until {
+                $worker.Window = [SalamanderGuiNative]::FindOwnedDialogControl([uint32]$process.Id, 158, $null)
+                $worker.Window -ne [IntPtr]::Zero -or
+                    ([IO.File]::Exists($firstTarget) -and [IO.File]::GetLastWriteTimeUtc($firstTarget) -eq $writeTime)
+            } 'small copy starts the worker or completes without it'
+            Assert-True ($worker.Window -ne [IntPtr]::Zero) 'Saved copy speed uses the verified progress worker'
+            $totalBytes = 0
+            foreach ($name in $case.Names) {
+                $copied = Join-Path $case.Destination $name
+                Wait-Until {
+                    [IO.File]::Exists($copied) -and [IO.File]::GetLastWriteTimeUtc($copied) -eq $writeTime
+                } "limited F5 copied $name" -TimeoutSecondsOverride 35
+                $bytes = $preparedBytes[$name]
+                $totalBytes += $bytes.Length
+                Assert-True ([Linq.Enumerable]::SequenceEqual[byte](
+                    [IO.File]::ReadAllBytes($copied), [byte[]]$bytes)) 'Limited F5 preserves destination bytes'
+                Assert-True ([Linq.Enumerable]::SequenceEqual[byte](
+                    [IO.File]::ReadAllBytes((Join-Path $source $name)), [byte[]]$bytes)) 'Limited F5 preserves source bytes'
+            }
+            $clock.Stop()
+            # Allow for worker startup and one transfer packet at either end of the observation.
+            $minimumSeconds = $totalBytes / 128KB - 2
+            Assert-True ($clock.Elapsed.TotalSeconds -ge $minimumSeconds) 'Saved copy speed limits the observed transfer rate'
+            Write-Host ("PASS: limited {0} bytes in {1:F2} seconds" -f $totalBytes, $clock.Elapsed.TotalSeconds)
+        }
+
+        $passed = $true
         return
     }
 
