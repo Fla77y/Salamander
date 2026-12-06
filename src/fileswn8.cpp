@@ -589,7 +589,7 @@ BOOL CFilesWindow::TryUnicodeMultiFileTransfer(CActionType type, CFilesWindow* t
             {
                 if (!PrepareUnicodeFileCopy(
                         script.get(), item.source, item.destination,
-                        item.attributes, copyWithoutADS,
+                        item.attributes, type == atMove ? FALSE : criteria.IgnoreADS,
                         error, type == atMove,
                         &item.sourceIdentity, protectCopyTarget))
                 {
@@ -903,7 +903,8 @@ BOOL CFilesWindow::TryUnicodeSingleFileTransfer(CActionType type, CFilesWindow* 
                 script->SetSpeedLimit(TRUE, criteria.SpeedLimit);
             script->UnicodeCopyNotificationPath = targetPanelPath;
             if (!PrepareUnicodeFileCopy(script.get(), source, destination, currentAttributes,
-                                        copyWithoutADS, error, type == atMove,
+                                        type == atMove ? FALSE : criteria.IgnoreADS,
+                                        error, type == atMove,
                                         &sourceIdentity, protectCopyTarget))
             {
                 MessageBoxW(HWindow, GetErrorTextW(error), L"Unicode copy", MB_OK | MB_ICONWARNING);
