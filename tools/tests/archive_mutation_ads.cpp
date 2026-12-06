@@ -109,9 +109,15 @@ bool SameIdentity(const BY_HANDLE_FILE_INFORMATION& a, const BY_HANDLE_FILE_INFO
 void WriteStream(const fs::path& path, const std::string& bytes)
 {
     Handle h;
+    // CREATE_NEW can report the existing base file for an absent ADS.
+    // OPEN_ALWAYS avoids that ambiguity and never truncates an existing stream.
+    SetLastError(ERROR_SUCCESS);
     h.Value = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr,
-        CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
-    Require(h.Value != INVALID_HANDLE_VALUE, "cannot create named stream");
+        OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    const DWORD openError = GetLastError();
+    if (h.Value == INVALID_HANDLE_VALUE || openError != ERROR_SUCCESS)
+        throw std::runtime_error("cannot create a new named stream (Win32 " +
+            std::to_string(openError) + ")");
     DWORD written = 0;
     Require(WriteFile(h.Value, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr) &&
         written == bytes.size(), "named stream write failed");
