@@ -952,8 +952,8 @@ BOOL CFilesWindow::TryUnicodeSingleFileTransfer(CActionType type, CFilesWindow* 
         if (crossVolumeCopyAttempted)
             swprintf_s(detail, _countof(detail),
                        L"Cross-volume Unicode move failed (Win32 error %lu). "
-                       L"Check both locations: the verified destination copy "
-                       L"may exist even if deletion of the source failed. "
+                       L"Check both locations: a destination copy may exist "
+                       L"even though the source was retained. "
                        L"No existing destination was overwritten.", error);
         else
             swprintf_s(detail, _countof(detail),

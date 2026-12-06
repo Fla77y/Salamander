@@ -562,7 +562,7 @@ inline bool CompareMoveBytes(HANDLE source, HANDLE target, ULONGLONG remaining,
 }
 } // namespace UnicodeFileOperationsDetail
 
-// Finalize a background Unicode F6 copy only if the original and published
+// Finalize a Unicode F6 copy only if the original and published
 // target are still the exact files observed by the worker. Lock both regular
 // files against writes/deletion while comparing their main and named streams,
 // and mark the original for deletion by the same verified handle.

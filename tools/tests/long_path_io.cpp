@@ -84,11 +84,13 @@ DWORD CALLBACK ProbeCopyHandles(LARGE_INTEGER, LARGE_INTEGER, LARGE_INTEGER, LAR
     return PROGRESS_CONTINUE;
 }
 // Use a different byte pattern in each chunk to detect misplaced blocks.
-bool CheckTransferPayload(const std::wstring& path, ULONGLONG size, bool write)
+bool CheckTransferPayload(const std::wstring& path, ULONGLONG size, bool write, bool namedStream = false)
 {
+    const DWORD createMode = namedStream ? CREATE_ALWAYS : CREATE_NEW;
+    const DWORD flags = namedStream ? FILE_ATTRIBUTE_NORMAL :
+        FILE_FLAG_SEQUENTIAL_SCAN | FILE_FLAG_OPEN_REPARSE_POINT;
     const HANDLE file = CreateFileW(path.c_str(), write ? GENERIC_WRITE : GENERIC_READ,
-        FILE_SHARE_READ, nullptr, write ? CREATE_NEW : OPEN_EXISTING,
-        FILE_FLAG_SEQUENTIAL_SCAN | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        FILE_SHARE_READ, nullptr, write ? createMode : OPEN_EXISTING, flags, nullptr);
     if (file == INVALID_HANDLE_VALUE)
         return false;
     const std::unique_ptr<void, decltype(&CloseHandle)> closeFile(file, CloseHandle);
@@ -111,6 +113,54 @@ bool CheckTransferPayload(const std::wstring& path, ULONGLONG size, bool write)
     }
     LARGE_INTEGER actualSize{};
     return GetFileSizeEx(file, &actualSize) && static_cast<ULONGLONG>(actualSize.QuadPart) == size;
+}
+
+bool TestSynchronousMove_WhenSourceSizeChanged_KeepsBothFiles(
+    const std::wstring& sourceDirectory, const std::wstring& targetDirectory)
+{
+    // Arrange: keep the file identity but change its size after the snapshot
+    // carried through the copy-and-delete path.
+    const std::wstring leaf = L"sync-f6-\u6771\u4EAC-\U0001F600.bin";
+    const auto source = sourceDirectory + L"\\" + leaf;
+    const auto target = targetDirectory + L"\\" + leaf;
+    std::wstring sourceExtended, targetExtended;
+    Salamander::Utf16DiskPath ownedSource, ownedTarget;
+    DWORD error = ERROR_SUCCESS;
+    BY_HANDLE_FILE_INFORMATION sourceId{};
+    if (!Convert(source, sourceExtended) || !Convert(target, targetExtended) ||
+        !OwnPath(source, ownedSource) || !OwnPath(target, ownedTarget) ||
+        !CheckTransferPayload(sourceExtended, 1, true) ||
+        !Salamander::TryReadUnicodeRegularFileIdentity(ownedSource, sourceId, error))
+        return false;
+
+    const HANDLE change = CreateFileW(sourceExtended.c_str(), GENERIC_WRITE, 0,
+        nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (change == INVALID_HANDLE_VALUE)
+        return false;
+    const bool truncated = SetEndOfFile(change) != FALSE;
+    CloseHandle(change);
+    if (!truncated)
+        return false;
+
+    BY_HANDLE_FILE_INFORMATION changedId{};
+    const HANDLE lock = Salamander::OpenUnicodeClipboardSource(
+        sourceExtended, DROPEFFECT_COPY, changedId, error, true);
+    if (lock == INVALID_HANDLE_VALUE)
+        return false;
+    const bool sameFileChangedSize =
+        Salamander::UnicodeFileOperationsDetail::IsSameRegularFile(sourceId, changedId) &&
+        changedId.nFileSizeHigh == 0 && changedId.nFileSizeLow == 0;
+
+    // Act.
+    const bool moved = sameFileChangedSize && Salamander::MoveUnicodeClipboardFileByCopy(
+        ownedSource, ownedTarget, sourceId, error);
+    CloseHandle(lock);
+
+    // Assert: the copy was published, but the original was not retired.
+    return sameFileChangedSize && !moved && error == ERROR_FILE_INVALID &&
+           CheckTransferPayload(sourceExtended, 0, false) &&
+           CheckTransferPayload(targetExtended, 0, false) &&
+           DeleteFileW(targetExtended.c_str()) && DeleteFileW(sourceExtended.c_str());
 }
 
 bool TestCrossVolumeTransferSize(const std::wstring& sourceDirectory,
@@ -614,6 +664,10 @@ int main()
         !MoveFileW(secondCopy.c_str(), extendedDistinct.c_str()) ||
         !CopyFileW(extendedDistinct.c_str(), secondCopy.c_str(), TRUE))
         return Fail("move both cut files and restore the test fixtures");
+
+    if (!TestSynchronousMove_WhenSourceSizeChanged_KeepsBothFiles(current, pastePath))
+        return Fail("synchronous F6 keeps the source and published copy when the captured size differs");
+    std::puts("PASS: synchronous F6 retains the changed source and published copy");
 
     const auto emptySourcePath = current + L"\\empty_\U0001F600.txt";
     const auto emptyTargetPath = extendedPaste + L"\\empty_\U0001F600.txt";
@@ -1342,11 +1396,18 @@ int main()
             GetFileInformationByHandle(otherDirectoryHandle, &otherDirectoryInfo) &&
             (otherDirectoryInfo.dwFileAttributes &
                 (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) == FILE_ATTRIBUTE_DIRECTORY;
+        DWORD sourceVolumeFlags = 0, destinationVolumeFlags = 0;
+        const bool gotStreamCapabilities =
+            GetVolumeInformationByHandleW(sourceDirectoryHandle, nullptr, 0, nullptr, nullptr,
+                                          &sourceVolumeFlags, nullptr, 0) &&
+            GetVolumeInformationByHandleW(otherDirectoryHandle, nullptr, 0, nullptr, nullptr,
+                                          &destinationVolumeFlags, nullptr, 0);
         const std::wstring sourceVolume = Salamander::UnicodeClipboardVolumeName(sourceDirectoryHandle);
         const std::wstring destinationVolumeName = Salamander::UnicodeClipboardVolumeName(otherDirectoryHandle);
         CloseHandle(sourceDirectoryHandle);
         CloseHandle(otherDirectoryHandle);
-        if (!otherIsPlainDirectory || sourceVolume.empty() || destinationVolumeName.empty() ||
+        if (!otherIsPlainDirectory || !gotStreamCapabilities ||
+            sourceVolume.empty() || destinationVolumeName.empty() ||
             CompareStringOrdinal(sourceVolume.c_str(), -1, destinationVolumeName.c_str(), -1, TRUE) == CSTR_EQUAL)
             return Fail("test destination must be a real directory on a different volume");
 
@@ -1374,6 +1435,16 @@ int main()
         };
         if (!writePayload(crossVolumeSourceExtended, movedPayload, sizeof(movedPayload)))
             return Fail("create source on first volume");
+        constexpr wchar_t namedStream[] = L":note-\u6771\u4EAC";
+        constexpr wchar_t emptyStream[] = L":empty";
+        const bool testStreams = (sourceVolumeFlags & destinationVolumeFlags & FILE_NAMED_STREAMS) != 0;
+        if (testStreams &&
+            (!CheckTransferPayload(crossVolumeSourceExtended + namedStream, 83, true, true) ||
+             !CheckTransferPayload(crossVolumeSourceExtended + emptyStream, 0, true, true)))
+            return Fail("prepare nonempty and empty streams for the synchronous cross-volume move");
+        if (!testStreams)
+            std::puts("SKIP: cross-volume synchronous F6 stream preservation requires two ADS-capable volumes");
+
         // Act / Assert: the same W-only clipboard transfer primitive used by
         // the F6 cross-volume fallback must publish exact bytes, then remove
         // the original. No ACP string is involved.
@@ -1395,8 +1466,14 @@ int main()
                                bytesRead == sizeof(movedPayload) &&
                                memcmp(actualBytes, movedPayload, sizeof(movedPayload)) == 0;
         CloseHandle(moved);
+        if (testStreams &&
+            (!CheckTransferPayload(crossVolumeTargetExtended + namedStream, 83, false, true) ||
+             !CheckTransferPayload(crossVolumeTargetExtended + emptyStream, 0, false, true)))
+            return Fail("verify nonempty and empty streams on the synchronous move target");
         if (!identical || !DeleteFileW(crossVolumeTargetExtended.c_str()))
             return Fail("verify moved bytes and clean own target");
+        if (testStreams)
+            std::puts("PASS: synchronous F6 preserves nonempty and empty streams across volumes");
 
         // Two selected Unicode files must move across volumes without
         // accepting an ACP alias or leaving a source copy. The complete
