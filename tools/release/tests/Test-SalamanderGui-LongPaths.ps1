@@ -33,6 +33,7 @@ param(
     [switch]$PluginLoadSmokeOnly,
     [switch]$WicViewerVerified,
     [switch]$ShortUnicodeTransferOnly,
+    [switch]$SavedUnicodeCopyFilter,
     [ValidateSet('EmptyStream','DataStream','NoStream')][string]$CrossVolumeAdsCase,
     [switch]$CrossVolumeRecursiveRefusal,
     [switch]$CrossVolumeRecursiveMove,
@@ -125,6 +126,9 @@ if ($IsolatedConfiguration) {
         $existingTestKey.Dispose()
         throw 'Refusing to reuse an existing test configuration namespace.'
     }
+}
+if ($SavedUnicodeCopyFilter -and (-not $IsolatedConfiguration -or -not $ShortUnicodeMultiSelectOnly)) {
+    throw 'Saved Unicode copy filters require -IsolatedConfiguration and -ShortUnicodeMultiSelectOnly.'
 }
 if ($VerifyRecycleRestore -and -not $ShortUnicodeRecycleOnly) {
     throw '-VerifyRecycleRestore requires -ShortUnicodeRecycleOnly.'
@@ -2787,6 +2791,16 @@ function Initialize-IsolatedGuiConfiguration {
         }
     }
     finally { $languageKey.Dispose() }
+
+    if ($SavedUnicodeCopyFilter) {
+        $filterKey = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey(
+            $testConfigurationKey + '\Config0\Configuration\Copy Move Options\1')
+        try {
+            $filterKey.SetValue('Use Name Masks', 1, [Microsoft.Win32.RegistryValueKind]::DWord)
+            $filterKey.SetValue('Name Masks', '*.excluded-test-extension', [Microsoft.Win32.RegistryValueKind]::String)
+        }
+        finally { $filterKey.Dispose() }
+    }
 }
 
 function Wait-Until {
@@ -5720,6 +5734,39 @@ try {
         Assert-True (Test-Content (Join-Path $copiedDirectory 'child.txt')) 'F6 retains independent F5 copy'
         $passed = $true
         Write-Host 'PASS: Unicode F2 directory rename preserves nested contents.'
+        return
+    }
+
+    if ($SavedUnicodeCopyFilter) {
+        # Use the same short Unicode fixture as the default-copy test.
+        Send-Keys '{TAB}'
+        Go-ToPath $destination
+        Send-Keys '{TAB}'
+        Assert-True ((Read-PanelPath) -ceq $source) 'Saved F5 filter source panel verified'
+        Focus-DirectoryRow -Name $utfName
+        Assert-True ((Read-FocusedFullname) -ceq $unicodeShortFile) 'Saved F5 filter source identity verified'
+
+        foreach ($scope in @('single file', 'two files')) {
+            if ($scope -eq 'two files') {
+                Select-TwoRegularFiles -ExpectedNames @($utfName, $secondName)
+            }
+            Send-Keys '{F5}'
+            $observed = @{ Dialog = $null }
+            Wait-Until {
+                $observed.Dialog = Get-TestDialog
+                -not [string]::IsNullOrEmpty($observed.Dialog)
+            } "Unicode F5 saved filter ($scope)"
+            if ($observed.Dialog -notmatch 'saved transfer filters still require the legacy name engine') {
+                throw "F5 ignored saved exclusion mask ($scope). Observed dialog: $($observed.Dialog)"
+            }
+            Send-Keys '{ENTER}'
+            Wait-Until { [string]::IsNullOrEmpty((Get-TestDialog)) } "F5 filter dialog dismissed ($scope)"
+            Assert-True (Test-Content $unicodeShortFile) "Masked F5 keeps source Unicode bytes ($scope)"
+            Assert-True ([Linq.Enumerable]::SequenceEqual[byte](
+                [IO.File]::ReadAllBytes((Join-Path $source $secondName)), $secondBytes)) "Masked F5 keeps ASCII control bytes ($scope)"
+            Assert-True (@([IO.Directory]::GetFileSystemEntries($destination)).Count -eq 0) "Masked F5 publishes no destination entries ($scope)"
+        }
+        $passed = $true
         return
     }
 

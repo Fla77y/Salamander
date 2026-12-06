@@ -4,7 +4,7 @@
 [CmdletBinding()]
 param(
     [ValidateSet('Debug','Release')][string]$Configuration = 'Release',
-    [Parameter(Mandatory)][ValidateSet('History','Clipboard','RecycleFile','RecycleDirectory','PermanentDirectoryDelete')][string]$Scenario
+    [Parameter(Mandatory)][ValidateSet('History','Clipboard','RecycleFile','RecycleDirectory','PermanentDirectoryDelete','SavedUnicodeCopyFilter')][string]$Scenario
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -18,9 +18,10 @@ $mode = switch ($Scenario) {
     RecycleFile { '-LongRecycleOnly' }
     RecycleDirectory { '-LongRecycleDirectoryOnly' }
     PermanentDirectoryDelete { '-TemporaryDirectoryDeletionOnly' }
+    SavedUnicodeCopyFilter { '-ShortUnicodeMultiSelectOnly'; '-SavedUnicodeCopyFilter' }
 }
 $binary = & (Join-Path $PSScriptRoot 'Build-IsolatedGuiTest.ps1') -Configuration $Configuration -OutputName 'isolated-long-paths'
-& pwsh -Sta -NoProfile -File (Join-Path $PSScriptRoot 'Test-SalamanderGui-LongPaths.ps1') -SalamanderExe $binary -IsolatedConfiguration $mode
+& pwsh -Sta -NoProfile -File (Join-Path $PSScriptRoot 'Test-SalamanderGui-LongPaths.ps1') -SalamanderExe $binary -IsolatedConfiguration @mode
 if ($LASTEXITCODE -ne 0) { throw "Isolated long-path $Configuration $Scenario failed." }
 if (@(Get-Process salamand -ErrorAction SilentlyContinue).Count -ne 0) {
     throw 'Salamander process still running after isolated long-path scenario.'

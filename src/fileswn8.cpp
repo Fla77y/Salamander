@@ -287,6 +287,17 @@ BOOL CFilesWindow::TryUnicodeSingleFileDelete()
     return TRUE;
 }
 
+static bool RefuseUnicodeFileCopyWithSavedFilters(HWND window, const wchar_t* title)
+{
+    const CCriteriaData* criteria = CopyMoveOptions.Get();
+    if (criteria == NULL || (!criteria->UseMasks && !criteria->UseAdvanced))
+        return false;
+
+    MessageBoxW(window, L"The saved transfer filters still require the legacy name engine. "
+                        L"No files were changed.", title, MB_OK | MB_ICONWARNING);
+    return true;
+}
+
 // Handles a small, explicitly selected set of regular files without ever
 // passing an ACP alias to the legacy transfer engine. The entire selection
 // and all destinations are preflighted before any filesystem change.
@@ -429,6 +440,9 @@ BOOL CFilesWindow::TryUnicodeMultiFileTransfer(CActionType type, CFilesWindow* t
             return FALSE; // no existing target may be overwritten
         transfers.push_back(std::move(item));
     }
+
+    if (type == atCopy && RefuseUnicodeFileCopyWithSavedFilters(HWindow, L"Unicode batch transfer"))
+        return TRUE;
 
     const std::wstring prompt =
         std::wstring(type == atCopy ? L"Copy " : L"Move ") +
@@ -779,6 +793,9 @@ BOOL CFilesWindow::TryUnicodeSingleFileTransfer(CActionType type, CFilesWindow* 
             resolvedName, error) != Salamander::UnicodePanelNameResult::Unique ||
         resolvedName != originalName)
         return FALSE;
+
+    if (type == atCopy && RefuseUnicodeFileCopyWithSavedFilters(HWindow, L"Unicode copy"))
+        return TRUE;
 
     const std::wstring prompt = std::wstring(
         type == atCopy ? L"Copy the Unicode file to the other panel?\n\n" :
