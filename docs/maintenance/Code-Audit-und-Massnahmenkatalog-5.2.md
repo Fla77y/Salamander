@@ -1236,6 +1236,8 @@ Im Audit wurden Archive weder heruntergeladen noch entpackt und keine Installer 
 
 ## AUD-WORKER-0003 – Synchrones Unicode-F5 berücksichtigt gespeicherte Filter und Kopieroptionen nicht
 
+**06.12.2026 – AUD-WORKER-0003, Teilmaßnahme Copy Attributes.** 5ea33c73c3ddb03f020b5ef18b9d4e38bdc1f4ca berücksichtigt die gespeicherte Attributübernahme bei kleinen regulären UTF-16-F5-Kopien. Auf NTFS erhält der vorhandene Worker die Komprimierung der Unicode-Datei und den unkomprimierten Zustand des ASCII-Kontrolleintrags. Einzel- und Mehrfachauswahl bestanden in Debug und Release x64. EFS und ACL-Übernahme benötigen separate Nachweise.
+
 **06.12.2026 – AUD-WORKER-0003, Teilmaßnahme Tempolimit.** 6d681854caec104ccf947c594e6dedf7005f3a0c reicht ein gespeichertes positives Tempolimit auch für kleine reguläre UTF-16-F5-Kopien an den vorhandenen Worker weiter. Überschreibschutz und die Entscheidung für gleichvolumiges F6 bleiben erhalten. Debug und Release x64 bestanden mit echten Worker-Dialogen, Einzeldatei und Mehrfachauswahl sowie unabhängiger Byteprüfung. Weitere gespeicherte Attribute, ACLs und Startbedingungen sind separat zu prüfen.
 
 **06.12.2026 – AUD-WORKER-0003, Teilmaßnahme Ignore ADS.** bd9dadf9d92211ad04071f508a1c3d0b78239ba0 berücksichtigt die gespeicherte ADS-Option für kleine Einzeldateien und Mehrfachauswahlen im UTF-16-F5-Pfad. Der vorhandene Worker kopiert den Hauptstrom und behält die Regel gegen Überschreiben beim Wechsel vom bisherigen synchronen Pfad bei. Der Gegenlauf auf abacc73e802a1219e18cf3f129b591a6197c6561 bestand in Debug und Release x64 einschließlich verspäteter Zielkollision. Die übrigen Optionsfälle und die Anwendung der Filter auf UTF-16-Namen bleiben offen.
