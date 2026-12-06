@@ -245,6 +245,11 @@ void Io_WhenUnicodeMoveStarts_RejectsOccupiedTargetAndConcurrentSourceWriter()
     assert(Io::OpenRaw(targetToken, GENERIC_WRITE, 0, nullptr,
         OPEN_ALWAYS, 0, nullptr) == INVALID_HANDLE_VALUE);
     assert(GetLastError() == ERROR_FILE_EXISTS);
+    assert(!Io::SetAttributes(targetToken, FILE_ATTRIBUTE_HIDDEN));
+    assert(GetLastError() == ERROR_FILE_EXISTS);
+    assert((GetFileAttributesW(Extended(fixture.Target).c_str()) & FILE_ATTRIBUTE_HIDDEN) == 0);
+    assert(!Io::Delete(targetToken));
+    assert(GetLastError() == ERROR_FILE_EXISTS);
     HANDLE readTarget = CreateFileW(Extended(fixture.Target).c_str(), GENERIC_READ,
         FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     assert(readTarget != INVALID_HANDLE_VALUE);
