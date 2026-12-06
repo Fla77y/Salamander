@@ -2,6 +2,8 @@
 
 Neuabgleich zum Stand `2f20520d66184ec6f5361d03833ba8364a0228c1`: Im Hauptkatalog sind [AUD-WORKER-0003](../Code-Audit-und-Massnahmenkatalog-5.2.md#aud-worker-0003) und [AUD-WORKER-0004](../Code-Audit-und-Massnahmenkatalog-5.2.md#aud-worker-0004) erfasst. Der Hintergrundabschluss verifiziert seit `6c2b6f8b` Haupt- und Nebenströme, wenn beide geöffneten Volumes ADS unterstützen. Die folgende Tabelle beschreibt den historisch geprüften Quellstand.
 
+**06.12.2026 – AUD-WORKER-0004.** In `432877febe67d83a87b9bc4be4ec3336a4e52eab` prüft der synchrone Unicode-F6-/Clipboard-Abschluss die Identitäten und Haupt-/Nebenströme mit derselben Funktion wie der Hintergrundworker. Windows x64 und Win32: Bei absichtlich veraltetem Größen-Snapshot bleiben Quelle und veröffentlichte Kopie erhalten. Auf zwei NTFS-Volumes blieben Hauptdaten sowie leere und gefüllte ADS am Ziel erhalten. Build des Hauptprogramms Debug und Release x64 PASS. FAT/exFAT, SMB und ein direkter GUI-Gegenlauf am neuen Stand bleiben offen.
+
 Stand `8c136b618abe727e92243bd215941afb40bbdbb2`. Dieser Prüfschnitt ergänzt UP-04, UP-05 und QA-01. Die Kontrollflussanalyse betrifft reguläre Dateien im nativen Diskpanel. Verzeichnisse, Archive, Plugin-Dateisysteme und der allgemeine Legacy-Move-Worker haben eigene Pfade.
 
 | Übergang | Beobachteter Vertrag | Prüfgrenze |

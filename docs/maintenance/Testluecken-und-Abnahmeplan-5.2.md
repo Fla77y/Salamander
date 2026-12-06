@@ -2356,6 +2356,8 @@ Technische Maßnahmen: [AUD-TEST-PICTVIEW-0001](Code-Audit-und-Massnahmenkatalog
 
 **05.12.2026 – AUD-WORKER-0004.** Für kleine synchrone F6-/Clipboard-Transfers fehlen Gegenläufe zu leeren und befüllten ADS auf streamlosen Zielen. Die statisch abweichende Quellfreigabe ist im Audit dokumentiert.
 
+**06.12.2026 – AUD-WORKER-0004.** In `432877febe67d83a87b9bc4be4ec3336a4e52eab` prüft der synchrone Unicode-F6-/Clipboard-Abschluss die Identitäten und Haupt-/Nebenströme mit derselben Funktion wie der Hintergrundworker. Windows x64 und Win32: Bei absichtlich veraltetem Größen-Snapshot bleiben Quelle und veröffentlichte Kopie erhalten. Auf zwei NTFS-Volumes blieben Hauptdaten sowie leere und gefüllte ADS am Ziel erhalten. Build des Hauptprogramms Debug und Release x64 PASS. FAT/exFAT, SMB und ein direkter GUI-Gegenlauf am neuen Stand bleiben offen.
+
 **05.12.2026 – `72d870e5afce16b5d774a7bd57a9796711e7cdd1`.** Reale 32-MiB-F5-Negativfälle Cancel, Collision und LockedSource in beiden x64-Varianten GREEN. Der Worker hinterließ bei Abbruch und Quellsperre kein Teilziel. Die abgebrochene Zielkollision erhielt vorhandene Bytes.
 
 **05.12.2026 – `1b5c376375f80deb0d3292384154c0631cd46f85`.** Je sechs physische NTFS-Zweivolumenfälle in x64/Win32 bestätigen `ERROR_CANCELLED`, beide vollständigen Dateien bei Abbruch vor Quelllöschung und den erfolgreichen Abschluss derselben Kopie. Kein GUI-Abbruchnachweis.
