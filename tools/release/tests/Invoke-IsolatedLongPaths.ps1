@@ -4,7 +4,7 @@
 [CmdletBinding()]
 param(
     [ValidateSet('Debug','Release')][string]$Configuration = 'Release',
-    [Parameter(Mandatory)][ValidateSet('History','Clipboard','RecycleFile','RecycleDirectory','PermanentDirectoryDelete')][string]$Scenario
+    [Parameter(Mandatory)][ValidateSet('History','Clipboard','RecycleFile','RecycleDirectory','PermanentDirectoryDelete','SavedUnicodeCopyFilter','SavedUnicodeIgnoreAds','SavedUnicodeCopySpeed','SavedUnicodeCopyAttributes','SavedUnicodeStartOnIdle')][string]$Scenario
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -12,15 +12,36 @@ $PSNativeCommandUseErrorActionPreference = $false
 if (@(Get-Process salamand -ErrorAction SilentlyContinue).Count -ne 0) {
     throw 'Close all existing Salamander instances; this runner never kills them.'
 }
+$additionalDriverOptions = @()
 $mode = switch ($Scenario) {
     History { '-LongNavigationHistoryOnly' }
     Clipboard { '-LongClipboardMoveOnly' }
     RecycleFile { '-LongRecycleOnly' }
     RecycleDirectory { '-LongRecycleDirectoryOnly' }
     PermanentDirectoryDelete { '-TemporaryDirectoryDeletionOnly' }
+    SavedUnicodeCopyFilter {
+        $additionalDriverOptions = @('-SavedUnicodeCopyFilter')
+        '-ShortUnicodeMultiSelectOnly'
+    }
+    SavedUnicodeIgnoreAds {
+        $additionalDriverOptions = @('-SavedUnicodeIgnoreAds')
+        '-ShortUnicodeMultiSelectOnly'
+    }
+    SavedUnicodeCopySpeed {
+        $additionalDriverOptions = @('-SavedUnicodeCopySpeed')
+        '-ShortUnicodeMultiSelectOnly'
+    }
+    SavedUnicodeCopyAttributes {
+        $additionalDriverOptions = @('-SavedUnicodeCopyAttributes')
+        '-ShortUnicodeMultiSelectOnly'
+    }
+    SavedUnicodeStartOnIdle {
+        $additionalDriverOptions = @('-SavedUnicodeStartOnIdle')
+        '-ShortUnicodeMultiSelectOnly'
+    }
 }
 $binary = & (Join-Path $PSScriptRoot 'Build-IsolatedGuiTest.ps1') -Configuration $Configuration -OutputName 'isolated-long-paths'
-& pwsh -Sta -NoProfile -File (Join-Path $PSScriptRoot 'Test-SalamanderGui-LongPaths.ps1') -SalamanderExe $binary -IsolatedConfiguration $mode
+& pwsh -Sta -NoProfile -File (Join-Path $PSScriptRoot 'Test-SalamanderGui-LongPaths.ps1') -SalamanderExe $binary -IsolatedConfiguration $mode @additionalDriverOptions
 if ($LASTEXITCODE -ne 0) { throw "Isolated long-path $Configuration $Scenario failed." }
 if (@(Get-Process salamand -ErrorAction SilentlyContinue).Count -ne 0) {
     throw 'Salamander process still running after isolated long-path scenario.'

@@ -1392,6 +1392,9 @@ int main()
             return Fail("open source and second-volume test directories");
         }
         BY_HANDLE_FILE_INFORMATION otherDirectoryInfo{};
+        DWORD targetVolumeFlags = 0;
+        const bool targetVolumeInspected = GetVolumeInformationByHandleW(
+            otherDirectoryHandle, nullptr, 0, nullptr, nullptr, &targetVolumeFlags, nullptr, 0) != FALSE;
         const bool otherIsPlainDirectory =
             GetFileInformationByHandle(otherDirectoryHandle, &otherDirectoryInfo) &&
             (otherDirectoryInfo.dwFileAttributes &
@@ -1406,8 +1409,12 @@ int main()
         const std::wstring destinationVolumeName = Salamander::UnicodeClipboardVolumeName(otherDirectoryHandle);
         CloseHandle(sourceDirectoryHandle);
         CloseHandle(otherDirectoryHandle);
+<<<<<<< HEAD
         if (!otherIsPlainDirectory || !gotStreamCapabilities ||
             sourceVolume.empty() || destinationVolumeName.empty() ||
+=======
+        if (!targetVolumeInspected || !otherIsPlainDirectory || sourceVolume.empty() || destinationVolumeName.empty() ||
+>>>>>>> ab354b1cfff88468258ceed285f8d22d6a162783
             CompareStringOrdinal(sourceVolume.c_str(), -1, destinationVolumeName.c_str(), -1, TRUE) == CSTR_EQUAL)
             return Fail("test destination must be a real directory on a different volume");
 
@@ -1424,9 +1431,10 @@ int main()
             return Fail("prepare unique cross-volume Unicode names");
 
         const char movedPayload[] = "exact cross-volume UTF-16 payload";
-        auto writePayload = [&](const std::wstring& path, const char* bytes, DWORD count) -> bool {
+        auto writePayload = [](const std::wstring& path, const char* bytes, DWORD count,
+                               DWORD disposition = CREATE_NEW) -> bool {
             HANDLE h = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr,
-                                   CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+                                   disposition, FILE_ATTRIBUTE_NORMAL, nullptr);
             if (h == INVALID_HANDLE_VALUE) return false;
             DWORD written = 0;
             const bool ok = WriteFile(h, bytes, count, &written, nullptr) && written == count;
@@ -1566,6 +1574,77 @@ int main()
             !DeleteFileW(crossVolumeTargetExtended.c_str()))
             return Fail("cross-volume no-overwrite must preserve both file identities");
         std::puts("PASS: real two-volume Unicode move, exact bytes and no-overwrite");
+
+        // Exercise the real synchronous F6/clipboard move, not just the
+        // background finalizer. A zero-byte ADS is still part of the file.
+        // On a streamless destination no successful move may discard it.
+        if (hasNamedStreams)
+        {
+            const bool targetHasStreams = (targetVolumeFlags & FILE_NAMED_STREAMS) != 0;
+            const std::wstring sourceStream = crossVolumeSourceExtended + L":\u76E3\u67FB";
+            const std::wstring targetStream = crossVolumeTargetExtended + L":\u76E3\u67FB";
+            const char crossVolumeStreamPayload[] = "independent named stream";
+            const auto matchesPayload = [](const std::wstring& path, const char* expected, DWORD count) {
+                const HANDLE handle = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ,
+                    nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+                if (handle == INVALID_HANDLE_VALUE)
+                    return false;
+                const std::unique_ptr<void, decltype(&CloseHandle)> closeFile(handle, CloseHandle);
+                std::vector<char> actual(static_cast<std::size_t>(count) + 1);
+                DWORD read = 0;
+                return ReadFile(handle, actual.data(), count + 1, &read, nullptr) &&
+                    read == count && (count == 0 || memcmp(actual.data(), expected, count) == 0);
+            };
+            for (const DWORD streamSize : {0UL, static_cast<DWORD>(sizeof(crossVolumeStreamPayload))})
+            {
+                // Arrange: the base file is new and test-owned. CREATE_NEW
+                // can report that base as existing when opening a named stream.
+                if (!writePayload(crossVolumeSourceExtended, movedPayload, sizeof(movedPayload)) ||
+                    !writePayload(sourceStream, crossVolumeStreamPayload, streamSize, CREATE_ALWAYS))
+                    return Fail("prepare synchronous cross-volume named-stream source");
+
+                // Act: same route used by small F6 moves and clipboard cut/paste.
+                completed = 0;
+                const bool movedWithStream = Salamander::TryTransferUnicodeClipboardFiles(
+                    {crossSource}, otherDirectory, DROPEFFECT_MOVE, completed, operationError);
+
+                // Assert: either every stream survives, or the original stays.
+                if (targetHasStreams)
+                {
+                    if (!movedWithStream || completed != 1 || operationError != ERROR_SUCCESS ||
+                        GetFileAttributesW(crossVolumeSourceExtended.c_str()) != INVALID_FILE_ATTRIBUTES ||
+                        GetLastError() != ERROR_FILE_NOT_FOUND ||
+                        !matchesPayload(crossVolumeTargetExtended, movedPayload, sizeof(movedPayload)) ||
+                        !matchesPayload(targetStream, crossVolumeStreamPayload, streamSize))
+                        return Fail("synchronous cross-volume move must preserve main and named streams");
+                }
+                else
+                {
+                    if (movedWithStream || completed != 0 || operationError == ERROR_SUCCESS ||
+                        !matchesPayload(crossVolumeSourceExtended, movedPayload, sizeof(movedPayload)) ||
+                        !matchesPayload(sourceStream, crossVolumeStreamPayload, streamSize))
+                        return Fail("synchronous streamless move must retain the exact source and its ADS");
+                    if (!DeleteFileW(crossVolumeSourceExtended.c_str()))
+                        return Fail("clean verified synchronous streamless source");
+                }
+                // A failed move can retain a published copy; do not require
+                // rollback of that copy. Only clean this test's known name.
+                if (GetFileAttributesW(crossVolumeTargetExtended.c_str()) != INVALID_FILE_ATTRIBUTES)
+                {
+                    if (!matchesPayload(crossVolumeTargetExtended, movedPayload, sizeof(movedPayload)) ||
+                        !DeleteFileW(crossVolumeTargetExtended.c_str()))
+                        return Fail("verify and clean synchronous cross-volume target");
+                }
+                else if (GetLastError() != ERROR_FILE_NOT_FOUND)
+                    return Fail("inspect synchronous cross-volume target after move");
+            }
+            std::puts(targetHasStreams
+                ? "PASS: synchronous cross-volume F6 preserves empty and populated ADS"
+                : "PASS: synchronous cross-volume F6 refuses loss of empty and populated ADS");
+        }
+        else
+            std::puts("SKIP: synchronous cross-volume ADS tests require an ADS-capable source");
+
         for (const DWORD sizeMiB : {0UL, 1UL, 16UL, 17UL, 32UL, 33UL})
         {
             if (!TestCrossVolumeTransferSize(current, otherRoot, sizeMiB))

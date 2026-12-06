@@ -287,6 +287,25 @@ BOOL CFilesWindow::TryUnicodeSingleFileDelete()
     return TRUE;
 }
 
+static bool RefuseUnicodeFileCopyWithSavedFilters(HWND window, const wchar_t* title)
+{
+    const CCriteriaData* criteria = CopyMoveOptions.Get();
+    if (criteria == NULL || (!criteria->UseMasks && !criteria->UseAdvanced))
+        return false;
+
+    MessageBoxW(window, L"The saved transfer filters still require the legacy name engine. "
+                        L"No files were changed.", title, MB_OK | MB_ICONWARNING);
+    return true;
+}
+
+static bool SavedUnicodeCopyRequiresWorker()
+{
+    const CCriteriaData* criteria = CopyMoveOptions.Get();
+    return criteria != NULL &&
+        (criteria->CopyAttrs || criteria->IgnoreADS || criteria->StartOnIdle ||
+         (criteria->UseSpeedLimit && criteria->SpeedLimit != 0));
+}
+
 // Handles a small, explicitly selected set of regular files without ever
 // passing an ACP alias to the legacy transfer engine. The entire selection
 // and all destinations are preflighted before any filesystem change.
@@ -430,16 +449,24 @@ BOOL CFilesWindow::TryUnicodeMultiFileTransfer(CActionType type, CFilesWindow* t
         transfers.push_back(std::move(item));
     }
 
+    if (type == atCopy && RefuseUnicodeFileCopyWithSavedFilters(HWindow, L"Unicode batch transfer"))
+        return TRUE;
+
+    const bool copyOptionsNeedWorker = type == atCopy && SavedUnicodeCopyRequiresWorker();
+    const bool protectCopyTarget = copyOptionsNeedWorker && !useWorker;
+    useWorker = useWorker || copyOptionsNeedWorker;
+
     const std::wstring prompt =
         std::wstring(type == atCopy ? L"Copy " : L"Move ") +
         std::to_wstring(transfers.size()) +
         L" selected Unicode/ASCII disk files to the other panel?\n\n" +
         L"Existing files will not be overwritten. If a later file fails, "
         L"earlier completed transfers remain and will be reported." +
-        (useWorker
-            ? std::wstring(L"\n\nThe original progress worker will handle the ")
-              + L"large selection with Pause and Cancel."
-            : std::wstring());
+        (protectCopyTarget
+            ? L"\n\nThe original progress worker will handle the selection with Pause and Cancel."
+            : useWorker
+                ? L"\n\nThe original progress worker will handle the large selection with Pause and Cancel."
+                : L"");
     if (MessageBoxW(HWindow, prompt.c_str(), L"Unicode batch transfer",
                     MB_OKCANCEL | MB_ICONQUESTION) != IDOK)
         return TRUE;
@@ -556,7 +583,7 @@ BOOL CFilesWindow::TryUnicodeMultiFileTransfer(CActionType type, CFilesWindow* t
             script->CopySecurity = criteria.CopySecurity;
             script->OverwriteOlder = FALSE; // preflight rejects all existing targets
             script->StartOnIdle = criteria.StartOnIdle;
-            if (criteria.UseSpeedLimit)
+            if (criteria.UseSpeedLimit && criteria.SpeedLimit != 0)
                 script->SetSpeedLimit(TRUE, criteria.SpeedLimit);
             script->UnicodeCopyNotificationPath = targetPanelPath;
 
@@ -566,7 +593,7 @@ BOOL CFilesWindow::TryUnicodeMultiFileTransfer(CActionType type, CFilesWindow* t
                         script.get(), item.source, item.destination,
                         item.attributes, type == atMove ? FALSE : criteria.IgnoreADS,
                         error, type == atMove,
-                        &item.sourceIdentity))
+                        &item.sourceIdentity, protectCopyTarget))
                 {
                     MessageBoxW(HWindow, GetErrorTextW(error),
                         L"Unicode batch transfer", MB_OK | MB_ICONWARNING);
@@ -767,6 +794,7 @@ BOOL CFilesWindow::TryUnicodeSingleFileTransfer(CActionType type, CFilesWindow* 
         (static_cast<ULONGLONG>(attributes.nFileSizeHigh) << 32) |
         attributes.nFileSizeLow;
     const bool useWorker = type == atCopy && fileSize > MaxSynchronousTransferBytes;
+    const bool protectCopyTarget = !useWorker && type == atCopy && SavedUnicodeCopyRequiresWorker();
     const bool largeMoveMayNeedWorker =
         type == atMove && fileSize > MaxSynchronousTransferBytes;
     // A same-volume F6 move is a metadata rename, not a byte copy. The
@@ -780,11 +808,16 @@ BOOL CFilesWindow::TryUnicodeSingleFileTransfer(CActionType type, CFilesWindow* 
         resolvedName != originalName)
         return FALSE;
 
+    if (type == atCopy && RefuseUnicodeFileCopyWithSavedFilters(HWindow, L"Unicode copy"))
+        return TRUE;
+
     const std::wstring prompt = std::wstring(
         type == atCopy ? L"Copy the Unicode file to the other panel?\n\n" :
                          L"Move the Unicode file to the other panel?\n\n") +
         originalName + L"\n\nDestination: " + targetDirectory +
-        (useWorker ? L"\n\nThe existing background copy worker will be used. "
+        (protectCopyTarget ? L"\n\nThe existing background copy worker will be used. "
+                             L"Existing files will not be overwritten." :
+         useWorker ? L"\n\nThe existing background copy worker will be used. "
                      L"Existing destinations follow your overwrite confirmation settings." :
          largeMoveMayNeedWorker
                    ? L"\n\nA cross-volume move will use the existing background worker. "
@@ -836,7 +869,7 @@ BOOL CFilesWindow::TryUnicodeSingleFileTransfer(CActionType type, CFilesWindow* 
         currentTargetAttributes == INVALID_FILE_ATTRIBUTES ||
         (currentTargetAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0 ||
         (currentTargetAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 ||
-        (type == atCopy && !useWorker &&
+        (type == atCopy && !useWorker && !protectCopyTarget &&
          ((static_cast<ULONGLONG>(currentAttributes.nFileSizeHigh) << 32) |
           currentAttributes.nFileSizeLow) > MaxSynchronousTransferBytes))
     {
@@ -865,14 +898,15 @@ BOOL CFilesWindow::TryUnicodeSingleFileTransfer(CActionType type, CFilesWindow* 
                 throw std::bad_alloc();
             script->CopyAttrs = criteria.CopyAttrs;
             script->CopySecurity = criteria.CopySecurity;
-            script->OverwriteOlder = criteria.OverwriteOlder;
+            script->OverwriteOlder = !protectCopyTarget && criteria.OverwriteOlder;
             script->StartOnIdle = criteria.StartOnIdle;
-            if (criteria.UseSpeedLimit)
+            if (criteria.UseSpeedLimit && criteria.SpeedLimit != 0)
                 script->SetSpeedLimit(TRUE, criteria.SpeedLimit);
             script->UnicodeCopyNotificationPath = targetPanelPath;
             if (!PrepareUnicodeFileCopy(script.get(), source, destination, currentAttributes,
                                         type == atMove ? FALSE : criteria.IgnoreADS,
-                                        error, type == atMove, &sourceIdentity))
+                                        error, type == atMove,
+                                        &sourceIdentity, protectCopyTarget))
             {
                 MessageBoxW(HWindow, GetErrorTextW(error), L"Unicode copy", MB_OK | MB_ICONWARNING);
                 return TRUE;
@@ -902,7 +936,7 @@ BOOL CFilesWindow::TryUnicodeSingleFileTransfer(CActionType type, CFilesWindow* 
             return TRUE;
         }
     };
-    if (useWorker)
+    if (useWorker || protectCopyTarget)
         return startWideWorker();
 
     // Refresh may be delayed until the operation completes. All filesystem
@@ -952,8 +986,13 @@ BOOL CFilesWindow::TryUnicodeSingleFileTransfer(CActionType type, CFilesWindow* 
         if (crossVolumeCopyAttempted)
             swprintf_s(detail, _countof(detail),
                        L"Cross-volume Unicode move failed (Win32 error %lu). "
+<<<<<<< HEAD
                        L"Check both locations: a destination copy may exist "
                        L"even though the source was retained. "
+=======
+                       L"Check both locations: the published destination copy "
+                       L"may exist even if verification or source deletion failed. "
+>>>>>>> ab354b1cfff88468258ceed285f8d22d6a162783
                        L"No existing destination was overwritten.", error);
         else
             swprintf_s(detail, _countof(detail),

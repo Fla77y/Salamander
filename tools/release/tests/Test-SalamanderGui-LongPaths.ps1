@@ -33,6 +33,11 @@ param(
     [switch]$PluginLoadSmokeOnly,
     [switch]$WicViewerVerified,
     [switch]$ShortUnicodeTransferOnly,
+    [switch]$SavedUnicodeCopyFilter,
+    [switch]$SavedUnicodeIgnoreAds,
+    [switch]$SavedUnicodeCopySpeed,
+    [switch]$SavedUnicodeCopyAttributes,
+    [switch]$SavedUnicodeStartOnIdle,
     [ValidateSet('EmptyStream','DataStream','NoStream')][string]$CrossVolumeAdsCase,
     [switch]$CrossVolumeRecursiveRefusal,
     [switch]$CrossVolumeRecursiveMove,
@@ -125,6 +130,25 @@ if ($IsolatedConfiguration) {
         $existingTestKey.Dispose()
         throw 'Refusing to reuse an existing test configuration namespace.'
     }
+}
+if ($SavedUnicodeCopyFilter -and (-not $IsolatedConfiguration -or -not $ShortUnicodeMultiSelectOnly)) {
+    throw 'Saved Unicode copy filters require -IsolatedConfiguration and -ShortUnicodeMultiSelectOnly.'
+}
+if ($SavedUnicodeIgnoreAds -and
+    (-not $IsolatedConfiguration -or -not $ShortUnicodeMultiSelectOnly -or $SavedUnicodeCopyFilter)) {
+    throw 'Saved Ignore ADS requires its own isolated short Unicode transfer scenario.'
+}
+if ($SavedUnicodeCopySpeed -and (-not $IsolatedConfiguration -or -not $ShortUnicodeMultiSelectOnly -or
+    $SavedUnicodeCopyFilter -or $SavedUnicodeIgnoreAds)) {
+    throw 'Saved copy speed requires its own isolated short Unicode transfer scenario.'
+}
+if ($SavedUnicodeCopyAttributes -and (-not $IsolatedConfiguration -or -not $ShortUnicodeMultiSelectOnly -or
+    $SavedUnicodeCopyFilter -or $SavedUnicodeIgnoreAds -or $SavedUnicodeCopySpeed)) {
+    throw 'Saved copy attributes require their own isolated short Unicode transfer scenario.'
+}
+if ($SavedUnicodeStartOnIdle -and (-not $IsolatedConfiguration -or -not $ShortUnicodeMultiSelectOnly -or
+    $SavedUnicodeCopyFilter -or $SavedUnicodeIgnoreAds -or $SavedUnicodeCopySpeed -or $SavedUnicodeCopyAttributes)) {
+    throw 'Saved Start on Idle requires its own isolated short Unicode transfer scenario.'
 }
 if ($VerifyRecycleRestore -and -not $ShortUnicodeRecycleOnly) {
     throw '-VerifyRecycleRestore requires -ShortUnicodeRecycleOnly.'
@@ -2787,6 +2811,43 @@ function Initialize-IsolatedGuiConfiguration {
         }
     }
     finally { $languageKey.Dispose() }
+
+    if ($SavedUnicodeCopyFilter) {
+        $filterKey = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey(
+            $testConfigurationKey + '\Config0\Configuration\Copy Move Options\1')
+        try {
+            $filterKey.SetValue('Use Name Masks', 1, [Microsoft.Win32.RegistryValueKind]::DWord)
+            $filterKey.SetValue('Name Masks', '*.excluded-test-extension', [Microsoft.Win32.RegistryValueKind]::String)
+        }
+        finally { $filterKey.Dispose() }
+    }
+    if ($SavedUnicodeIgnoreAds) {
+        $copyOptions = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey(
+            $testConfigurationKey + '\Config0\Configuration\Copy Move Options\1')
+        try { $copyOptions.SetValue('Ignore ADS', 1, [Microsoft.Win32.RegistryValueKind]::DWord) }
+        finally { $copyOptions.Dispose() }
+    }
+    if ($SavedUnicodeCopySpeed) {
+        $copyOptions = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey(
+            $testConfigurationKey + '\Config0\Configuration\Copy Move Options\1')
+        try {
+            $copyOptions.SetValue('Use Speed Limit', 1, [Microsoft.Win32.RegistryValueKind]::DWord)
+            $copyOptions.SetValue('Speed Limit', 128KB, [Microsoft.Win32.RegistryValueKind]::DWord)
+        }
+        finally { $copyOptions.Dispose() }
+    }
+    if ($SavedUnicodeCopyAttributes) {
+        $copyOptions = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey(
+            $testConfigurationKey + '\Config0\Configuration\Copy Move Options\1')
+        try { $copyOptions.SetValue('Copy Attributes', 1, [Microsoft.Win32.RegistryValueKind]::DWord) }
+        finally { $copyOptions.Dispose() }
+    }
+    if ($SavedUnicodeStartOnIdle) {
+        $copyOptions = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey(
+            $testConfigurationKey + '\Config0\Configuration\Copy Move Options\1')
+        try { $copyOptions.SetValue('Start On Idle', 1, [Microsoft.Win32.RegistryValueKind]::DWord) }
+        finally { $copyOptions.Dispose() }
+    }
 }
 
 function Wait-Until {
@@ -4949,7 +5010,7 @@ try {
             $findTestCancelled = [Threading.EventWaitHandle]::new($false, 'ManualReset', "$prefix.cancelled", [ref]$created)
             if (-not $created) { throw 'Refusing to reuse an existing Find cancellation event.' }
         }
-        if ($LargeUnicodeCopyOnly) {
+        if ($LargeUnicodeCopyOnly -or $SavedUnicodeStartOnIdle) {
             $eventPrefix = 'Local\OpenSalamander.CopyTest.' + $testConfigurationId
             $created = $false
             $copyTestReached = [Threading.EventWaitHandle]::new($false, [Threading.EventResetMode]::ManualReset, $eventPrefix + '.reached', [ref]$created)
@@ -4961,7 +5022,7 @@ try {
             -WorkingDirectory (Split-Path -Parent $SalamanderExe) `
             -Environment @{
                 TEMP = $processTemp; TMP = $processTemp; OPENSAL_GUI_TEST_ID = $testConfigurationId
-                OPENSAL_GUI_COPY_TEST_GATE = $(if ($LargeUnicodeCopyOnly) { '1' } else { '0' })
+                OPENSAL_GUI_COPY_TEST_GATE = $(if ($LargeUnicodeCopyOnly -or $SavedUnicodeStartOnIdle) { '1' } else { '0' })
                 OPENSAL_GUI_FIND_TEST_GATE = $(if ($LegacyFindScenario -eq 'Cancel') { '1' } else { '0' })
                 OPENSAL_GUI_FIND_CLIPBOARD_TRACE = $(if ($findClipboardTraceRequested) { '1' } else { '0' })
                 OPENSAL_GUI_EDITOR_TEST_GATE = $(if ($LegacyFindScenario -in 'ExternalEditor','ExternalEditorNative') { '1' } else { '0' })
@@ -5720,6 +5781,303 @@ try {
         Assert-True (Test-Content (Join-Path $copiedDirectory 'child.txt')) 'F6 retains independent F5 copy'
         $passed = $true
         Write-Host 'PASS: Unicode F2 directory rename preserves nested contents.'
+        return
+    }
+
+    if ($SavedUnicodeStartOnIdle) {
+        $queuedName = 'Queue_大阪_🚀.txt'
+        $queuedSource = Join-Path $source $queuedName
+        $queuedTarget = Join-Path $destination $queuedName
+        $firstTarget = Join-Path $destination $utfName
+        [IO.File]::WriteAllBytes($unicodeShortFile, [byte[]]::new(17MB))
+        [IO.File]::WriteAllBytes($queuedSource, $payload)
+        $firstHash = (Get-FileHash -LiteralPath $unicodeShortFile -Algorithm SHA256).Hash
+        Send-Keys '{TAB}'
+        Go-ToPath $destination
+        Send-Keys '{TAB}'
+        Assert-True ((Read-PanelPath) -ceq $source) 'Start on Idle source panel verified'
+        Focus-DirectoryRow -Name $utfName
+        Assert-True ((Read-FocusedFullname) -ceq $unicodeShortFile) 'Start on Idle first source identity verified'
+
+        Send-Keys '{F5}'
+        Wait-Until { (Get-TestDialog) -match 'Copy the Unicode file' } 'Start on Idle first F5 confirmation'
+        Send-Keys '{ENTER}'
+        Wait-Until { $copyTestReached.WaitOne(0) } 'first copy reaches the existing deterministic worker checkpoint'
+
+        $ownerPid = [uint32]$process.Id
+        Focus-TestProcess
+        Restore-FilePanelFocus -ExpectedPath $source
+        Focus-DirectoryRow -Name $queuedName
+        Assert-True ((Read-FocusedFullname) -ceq $queuedSource) 'Start on Idle queued source identity verified'
+        Send-Keys '{F5}'
+        Wait-Until { (Get-TestDialog) -match 'Copy the Unicode file' } 'Start on Idle second F5 confirmation'
+        Send-Keys '{ENTER}'
+        $queued = @{ Window = [IntPtr]::Zero }
+        Wait-Until {
+            $queued.Window = [SalamanderGuiNative]::FindOwnedDialogControl($ownerPid, 152, $queuedSource)
+            $queued.Window -ne [IntPtr]::Zero -or [IO.File]::Exists($queuedTarget)
+        } 'observe the queued second operation or a prematurely created target'
+        Assert-True ($queued.Window -ne [IntPtr]::Zero) 'Saved Start on Idle queues the small F5 copy'
+        Assert-True ([SalamanderGuiNative]::GetWindowCaption($queued.Window).StartsWith('(waiting) ')) 'Second copy is in the existing waiting queue'
+        Assert-True (-not [IO.File]::Exists($queuedTarget)) 'Waiting F5 has not created its target'
+
+        [void]$copyTestContinue.Set()
+        Wait-Until {
+            [SalamanderGuiNative]::FindOwnedDialogControl($ownerPid, 152, $queuedSource) -eq [IntPtr]::Zero -and
+            (Test-Content $queuedTarget)
+        } 'queued copy resumes and completes when the first copy finishes'
+        Assert-True ((Get-FileHash -LiteralPath $firstTarget -Algorithm SHA256).Hash -ceq $firstHash) 'First copy keeps its complete payload'
+        Assert-True ((Get-FileHash -LiteralPath $unicodeShortFile -Algorithm SHA256).Hash -ceq $firstHash) 'First source remains byte-identical'
+        Assert-True (Test-Content $queuedSource) 'Queued source remains byte-identical'
+        Assert-True (@([IO.Directory]::GetFileSystemEntries($destination)).Count -eq 2) 'The queue produces exactly two target entries'
+        $passed = $true
+        return
+    }
+
+    if ($SavedUnicodeCopyAttributes) {
+        $compressionFlag = [IO.FileAttributes]::Compressed
+        $compress = Join-Path $env:SystemRoot 'System32\compact.exe'
+        & $compress /c /i /q $unicodeShortFile
+        if ($LASTEXITCODE -ne 0) { throw 'Cannot prepare a compressed NTFS source fixture.' }
+        Assert-True ([IO.File]::GetAttributes($unicodeShortFile).HasFlag($compressionFlag)) 'Compressed Unicode source verified'
+        $asciiSource = Join-Path $source $secondName
+        Assert-True (-not [IO.File]::GetAttributes($asciiSource).HasFlag($compressionFlag)) 'Uncompressed ASCII control verified'
+        $writeTime = [DateTime]::new(2020, 1, 2, 3, 4, 6, [DateTimeKind]::Utc)
+        foreach ($file in @($unicodeShortFile, $asciiSource)) {
+            [IO.File]::SetLastWriteTimeUtc($file, $writeTime)
+            Assert-True ([IO.FileInfo]::new($file).Length -lt 1MB) 'Copy Attributes fixture uses a small file'
+        }
+
+        $scenarios = @(
+            @{ Destination = $destination; Names = @($utfName); Prompt = 'Copy the Unicode file' }
+            @{ Destination = $moveDir; Names = @($utfName, $secondName); Prompt = 'Copy 2 selected Unicode/ASCII disk files' }
+        )
+        foreach ($case in $scenarios) {
+            $directoryAttributes = [IO.File]::GetAttributes($case.Destination)
+            Assert-True (-not $directoryAttributes.HasFlag($compressionFlag)) 'Destination directory does not inherit compression'
+            Send-Keys '{TAB}'
+            Go-ToPath $case.Destination
+            Send-Keys '{TAB}'
+            Assert-True ((Read-PanelPath) -ceq $source) 'Copy Attributes source panel verified'
+            if ($case.Names.Count -eq 1) {
+                Focus-DirectoryRow -Name $utfName
+                Assert-True ((Read-FocusedFullname) -ceq $unicodeShortFile) 'Copy Attributes single source identity verified'
+            } else {
+                Select-TwoRegularFiles -ExpectedNames $case.Names
+            }
+
+            Send-Keys '{F5}'
+            Wait-Until { (Get-TestDialog) -match $case.Prompt } 'saved Copy Attributes F5 confirmation'
+            Send-Keys '{ENTER}'
+            foreach ($name in $case.Names) {
+                $copied = Join-Path $case.Destination $name
+                Wait-Until {
+                    [IO.File]::Exists($copied) -and [IO.File]::GetLastWriteTimeUtc($copied) -eq $writeTime
+                } "attribute-preserving F5 copied $name"
+                $isUnicodeSource = $name -ceq $utfName
+                $actualAttributes = [IO.File]::GetAttributes($copied)
+                Assert-True ($actualAttributes.HasFlag($compressionFlag) -eq $isUnicodeSource) 'Saved Copy Attributes preserves NTFS compression state'
+                $expected = if ($isUnicodeSource) { $payload } else { $secondBytes }
+                Assert-True ([Linq.Enumerable]::SequenceEqual[byte](
+                    [IO.File]::ReadAllBytes($copied), [byte[]]$expected)) 'Copy Attributes preserves destination bytes'
+                $original = Join-Path $source $name
+                Assert-True ([Linq.Enumerable]::SequenceEqual[byte](
+                    [IO.File]::ReadAllBytes($original), [byte[]]$expected)) 'Copy Attributes preserves source bytes'
+                $sourceAttributes = [IO.File]::GetAttributes($original)
+                Assert-True ($sourceAttributes.HasFlag($compressionFlag) -eq $isUnicodeSource) 'Copy Attributes preserves source compression'
+            }
+        }
+
+        $passed = $true
+        return
+    }
+
+    if ($SavedUnicodeCopySpeed) {
+        $preparedBytes = @{}
+        $preparedBytes[$utfName] = [Text.Encoding]::UTF8.GetBytes('Unicode-東京-' * 55000)
+        $preparedBytes[$secondName] = [Text.Encoding]::ASCII.GetBytes('ASCII-control-' * 55000)
+        $writeTime = [DateTime]::new(2020, 1, 2, 3, 4, 6, [DateTimeKind]::Utc)
+        foreach ($name in $preparedBytes.Keys) {
+            $file = Join-Path $source $name
+            [IO.File]::WriteAllBytes($file, $preparedBytes[$name])
+            [IO.File]::SetLastWriteTimeUtc($file, $writeTime)
+            Assert-True ([IO.FileInfo]::new($file).Length -lt 1MB) 'Saved copy speed fixture uses small files'
+        }
+
+        $scenarios = @(
+            @{ Destination = $destination; Names = @($utfName); Prompt = 'Copy the Unicode file' }
+            @{ Destination = $moveDir; Names = @($utfName, $secondName); Prompt = 'Copy 2 selected Unicode/ASCII disk files' }
+        )
+        foreach ($case in $scenarios) {
+            Send-Keys '{TAB}'
+            Go-ToPath $case.Destination
+            Send-Keys '{TAB}'
+            Assert-True ((Read-PanelPath) -ceq $source) 'Saved copy speed source panel verified'
+            if ($case.Names.Count -eq 1) {
+                Focus-DirectoryRow -Name $utfName
+                Assert-True ((Read-FocusedFullname) -ceq $unicodeShortFile) 'Saved copy speed source identity verified'
+            } else {
+                Select-TwoRegularFiles -ExpectedNames $case.Names
+            }
+
+            Send-Keys '{F5}'
+            Wait-Until { (Get-TestDialog) -match $case.Prompt } 'saved copy speed F5 confirmation'
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            Send-Keys '{ENTER}'
+            $worker = @{ Window = [IntPtr]::Zero }
+            $firstTarget = Join-Path $case.Destination $utfName
+            Wait-Until {
+                $worker.Window = [SalamanderGuiNative]::FindOwnedDialogControl([uint32]$process.Id, 158, $null)
+                $worker.Window -ne [IntPtr]::Zero -or
+                    ([IO.File]::Exists($firstTarget) -and [IO.File]::GetLastWriteTimeUtc($firstTarget) -eq $writeTime)
+            } 'small copy starts the worker or completes without it'
+            Assert-True ($worker.Window -ne [IntPtr]::Zero) 'Saved copy speed uses the verified progress worker'
+            $totalBytes = 0
+            foreach ($name in $case.Names) {
+                $copied = Join-Path $case.Destination $name
+                Wait-Until {
+                    [IO.File]::Exists($copied) -and [IO.File]::GetLastWriteTimeUtc($copied) -eq $writeTime
+                } "limited F5 copied $name" -TimeoutSecondsOverride 35
+                $bytes = $preparedBytes[$name]
+                $totalBytes += $bytes.Length
+                Assert-True ([Linq.Enumerable]::SequenceEqual[byte](
+                    [IO.File]::ReadAllBytes($copied), [byte[]]$bytes)) 'Limited F5 preserves destination bytes'
+                Assert-True ([Linq.Enumerable]::SequenceEqual[byte](
+                    [IO.File]::ReadAllBytes((Join-Path $source $name)), [byte[]]$bytes)) 'Limited F5 preserves source bytes'
+            }
+            $clock.Stop()
+            # Allow for worker startup and one transfer packet at either end of the observation.
+            $minimumSeconds = $totalBytes / 128KB - 2
+            Assert-True ($clock.Elapsed.TotalSeconds -ge $minimumSeconds) 'Saved copy speed limits the observed transfer rate'
+            Write-Host ("PASS: limited {0} bytes in {1:F2} seconds" -f $totalBytes, $clock.Elapsed.TotalSeconds)
+        }
+
+        $passed = $true
+        return
+    }
+
+    if ($SavedUnicodeIgnoreAds) {
+        $asciiSource = Join-Path $source $secondName
+        $streamName = ':metadata_識別'
+        $emptyStreamName = ':empty'
+        $streamBytes = [Text.Encoding]::UTF8.GetBytes('Distinct source stream')
+        $writeTime = [DateTime]::new(2020, 1, 2, 3, 4, 6, [DateTimeKind]::Utc)
+        foreach ($file in @($unicodeShortFile, $asciiSource)) {
+            [IO.File]::WriteAllBytes($file + $streamName, $streamBytes)
+            [IO.File]::WriteAllBytes($file + $emptyStreamName, [byte[]]::new(0))
+            [IO.File]::SetLastWriteTimeUtc($file, $writeTime)
+            Assert-True ([IO.FileInfo]::new($file).Length -lt 1MB) 'Ignore ADS fixture uses small files'
+        }
+
+        $scenarios = @(
+            @{ Destination = $destination; Names = @($utfName); Prompt = 'Copy the Unicode file' }
+            @{ Destination = $moveDir; Names = @($utfName, $secondName); Prompt = 'Copy 2 selected Unicode/ASCII disk files' }
+        )
+        foreach ($case in $scenarios) {
+            Send-Keys '{TAB}'
+            Go-ToPath $case.Destination
+            Send-Keys '{TAB}'
+            Assert-True ((Read-PanelPath) -ceq $source) 'Ignore ADS source panel verified'
+            if ($case.Names.Count -eq 1) {
+                Focus-DirectoryRow -Name $utfName
+                Assert-True ((Read-FocusedFullname) -ceq $unicodeShortFile) 'Ignore ADS single source identity verified'
+            } else {
+                Select-TwoRegularFiles -ExpectedNames $case.Names
+            }
+
+            Send-Keys '{F5}'
+            Wait-Until { (Get-TestDialog) -match $case.Prompt } 'Ignore ADS F5 confirmation'
+            Send-Keys '{ENTER}'
+            foreach ($name in $case.Names) {
+                $original = Join-Path $source $name
+                $copied = Join-Path $case.Destination $name
+                Wait-Until {
+                    [IO.File]::Exists($copied) -and [IO.File]::GetLastWriteTimeUtc($copied) -eq $writeTime
+                } "Ignore ADS copied $name"
+                $expected = if ($name -ceq $utfName) { $payload } else { $secondBytes }
+                Assert-True ([Linq.Enumerable]::SequenceEqual[byte](
+                    [IO.File]::ReadAllBytes($copied), [byte[]]$expected)) 'Ignore ADS preserves primary bytes at destination'
+                $copiedStreams = @(Get-Item -LiteralPath $copied -Stream *)
+                $onlyPrimaryStream = $copiedStreams.Count -eq 1 -and $copiedStreams[0].Stream -eq ':$DATA'
+                Assert-True $onlyPrimaryStream 'Ignore ADS omits both empty and populated named streams from destination'
+                Assert-True ([Linq.Enumerable]::SequenceEqual[byte](
+                    [IO.File]::ReadAllBytes($original), [byte[]]$expected)) 'Ignore ADS preserves primary bytes at source'
+                Assert-True ([Linq.Enumerable]::SequenceEqual[byte](
+                    [IO.File]::ReadAllBytes($original + $streamName), $streamBytes)) 'Ignore ADS preserves the populated source stream'
+                Assert-True ([IO.File]::ReadAllBytes($original + $emptyStreamName).Length -eq 0) 'Ignore ADS preserves the empty source stream'
+            }
+            $targetEntries = @([IO.Directory]::GetFileSystemEntries($case.Destination))
+            Assert-True ($targetEntries.Count -eq $case.Names.Count) 'Ignore ADS creates exactly the expected destination inventory'
+        }
+
+        $collisionDirectory = Join-Path $root 'ignore-ads-collision'
+        [void][IO.Directory]::CreateDirectory($collisionDirectory)
+        Send-Keys '{TAB}'
+        Go-ToPath $collisionDirectory
+        Send-Keys '{TAB}'
+        Assert-True ((Read-PanelPath) -ceq $source) 'Ignore ADS collision source panel verified'
+        Focus-DirectoryRow -Name $utfName
+        Send-Keys '{F5}'
+        Wait-Until { (Get-TestDialog) -match 'Copy the Unicode file' } 'Ignore ADS collision confirmation'
+        $collisionTarget = Join-Path $collisionDirectory $utfName
+        $collisionBytes = [Text.Encoding]::UTF8.GetBytes('Existing target bytes')
+        [IO.File]::WriteAllBytes($collisionTarget, $collisionBytes)
+        [IO.File]::WriteAllBytes($collisionTarget + $streamName, $streamBytes)
+        [IO.File]::SetAttributes($collisionTarget, [IO.FileAttributes]::Hidden)
+        Send-Keys '{ENTER}'
+        $ownerPid = [uint32]$process.Id
+        $errorDialog = @{ Window = [IntPtr]::Zero }
+        Wait-Until {
+            $replaceDialog = [SalamanderGuiNative]::FindOwnedDialogControl($ownerPid, 181, $collisionTarget)
+            Assert-True ($replaceDialog -eq [IntPtr]::Zero) 'Ignore ADS still forbids overwriting a small-copy target'
+            $errorDialog.Window = [SalamanderGuiNative]::FindOwnedDialogControl($ownerPid, 171, $collisionTarget)
+            $errorDialog.Window -ne [IntPtr]::Zero
+        } 'Ignore ADS worker reports the late target collision'
+        [SalamanderGuiNative]::PostOwnedCopyDialogButton($errorDialog.Window, $ownerPid, 2)
+        Wait-Until {
+            [SalamanderGuiNative]::FindOwnedDialogControl($ownerPid, 158, $null) -eq [IntPtr]::Zero
+        } 'Ignore ADS worker closes after cancelling the collision'
+        Assert-True ([Linq.Enumerable]::SequenceEqual[byte](
+            [IO.File]::ReadAllBytes($collisionTarget), $collisionBytes)) 'Ignore ADS collision preserves existing primary bytes'
+        Assert-True ([Linq.Enumerable]::SequenceEqual[byte](
+            [IO.File]::ReadAllBytes($collisionTarget + $streamName), $streamBytes)) 'Ignore ADS collision preserves existing named stream'
+        Assert-True ([IO.File]::GetAttributes($collisionTarget).HasFlag(
+            [IO.FileAttributes]::Hidden)) 'Ignore ADS collision preserves existing attributes'
+
+        $passed = $true
+        return
+    }
+
+    if ($SavedUnicodeCopyFilter) {
+        # Use the same short Unicode fixture as the default-copy test.
+        Send-Keys '{TAB}'
+        Go-ToPath $destination
+        Send-Keys '{TAB}'
+        Assert-True ((Read-PanelPath) -ceq $source) 'Saved F5 filter source panel verified'
+        Focus-DirectoryRow -Name $utfName
+        Assert-True ((Read-FocusedFullname) -ceq $unicodeShortFile) 'Saved F5 filter source identity verified'
+
+        foreach ($scope in @('single file', 'two files')) {
+            if ($scope -eq 'two files') {
+                Select-TwoRegularFiles -ExpectedNames @($utfName, $secondName)
+            }
+            Send-Keys '{F5}'
+            $observed = @{ Dialog = $null }
+            Wait-Until {
+                $observed.Dialog = Get-TestDialog
+                -not [string]::IsNullOrEmpty($observed.Dialog)
+            } "Unicode F5 saved filter ($scope)"
+            if ($observed.Dialog -notmatch 'saved transfer filters still require the legacy name engine') {
+                throw "F5 ignored saved exclusion mask ($scope). Observed dialog: $($observed.Dialog)"
+            }
+            Send-Keys '{ENTER}'
+            Wait-Until { [string]::IsNullOrEmpty((Get-TestDialog)) } "F5 filter dialog dismissed ($scope)"
+            Assert-True (Test-Content $unicodeShortFile) "Masked F5 keeps source Unicode bytes ($scope)"
+            Assert-True ([Linq.Enumerable]::SequenceEqual[byte](
+                [IO.File]::ReadAllBytes((Join-Path $source $secondName)), $secondBytes)) "Masked F5 keeps ASCII control bytes ($scope)"
+            Assert-True (@([IO.Directory]::GetFileSystemEntries($destination)).Count -eq 0) "Masked F5 publishes no destination entries ($scope)"
+        }
+        $passed = $true
         return
     }
 

@@ -145,13 +145,21 @@ inline HANDLE OpenUnicodeClipboardSource(const std::wstring& path, DWORD effect,
     return INVALID_HANDLE_VALUE;
 }
 
+<<<<<<< HEAD
 // The caller holds a read handle that denies source writes during the copy.
 // Capture the published object's identity before reopening it for the same
 // stream and source-disposition checks used by the background F6 worker.
+=======
+// The caller holds a read handle that allows deletion but denies writes.
+// Retain the published destination through the same verified completion used
+// by the background F6 worker. A failed verification preserves the source;
+// never remove a published destination on that failure.
+>>>>>>> ab354b1cfff88468258ceed285f8d22d6a162783
 inline bool MoveUnicodeClipboardFileByCopy(const Utf16DiskPath& source,
                                            const Utf16DiskPath& destination,
                                            const BY_HANDLE_FILE_INFORMATION& expected, DWORD& error)
 {
+<<<<<<< HEAD
     HANDLE published = INVALID_HANDLE_VALUE;
     if (!TryCopyUnicodeFileNoOverwrite(source, destination, error, &expected, &published))
         return false;
@@ -159,13 +167,29 @@ inline bool MoveUnicodeClipboardFileByCopy(const Utf16DiskPath& source,
     BY_HANDLE_FILE_INFORMATION targetIdentity{};
     const BOOL inspected = GetFileInformationByHandle(published, &targetIdentity);
     if (!inspected)
+=======
+    HANDLE copiedFile = INVALID_HANDLE_VALUE;
+    if (!TryCopyUnicodeFileNoOverwrite(source, destination, error, &expected, &copiedFile))
+        return false;
+
+    struct CopyGuard { HANDLE file; ~CopyGuard() { CloseHandle(file); } } copy{copiedFile};
+    BY_HANDLE_FILE_INFORMATION copiedIdentity{};
+    if (!GetFileInformationByHandle(copiedFile, &copiedIdentity))
+    {
+>>>>>>> ab354b1cfff88468258ceed285f8d22d6a162783
         error = GetLastError();
     // The staging handle has DELETE access. Close it before reopening the
     // target without delete sharing; the finalizer revalidates its file ID.
     CloseHandle(published);
     if (!inspected)
         return false;
+<<<<<<< HEAD
     return TryCompleteUnicodeMoveAfterCopy(source, destination, expected, targetIdentity, error);
+=======
+    }
+    return TryCompleteUnicodeMoveAfterCopy(source, destination, expected,
+        copiedIdentity, error, nullptr, nullptr, false, copiedFile);
+>>>>>>> ab354b1cfff88468258ceed285f8d22d6a162783
 }
 
 inline bool RenameUnicodeClipboardSource(HANDLE source, const Utf16DiskPath& destination, DWORD& error)

@@ -446,6 +446,7 @@ BOOL PrepareUnicodeFileCopy(COperations* script, const Salamander::Utf16DiskPath
                             const WIN32_FILE_ATTRIBUTE_DATA& attributes, BOOL ignoreADS, DWORD& error,
                             BOOL moveAfterCopy = FALSE,
                             const BY_HANDLE_FILE_INFORMATION* expectedSource = nullptr,
+                            bool protectCopyTarget = false,
                             Salamander::WorkerCopyPaths* moveParent = nullptr,
                             const std::wstring* existingTargetParent = nullptr);
 
