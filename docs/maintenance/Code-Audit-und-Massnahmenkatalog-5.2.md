@@ -89,6 +89,7 @@
 | [AUD-WORKER-0002](#aud-worker-0002) | Permanentes rekursives Unicode-Löschen umgeht Originalfortschritt und Worker | P1 | IMPLEMENTED_UNVERIFIED | ADVANCED |
 | [AUD-WORKER-0003](#aud-worker-0003) | Synchrones Unicode-F5 berücksichtigt gespeicherte Filter und Kopieroptionen nicht | P1 | OPEN | ADVANCED |
 | [AUD-WORKER-0004](#aud-worker-0004) | Synchrones Cross-Volume-F6 hat eine abweichende Quellfreigabe | P0 | IMPLEMENTED_UNVERIFIED | ADVANCED |
+| [AUD-WORKER-0005](#aud-worker-0005) | Unicode-F6-Worker muss ein vorgefundenes Ziel auch vor Metadatenänderung und Löschung schützen | P0 | IMPLEMENTED_UNVERIFIED | STANDARD |
 | [AUD-GUI-0001](#aud-gui-0001) | WIC-Fehlerdiagnose meldet historische PictView-Helfer als fehlend | P2 | IMPLEMENTED_UNVERIFIED | SIMPLE |
 | [AUD-SHELL-0001](#aud-shell-0001) | Auswahl an SalOpen pro Start unveränderlich übergeben | P1 | READY | ADVANCED |
 | [AUD-ARCHIVER-0001](#aud-archiver-0001) | Externe Archiver ohne schmale Befehlszeilenkopie starten | P1 | OPEN | ADVANCED |
@@ -1262,6 +1263,17 @@ Im Audit wurden Archive weder heruntergeladen noch entpackt und keine Installer 
 - **Befund.** Kleine W-F6-Zweivolumentransfers verwenden für Einzeldateien und Batches den gemeinsamen Clipboard-Kopierpfad. `MoveUnicodeClipboardFileByCopy` hält die veröffentlichte Kopie offen und verifiziert unmittelbar vor der Quelllöschung die Quellidentität. Der Pfad ruft weder die handlebasierte Prüfung streamloser Ziele noch den Vergleich von Haupt- und Nebenströmen im Hintergrund-F6-Abschluss auf. [Einzel-F6](https://github.com/Fla77y/Salamander/blob/2f20520d66184ec6f5361d03833ba8364a0228c1/src/fileswn8.cpp#L919) · [Batch-F6](https://github.com/Fla77y/Salamander/blob/2f20520d66184ec6f5361d03833ba8364a0228c1/src/fileswn8.cpp#L615) · [Synchroner Abschluss](https://github.com/Fla77y/Salamander/blob/2f20520d66184ec6f5361d03833ba8364a0228c1/src/common/win32_unicode_clipboard_files.h#L150) · [Worker-Abschluss](https://github.com/Fla77y/Salamander/blob/2f20520d66184ec6f5361d03833ba8364a0228c1/src/common/win32_unicode_file_ops.h#L570)
 - **Auswirkung.** Ob der Kopierer die vollständigen Daten auf dem konkreten Zielsystem ablegt, ist für die synchrone Quellfreigabe eine Voraussetzung. Das vorhandene positive Ergebnis auf zwei NTFS-Volumes belegt die getesteten Dateien. Es gibt keinen zugeordneten Negativnachweis für eine kleine Datei mit leerem oder befülltem ADS auf einem streamlosen Ziel. Ein Laufzeitnachweis für Datenverlust steht aus. Der jüngste Fix für den Hintergrundworker schließt diese Aufrufstelle nicht ein.
 - **Abnahme.** Auf bereits autorisierten Testvolumes kleine Dateien mit leerem, befülltem und ohne benannten Stream über F6 und Clipboard prüfen. Bei nicht unterstützter Quellmetadaten-Übernahme muss die Quelle erhalten bleiben. Auf zwei ADS-fähigen Volumes den tatsächlichen Streambestand neben den Hauptbytes prüfen. Vor einer Umsetzung den gemeinsamen verifizierten Abschluss für beide Aufrufstellen bewerten und dabei dem synchronen Pfad seine bestehenden Größen-, Fehler- und No-overwrite-Verträge erhalten.
+
+<a id="aud-worker-0005"></a>
+
+## AUD-WORKER-0005 – Unicode-F6-Worker schützt belegte Ziele erst vollständig nach der ersten Zielöffnung
+
+**P0 · CONFIRMED_RUNTIME · IMPLEMENTED_UNVERIFIED · STANDARD · A0/A1/A2/A8/A10 · UP-04, QA-01.**
+
+**06.12.2026 – AUD-WORKER-0005.** `032d61c6c9883ac68fe25aca96fdd6b03b510601` schützt ein bereits belegtes UTF-16-F6-Ziel vor Metadatenänderungen und Löschung, solange der Worker dort keine eigene Dateiidentität erfasst hat. Die Regressionsfixture blieb im Gegenlauf unter Windows x64 und Win32 in Inhalt und Attributen unverändert. Ein direkter GUI-Gegenlauf zu einer verspäteten Zielkollision steht aus.
+
+- **Befund.** Geprüfter Quellstand 58a96ad6. Der erste schreibende Open verwendet bei nachzuverfolgender Zielidentität CREATE_NEW. Die gemeinsame Vorprüfung für Attribute, Sicherheitsoperationen und Löschung verweigerte eine solche Mutation vor Erfassung der Zielidentität bisher nur bei rekursiven Verschiebungen. Der Einzeldateiworker verwendet dieselben Vorprüfungen in seinen Kollisions- und Fehlerpfaden.
+- **Verifikation.** Die bisher geschützte Schreiböffnung wies die belegte Fixture ab. Im nativen RED ließ der Metadatenpfad trotzdem die Änderung am bereits vorhandenen Testziel zu. Der Gegenlauf prüft zusätzlich die verweigerte Löschung, den erhaltenen Inhalt und unveränderte Attribute. Debug und Release x64 des Hauptprogramms bauten erfolgreich. Der Test ist im bestehenden Nativtreiber registriert. Die GUI-Prüfung mit einem während der Operation hinzugekommenen Ziel bleibt offen.
 
 <a id="aud-plugin-pictview-0002"></a>
 

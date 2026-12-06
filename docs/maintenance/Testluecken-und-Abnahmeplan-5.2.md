@@ -1330,6 +1330,8 @@ und das echte zweite Volume sind noch ausstehend.**
 
 ### [ ] UP-04 – Kopieren/Bewegen über Volume- und Worker-Grenzen (**P0**, TEILBELEGT)
 
+**06.12.2026 – AUD-WORKER-0005.** `032d61c6c9883ac68fe25aca96fdd6b03b510601` schützt ein bereits belegtes UTF-16-F6-Ziel vor Metadatenänderungen und Löschung, solange der Worker dort keine eigene Dateiidentität erfasst hat. Die Regressionsfixture blieb im Gegenlauf unter Windows x64 und Win32 in Inhalt und Attributen unverändert. Ein direkter GUI-Gegenlauf zu einer verspäteten Zielkollision steht aus.
+
 **06.12.2026 – AUD-WORKER-0004.** `5acf07d898e4f297f1e8dc108e909623130af6d7` ergänzt einen dauerhaften Negativfall für den synchronen F6-Abschluss bei gleichbleibender Datei-ID und geänderter Quellgröße. Die Testquelle und die veröffentlichte Kopie müssen vollständig erhalten bleiben. Der Gegenlauf auf dem bereits integrierten F6-Fix ist unter Windows x64 und Win32 einschließlich leerer und gefüllter ADS auf zwei NTFS-Volumes erfolgreich. Ein kleiner synchroner GUI-/Clipboard-Transfer auf exFAT und SMB bleiben offen.
 
 **05.12.2026 – Code-Audit auf `2f20520d66184ec6f5361d03833ba8364a0228c1`.** AUD-WORKER-0003 (F5-Optionen unterhalb der Worker-Grenze) und AUD-WORKER-0004 (abweichender F6-Abschluss bei kleinem Zweivolumentransfer) sind als getrennte offene Maßnahmen erfasst. Die vorhandenen Hintergrundworker-Nachweise gelten weiterhin für die dokumentierten Fälle.
@@ -2357,6 +2359,8 @@ Technische Maßnahmen: [AUD-TEST-PICTVIEW-0001](Code-Audit-und-Massnahmenkatalog
 ## 10. Weitere übergreifende Nachweise
 
 ### [ ] QA-01 – Fehler-/Abbruch- und Sicherheitsmatrix (**P0**, OFFEN)
+
+**06.12.2026 – Standardregression und ADS-Testaufbau.** Die F8-Quellvertragsprüfung ist seit 58a96ad6 wieder grün. Der Standardlauf auf diesem Stand erreichte Platz 61 von 82 und stoppte beim ADS-Testaufbau (Win32 80). `39ffecd606915ec6fe9cc76fd7f40be9bed6bef6` legt neue Stream-Fixtures mit OPEN_ALWAYS an und weist bereits vorhandene Streams vor dem ersten Schreiben ab. Der unveränderte fachliche Archiv-ADS-Test ist im direkten x64- und Win32-Gegenlauf grün. Der integrierte Standard-Gegenlauf steht noch aus.
 
 **05.12.2026 – AUD-WORKER-0004.** Für kleine synchrone F6-/Clipboard-Transfers fehlen Gegenläufe zu leeren und befüllten ADS auf streamlosen Zielen. Die statisch abweichende Quellfreigabe ist im Audit dokumentiert.
 
