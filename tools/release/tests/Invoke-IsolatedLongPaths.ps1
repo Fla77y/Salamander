@@ -4,7 +4,7 @@
 [CmdletBinding()]
 param(
     [ValidateSet('Debug','Release')][string]$Configuration = 'Release',
-    [Parameter(Mandatory)][ValidateSet('History','Clipboard','RecycleFile','RecycleDirectory','PermanentDirectoryDelete','SavedUnicodeCopyFilter','SavedUnicodeIgnoreAds','SavedUnicodeCopySpeed')][string]$Scenario
+    [Parameter(Mandatory)][ValidateSet('History','Clipboard','RecycleFile','RecycleDirectory','PermanentDirectoryDelete','SavedUnicodeCopyFilter','SavedUnicodeIgnoreAds','SavedUnicodeCopySpeed','SavedUnicodeCopyAttributes')][string]$Scenario
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -29,6 +29,10 @@ $mode = switch ($Scenario) {
     }
     SavedUnicodeCopySpeed {
         $additionalDriverOptions = @('-SavedUnicodeCopySpeed')
+        '-ShortUnicodeMultiSelectOnly'
+    }
+    SavedUnicodeCopyAttributes {
+        $additionalDriverOptions = @('-SavedUnicodeCopyAttributes')
         '-ShortUnicodeMultiSelectOnly'
     }
 }

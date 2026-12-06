@@ -36,6 +36,7 @@ param(
     [switch]$SavedUnicodeCopyFilter,
     [switch]$SavedUnicodeIgnoreAds,
     [switch]$SavedUnicodeCopySpeed,
+    [switch]$SavedUnicodeCopyAttributes,
     [ValidateSet('EmptyStream','DataStream','NoStream')][string]$CrossVolumeAdsCase,
     [switch]$CrossVolumeRecursiveRefusal,
     [switch]$CrossVolumeRecursiveMove,
@@ -139,6 +140,10 @@ if ($SavedUnicodeIgnoreAds -and
 if ($SavedUnicodeCopySpeed -and (-not $IsolatedConfiguration -or -not $ShortUnicodeMultiSelectOnly -or
     $SavedUnicodeCopyFilter -or $SavedUnicodeIgnoreAds)) {
     throw 'Saved copy speed requires its own isolated short Unicode transfer scenario.'
+}
+if ($SavedUnicodeCopyAttributes -and (-not $IsolatedConfiguration -or -not $ShortUnicodeMultiSelectOnly -or
+    $SavedUnicodeCopyFilter -or $SavedUnicodeIgnoreAds -or $SavedUnicodeCopySpeed)) {
+    throw 'Saved copy attributes require their own isolated short Unicode transfer scenario.'
 }
 if ($VerifyRecycleRestore -and -not $ShortUnicodeRecycleOnly) {
     throw '-VerifyRecycleRestore requires -ShortUnicodeRecycleOnly.'
@@ -2824,6 +2829,12 @@ function Initialize-IsolatedGuiConfiguration {
             $copyOptions.SetValue('Use Speed Limit', 1, [Microsoft.Win32.RegistryValueKind]::DWord)
             $copyOptions.SetValue('Speed Limit', 128KB, [Microsoft.Win32.RegistryValueKind]::DWord)
         }
+        finally { $copyOptions.Dispose() }
+    }
+    if ($SavedUnicodeCopyAttributes) {
+        $copyOptions = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey(
+            $testConfigurationKey + '\Config0\Configuration\Copy Move Options\1')
+        try { $copyOptions.SetValue('Copy Attributes', 1, [Microsoft.Win32.RegistryValueKind]::DWord) }
         finally { $copyOptions.Dispose() }
     }
 }
@@ -5759,6 +5770,64 @@ try {
         Assert-True (Test-Content (Join-Path $copiedDirectory 'child.txt')) 'F6 retains independent F5 copy'
         $passed = $true
         Write-Host 'PASS: Unicode F2 directory rename preserves nested contents.'
+        return
+    }
+
+    if ($SavedUnicodeCopyAttributes) {
+        $compressionFlag = [IO.FileAttributes]::Compressed
+        $compress = Join-Path $env:SystemRoot 'System32\compact.exe'
+        & $compress /c /i /q $unicodeShortFile
+        if ($LASTEXITCODE -ne 0) { throw 'Cannot prepare a compressed NTFS source fixture.' }
+        Assert-True ([IO.File]::GetAttributes($unicodeShortFile).HasFlag($compressionFlag)) 'Compressed Unicode source verified'
+        $asciiSource = Join-Path $source $secondName
+        Assert-True (-not [IO.File]::GetAttributes($asciiSource).HasFlag($compressionFlag)) 'Uncompressed ASCII control verified'
+        $writeTime = [DateTime]::new(2020, 1, 2, 3, 4, 6, [DateTimeKind]::Utc)
+        foreach ($file in @($unicodeShortFile, $asciiSource)) {
+            [IO.File]::SetLastWriteTimeUtc($file, $writeTime)
+            Assert-True ([IO.FileInfo]::new($file).Length -lt 1MB) 'Copy Attributes fixture uses a small file'
+        }
+
+        $scenarios = @(
+            @{ Destination = $destination; Names = @($utfName); Prompt = 'Copy the Unicode file' }
+            @{ Destination = $moveDir; Names = @($utfName, $secondName); Prompt = 'Copy 2 selected Unicode/ASCII disk files' }
+        )
+        foreach ($case in $scenarios) {
+            $directoryAttributes = [IO.File]::GetAttributes($case.Destination)
+            Assert-True (-not $directoryAttributes.HasFlag($compressionFlag)) 'Destination directory does not inherit compression'
+            Send-Keys '{TAB}'
+            Go-ToPath $case.Destination
+            Send-Keys '{TAB}'
+            Assert-True ((Read-PanelPath) -ceq $source) 'Copy Attributes source panel verified'
+            if ($case.Names.Count -eq 1) {
+                Focus-DirectoryRow -Name $utfName
+                Assert-True ((Read-FocusedFullname) -ceq $unicodeShortFile) 'Copy Attributes single source identity verified'
+            } else {
+                Select-TwoRegularFiles -ExpectedNames $case.Names
+            }
+
+            Send-Keys '{F5}'
+            Wait-Until { (Get-TestDialog) -match $case.Prompt } 'saved Copy Attributes F5 confirmation'
+            Send-Keys '{ENTER}'
+            foreach ($name in $case.Names) {
+                $copied = Join-Path $case.Destination $name
+                Wait-Until {
+                    [IO.File]::Exists($copied) -and [IO.File]::GetLastWriteTimeUtc($copied) -eq $writeTime
+                } "attribute-preserving F5 copied $name"
+                $isUnicodeSource = $name -ceq $utfName
+                $actualAttributes = [IO.File]::GetAttributes($copied)
+                Assert-True ($actualAttributes.HasFlag($compressionFlag) -eq $isUnicodeSource) 'Saved Copy Attributes preserves NTFS compression state'
+                $expected = if ($isUnicodeSource) { $payload } else { $secondBytes }
+                Assert-True ([Linq.Enumerable]::SequenceEqual[byte](
+                    [IO.File]::ReadAllBytes($copied), [byte[]]$expected)) 'Copy Attributes preserves destination bytes'
+                $original = Join-Path $source $name
+                Assert-True ([Linq.Enumerable]::SequenceEqual[byte](
+                    [IO.File]::ReadAllBytes($original), [byte[]]$expected)) 'Copy Attributes preserves source bytes'
+                $sourceAttributes = [IO.File]::GetAttributes($original)
+                Assert-True ($sourceAttributes.HasFlag($compressionFlag) -eq $isUnicodeSource) 'Copy Attributes preserves source compression'
+            }
+        }
+
+        $passed = $true
         return
     }
 
