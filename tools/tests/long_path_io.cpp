@@ -1392,9 +1392,6 @@ int main()
             return Fail("open source and second-volume test directories");
         }
         BY_HANDLE_FILE_INFORMATION otherDirectoryInfo{};
-        DWORD targetVolumeFlags = 0;
-        const bool targetVolumeInspected = GetVolumeInformationByHandleW(
-            otherDirectoryHandle, nullptr, 0, nullptr, nullptr, &targetVolumeFlags, nullptr, 0) != FALSE;
         const bool otherIsPlainDirectory =
             GetFileInformationByHandle(otherDirectoryHandle, &otherDirectoryInfo) &&
             (otherDirectoryInfo.dwFileAttributes &
@@ -1409,12 +1406,8 @@ int main()
         const std::wstring destinationVolumeName = Salamander::UnicodeClipboardVolumeName(otherDirectoryHandle);
         CloseHandle(sourceDirectoryHandle);
         CloseHandle(otherDirectoryHandle);
-<<<<<<< HEAD
         if (!otherIsPlainDirectory || !gotStreamCapabilities ||
             sourceVolume.empty() || destinationVolumeName.empty() ||
-=======
-        if (!targetVolumeInspected || !otherIsPlainDirectory || sourceVolume.empty() || destinationVolumeName.empty() ||
->>>>>>> ab354b1cfff88468258ceed285f8d22d6a162783
             CompareStringOrdinal(sourceVolume.c_str(), -1, destinationVolumeName.c_str(), -1, TRUE) == CSTR_EQUAL)
             return Fail("test destination must be a real directory on a different volume");
 
@@ -1578,9 +1571,9 @@ int main()
         // Exercise the real synchronous F6/clipboard move, not just the
         // background finalizer. A zero-byte ADS is still part of the file.
         // On a streamless destination no successful move may discard it.
-        if (hasNamedStreams)
+        if ((sourceVolumeFlags & FILE_NAMED_STREAMS) != 0)
         {
-            const bool targetHasStreams = (targetVolumeFlags & FILE_NAMED_STREAMS) != 0;
+            const bool targetHasStreams = (destinationVolumeFlags & FILE_NAMED_STREAMS) != 0;
             const std::wstring sourceStream = crossVolumeSourceExtended + L":\u76E3\u67FB";
             const std::wstring targetStream = crossVolumeTargetExtended + L":\u76E3\u67FB";
             const char crossVolumeStreamPayload[] = "independent named stream";

@@ -567,19 +567,12 @@ inline bool CompareMoveBytes(HANDLE source, HANDLE target, ULONGLONG remaining,
 }
 } // namespace UnicodeFileOperationsDetail
 
-<<<<<<< HEAD
-// Finalize a Unicode F6 copy only if the original and published
-// target are still the exact files observed by the worker. Lock both regular
-// files against writes/deletion while comparing their main and named streams,
-// and mark the original for deletion by the same verified handle.
-=======
 // Finalize a Unicode F6 copy only if the original and published target are
 // still the exact files observed by the copier. Lock both regular files
 // against writes/deletion while comparing their main and named streams, and
 // mark the original for deletion by the same verified handle.
 // The synchronous clipboard path can borrow its already pinned, readable
 // publication handle (FILE_SHARE_READ); it stays owned by the caller.
->>>>>>> ab354b1cfff88468258ceed285f8d22d6a162783
 // This intentionally trades an extra read for no silent data loss in F6.
 inline bool TryCompleteUnicodeMoveAfterCopy(
     const Utf16DiskPath& source, const Utf16DiskPath& destination,
