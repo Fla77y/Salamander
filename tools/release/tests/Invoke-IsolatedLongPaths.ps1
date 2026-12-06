@@ -12,16 +12,20 @@ $PSNativeCommandUseErrorActionPreference = $false
 if (@(Get-Process salamand -ErrorAction SilentlyContinue).Count -ne 0) {
     throw 'Close all existing Salamander instances; this runner never kills them.'
 }
+$additionalDriverOptions = @()
 $mode = switch ($Scenario) {
     History { '-LongNavigationHistoryOnly' }
     Clipboard { '-LongClipboardMoveOnly' }
     RecycleFile { '-LongRecycleOnly' }
     RecycleDirectory { '-LongRecycleDirectoryOnly' }
     PermanentDirectoryDelete { '-TemporaryDirectoryDeletionOnly' }
-    SavedUnicodeCopyFilter { '-ShortUnicodeMultiSelectOnly'; '-SavedUnicodeCopyFilter' }
+    SavedUnicodeCopyFilter {
+        $additionalDriverOptions = @('-SavedUnicodeCopyFilter')
+        '-ShortUnicodeMultiSelectOnly'
+    }
 }
 $binary = & (Join-Path $PSScriptRoot 'Build-IsolatedGuiTest.ps1') -Configuration $Configuration -OutputName 'isolated-long-paths'
-& pwsh -Sta -NoProfile -File (Join-Path $PSScriptRoot 'Test-SalamanderGui-LongPaths.ps1') -SalamanderExe $binary -IsolatedConfiguration @mode
+& pwsh -Sta -NoProfile -File (Join-Path $PSScriptRoot 'Test-SalamanderGui-LongPaths.ps1') -SalamanderExe $binary -IsolatedConfiguration $mode @additionalDriverOptions
 if ($LASTEXITCODE -ne 0) { throw "Isolated long-path $Configuration $Scenario failed." }
 if (@(Get-Process salamand -ErrorAction SilentlyContinue).Count -ne 0) {
     throw 'Salamander process still running after isolated long-path scenario.'
