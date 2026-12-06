@@ -2360,6 +2360,8 @@ Technische Maßnahmen: [AUD-TEST-PICTVIEW-0001](Code-Audit-und-Massnahmenkatalog
 
 ### [ ] QA-01 – Fehler-/Abbruch- und Sicherheitsmatrix (**P0**, OFFEN)
 
+**06.12.2026 – Standardtest-Nachprüfung auf 551cde17.** Die 22 nativen Gruppen ab Planplatz 61 wurden separat aus der Manager-Registrierung mit den dortigen MSVC-Optionen x64 kompiliert und ausgeführt. 16 bestanden einschließlich des korrigierten ADS-Tests und des F6-Worker-I/O-Tests. Fünf ACL-/Owner-/Label-/SACL-Gruppen blieben in diesem Prozesskontext rot. Der 32.700-Zeichen-Test stoppte beim Fixture-Aufbau (Win32 998). Kein neuer integrierter Gesamtnachweis. Die offenen Windows-Nachweise und F5-Kopieroptionen bleiben getrennte Aufgaben.
+
 **06.12.2026 – Standardregression und ADS-Testaufbau.** Die F8-Quellvertragsprüfung ist seit 58a96ad6 wieder grün. Der Standardlauf auf diesem Stand erreichte Platz 61 von 82 und stoppte beim ADS-Testaufbau (Win32 80). `39ffecd606915ec6fe9cc76fd7f40be9bed6bef6` legt neue Stream-Fixtures mit OPEN_ALWAYS an und weist bereits vorhandene Streams vor dem ersten Schreiben ab. Der unveränderte fachliche Archiv-ADS-Test ist im direkten x64- und Win32-Gegenlauf grün. Der integrierte Standard-Gegenlauf steht noch aus.
 
 **05.12.2026 – AUD-WORKER-0004.** Für kleine synchrone F6-/Clipboard-Transfers fehlen Gegenläufe zu leeren und befüllten ADS auf streamlosen Zielen. Die statisch abweichende Quellfreigabe ist im Audit dokumentiert.
