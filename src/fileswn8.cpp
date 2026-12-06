@@ -302,7 +302,8 @@ static bool SavedUnicodeCopyRequiresWorker()
 {
     const CCriteriaData* criteria = CopyMoveOptions.Get();
     return criteria != NULL &&
-        (criteria->CopyAttrs || criteria->IgnoreADS || (criteria->UseSpeedLimit && criteria->SpeedLimit != 0));
+        (criteria->CopyAttrs || criteria->IgnoreADS || criteria->StartOnIdle ||
+         (criteria->UseSpeedLimit && criteria->SpeedLimit != 0));
 }
 
 // Handles a small, explicitly selected set of regular files without ever

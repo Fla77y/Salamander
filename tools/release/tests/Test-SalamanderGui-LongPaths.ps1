@@ -37,6 +37,7 @@ param(
     [switch]$SavedUnicodeIgnoreAds,
     [switch]$SavedUnicodeCopySpeed,
     [switch]$SavedUnicodeCopyAttributes,
+    [switch]$SavedUnicodeStartOnIdle,
     [ValidateSet('EmptyStream','DataStream','NoStream')][string]$CrossVolumeAdsCase,
     [switch]$CrossVolumeRecursiveRefusal,
     [switch]$CrossVolumeRecursiveMove,
@@ -144,6 +145,10 @@ if ($SavedUnicodeCopySpeed -and (-not $IsolatedConfiguration -or -not $ShortUnic
 if ($SavedUnicodeCopyAttributes -and (-not $IsolatedConfiguration -or -not $ShortUnicodeMultiSelectOnly -or
     $SavedUnicodeCopyFilter -or $SavedUnicodeIgnoreAds -or $SavedUnicodeCopySpeed)) {
     throw 'Saved copy attributes require their own isolated short Unicode transfer scenario.'
+}
+if ($SavedUnicodeStartOnIdle -and (-not $IsolatedConfiguration -or -not $ShortUnicodeMultiSelectOnly -or
+    $SavedUnicodeCopyFilter -or $SavedUnicodeIgnoreAds -or $SavedUnicodeCopySpeed -or $SavedUnicodeCopyAttributes)) {
+    throw 'Saved Start on Idle requires its own isolated short Unicode transfer scenario.'
 }
 if ($VerifyRecycleRestore -and -not $ShortUnicodeRecycleOnly) {
     throw '-VerifyRecycleRestore requires -ShortUnicodeRecycleOnly.'
@@ -2837,6 +2842,12 @@ function Initialize-IsolatedGuiConfiguration {
         try { $copyOptions.SetValue('Copy Attributes', 1, [Microsoft.Win32.RegistryValueKind]::DWord) }
         finally { $copyOptions.Dispose() }
     }
+    if ($SavedUnicodeStartOnIdle) {
+        $copyOptions = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey(
+            $testConfigurationKey + '\Config0\Configuration\Copy Move Options\1')
+        try { $copyOptions.SetValue('Start On Idle', 1, [Microsoft.Win32.RegistryValueKind]::DWord) }
+        finally { $copyOptions.Dispose() }
+    }
 }
 
 function Wait-Until {
@@ -4999,7 +5010,7 @@ try {
             $findTestCancelled = [Threading.EventWaitHandle]::new($false, 'ManualReset', "$prefix.cancelled", [ref]$created)
             if (-not $created) { throw 'Refusing to reuse an existing Find cancellation event.' }
         }
-        if ($LargeUnicodeCopyOnly) {
+        if ($LargeUnicodeCopyOnly -or $SavedUnicodeStartOnIdle) {
             $eventPrefix = 'Local\OpenSalamander.CopyTest.' + $testConfigurationId
             $created = $false
             $copyTestReached = [Threading.EventWaitHandle]::new($false, [Threading.EventResetMode]::ManualReset, $eventPrefix + '.reached', [ref]$created)
@@ -5011,7 +5022,7 @@ try {
             -WorkingDirectory (Split-Path -Parent $SalamanderExe) `
             -Environment @{
                 TEMP = $processTemp; TMP = $processTemp; OPENSAL_GUI_TEST_ID = $testConfigurationId
-                OPENSAL_GUI_COPY_TEST_GATE = $(if ($LargeUnicodeCopyOnly) { '1' } else { '0' })
+                OPENSAL_GUI_COPY_TEST_GATE = $(if ($LargeUnicodeCopyOnly -or $SavedUnicodeStartOnIdle) { '1' } else { '0' })
                 OPENSAL_GUI_FIND_TEST_GATE = $(if ($LegacyFindScenario -eq 'Cancel') { '1' } else { '0' })
                 OPENSAL_GUI_FIND_CLIPBOARD_TRACE = $(if ($findClipboardTraceRequested) { '1' } else { '0' })
                 OPENSAL_GUI_EDITOR_TEST_GATE = $(if ($LegacyFindScenario -in 'ExternalEditor','ExternalEditorNative') { '1' } else { '0' })
@@ -5770,6 +5781,56 @@ try {
         Assert-True (Test-Content (Join-Path $copiedDirectory 'child.txt')) 'F6 retains independent F5 copy'
         $passed = $true
         Write-Host 'PASS: Unicode F2 directory rename preserves nested contents.'
+        return
+    }
+
+    if ($SavedUnicodeStartOnIdle) {
+        $queuedName = 'Queue_大阪_🚀.txt'
+        $queuedSource = Join-Path $source $queuedName
+        $queuedTarget = Join-Path $destination $queuedName
+        $firstTarget = Join-Path $destination $utfName
+        [IO.File]::WriteAllBytes($unicodeShortFile, [byte[]]::new(17MB))
+        [IO.File]::WriteAllBytes($queuedSource, $payload)
+        $firstHash = (Get-FileHash -LiteralPath $unicodeShortFile -Algorithm SHA256).Hash
+        Send-Keys '{TAB}'
+        Go-ToPath $destination
+        Send-Keys '{TAB}'
+        Assert-True ((Read-PanelPath) -ceq $source) 'Start on Idle source panel verified'
+        Focus-DirectoryRow -Name $utfName
+        Assert-True ((Read-FocusedFullname) -ceq $unicodeShortFile) 'Start on Idle first source identity verified'
+
+        Send-Keys '{F5}'
+        Wait-Until { (Get-TestDialog) -match 'Copy the Unicode file' } 'Start on Idle first F5 confirmation'
+        Send-Keys '{ENTER}'
+        Wait-Until { $copyTestReached.WaitOne(0) } 'first copy reaches the existing deterministic worker checkpoint'
+
+        $ownerPid = [uint32]$process.Id
+        Focus-TestProcess
+        Restore-FilePanelFocus -ExpectedPath $source
+        Focus-DirectoryRow -Name $queuedName
+        Assert-True ((Read-FocusedFullname) -ceq $queuedSource) 'Start on Idle queued source identity verified'
+        Send-Keys '{F5}'
+        Wait-Until { (Get-TestDialog) -match 'Copy the Unicode file' } 'Start on Idle second F5 confirmation'
+        Send-Keys '{ENTER}'
+        $queued = @{ Window = [IntPtr]::Zero }
+        Wait-Until {
+            $queued.Window = [SalamanderGuiNative]::FindOwnedDialogControl($ownerPid, 152, $queuedSource)
+            $queued.Window -ne [IntPtr]::Zero -or [IO.File]::Exists($queuedTarget)
+        } 'observe the queued second operation or a prematurely created target'
+        Assert-True ($queued.Window -ne [IntPtr]::Zero) 'Saved Start on Idle queues the small F5 copy'
+        Assert-True ([SalamanderGuiNative]::GetWindowCaption($queued.Window).StartsWith('(waiting) ')) 'Second copy is in the existing waiting queue'
+        Assert-True (-not [IO.File]::Exists($queuedTarget)) 'Waiting F5 has not created its target'
+
+        [void]$copyTestContinue.Set()
+        Wait-Until {
+            [SalamanderGuiNative]::FindOwnedDialogControl($ownerPid, 152, $queuedSource) -eq [IntPtr]::Zero -and
+            (Test-Content $queuedTarget)
+        } 'queued copy resumes and completes when the first copy finishes'
+        Assert-True ((Get-FileHash -LiteralPath $firstTarget -Algorithm SHA256).Hash -ceq $firstHash) 'First copy keeps its complete payload'
+        Assert-True ((Get-FileHash -LiteralPath $unicodeShortFile -Algorithm SHA256).Hash -ceq $firstHash) 'First source remains byte-identical'
+        Assert-True (Test-Content $queuedSource) 'Queued source remains byte-identical'
+        Assert-True (@([IO.Directory]::GetFileSystemEntries($destination)).Count -eq 2) 'The queue produces exactly two target entries'
+        $passed = $true
         return
     }
 

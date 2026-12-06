@@ -860,6 +860,7 @@
     "--test-gui-saved-unicode-ignore-ads",
     "--test-gui-saved-unicode-copy-speed",
     "--test-gui-saved-unicode-copy-attributes",
+    "--test-gui-saved-unicode-start-on-idle",
     "--test-gui-unicode-transfer-collision",
     "--test-gui-bestfit",
     "--test-gui-name-collisions",

@@ -32,7 +32,7 @@ $sessionRepo = $PSScriptRoot
 $sessionDriverRelative = 'tools/release/tests/Test-SalamanderGui-LongPaths.ps1'
 $sessionDriver = Join-Path $sessionRepo $sessionDriverRelative
 $sessionDriverRoot = Split-Path -Parent $sessionDriver
-$sessionExpectedBlob = '6307857c33febacf3e3724a00fb3a6f68f2889e8'
+$sessionExpectedBlob = 'e8b83f5c899d9969ab9aeba712cf0311535fe438'
 
 function Replace-SessionLiteral([string]$Text,[string]$Old,[string]$New) {
     # Get-SessionDriver normalizes the source to LF. Multiline literals in
@@ -115,7 +115,7 @@ $PSScriptRoot = $sessionDriverRoot'
             $findTestCancelled = [Threading.EventWaitHandle]::new($false, ''ManualReset'', "$prefix.cancelled", [ref]$created)
             if (-not $created) { throw ''Refusing to reuse an existing Find cancellation event.'' }
         }
-        if ($LargeUnicodeCopyOnly) {
+        if ($LargeUnicodeCopyOnly -or $SavedUnicodeStartOnIdle) {
             $eventPrefix = ''Local\OpenSalamander.CopyTest.'' + $testConfigurationId
             $created = $false
             $copyTestReached = [Threading.EventWaitHandle]::new($false, [Threading.EventResetMode]::ManualReset, $eventPrefix + ''.reached'', [ref]$created)
@@ -127,7 +127,7 @@ $PSScriptRoot = $sessionDriverRoot'
             -WorkingDirectory (Split-Path -Parent $SalamanderExe) `
             -Environment @{
                 TEMP = $processTemp; TMP = $processTemp; OPENSAL_GUI_TEST_ID = $testConfigurationId
-                OPENSAL_GUI_COPY_TEST_GATE = $(if ($LargeUnicodeCopyOnly) { ''1'' } else { ''0'' })
+                OPENSAL_GUI_COPY_TEST_GATE = $(if ($LargeUnicodeCopyOnly -or $SavedUnicodeStartOnIdle) { ''1'' } else { ''0'' })
                 OPENSAL_GUI_FIND_TEST_GATE = $(if ($LegacyFindScenario -eq ''Cancel'') { ''1'' } else { ''0'' })
                 OPENSAL_GUI_FIND_CLIPBOARD_TRACE = $(if ($findClipboardTraceRequested) { ''1'' } else { ''0'' })
                 OPENSAL_GUI_EDITOR_TEST_GATE = $(if ($LegacyFindScenario -in ''ExternalEditor'',''ExternalEditorNative'') { ''1'' } else { ''0'' })
@@ -450,6 +450,7 @@ $sessionBlocked=[ordered]@{
     '--test-gui-saved-unicode-ignore-ads'='Saved F5 options require an isolated startup profile'
     '--test-gui-saved-unicode-copy-speed'='Saved F5 options require an isolated startup profile'
     '--test-gui-saved-unicode-copy-attributes'='Saved F5 options require an isolated startup profile'
+    '--test-gui-saved-unicode-start-on-idle'='The F5 queue test requires an isolated startup profile and a worker checkpoint'
     '--test-gui-temp-delete'='Isolated startup with permanent-delete configuration'
     '--test-gui-legacy-find'='Independent startup profiles, configuration canary and instrumentation'
     '--test-gui-viewer-reliability'='Independent isolated viewer launches'
