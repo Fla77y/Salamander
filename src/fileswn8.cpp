@@ -298,6 +298,12 @@ static bool RefuseUnicodeFileCopyWithSavedFilters(HWND window, const wchar_t* ti
     return true;
 }
 
+static bool SavedUnicodeCopyIgnoresADS()
+{
+    const CCriteriaData* criteria = CopyMoveOptions.Get();
+    return criteria != NULL && criteria->IgnoreADS;
+}
+
 // Handles a small, explicitly selected set of regular files without ever
 // passing an ACP alias to the legacy transfer engine. The entire selection
 // and all destinations are preflighted before any filesystem change.
@@ -444,16 +450,21 @@ BOOL CFilesWindow::TryUnicodeMultiFileTransfer(CActionType type, CFilesWindow* t
     if (type == atCopy && RefuseUnicodeFileCopyWithSavedFilters(HWindow, L"Unicode batch transfer"))
         return TRUE;
 
+    const bool copyWithoutADS = type == atCopy && SavedUnicodeCopyIgnoresADS();
+    const bool protectCopyTarget = copyWithoutADS && !useWorker;
+    useWorker = useWorker || copyWithoutADS;
+
     const std::wstring prompt =
         std::wstring(type == atCopy ? L"Copy " : L"Move ") +
         std::to_wstring(transfers.size()) +
         L" selected Unicode/ASCII disk files to the other panel?\n\n" +
         L"Existing files will not be overwritten. If a later file fails, "
         L"earlier completed transfers remain and will be reported." +
-        (useWorker
-            ? std::wstring(L"\n\nThe original progress worker will handle the ")
-              + L"large selection with Pause and Cancel."
-            : std::wstring());
+        (protectCopyTarget
+            ? L"\n\nThe original progress worker will handle the selection with Pause and Cancel."
+            : useWorker
+                ? L"\n\nThe original progress worker will handle the large selection with Pause and Cancel."
+                : L"");
     if (MessageBoxW(HWindow, prompt.c_str(), L"Unicode batch transfer",
                     MB_OKCANCEL | MB_ICONQUESTION) != IDOK)
         return TRUE;
@@ -578,9 +589,9 @@ BOOL CFilesWindow::TryUnicodeMultiFileTransfer(CActionType type, CFilesWindow* t
             {
                 if (!PrepareUnicodeFileCopy(
                         script.get(), item.source, item.destination,
-                        item.attributes, type == atMove ? FALSE : criteria.IgnoreADS,
+                        item.attributes, copyWithoutADS,
                         error, type == atMove,
-                        &item.sourceIdentity))
+                        &item.sourceIdentity, protectCopyTarget))
                 {
                     MessageBoxW(HWindow, GetErrorTextW(error),
                         L"Unicode batch transfer", MB_OK | MB_ICONWARNING);
@@ -780,7 +791,9 @@ BOOL CFilesWindow::TryUnicodeSingleFileTransfer(CActionType type, CFilesWindow* 
     const ULONGLONG fileSize =
         (static_cast<ULONGLONG>(attributes.nFileSizeHigh) << 32) |
         attributes.nFileSizeLow;
-    const bool useWorker = type == atCopy && fileSize > MaxSynchronousTransferBytes;
+    const bool copyWithoutADS = type == atCopy && SavedUnicodeCopyIgnoresADS();
+    const bool protectCopyTarget = copyWithoutADS && fileSize <= MaxSynchronousTransferBytes;
+    const bool useWorker = type == atCopy && (fileSize > MaxSynchronousTransferBytes || copyWithoutADS);
     const bool largeMoveMayNeedWorker =
         type == atMove && fileSize > MaxSynchronousTransferBytes;
     // A same-volume F6 move is a metadata rename, not a byte copy. The
@@ -801,7 +814,9 @@ BOOL CFilesWindow::TryUnicodeSingleFileTransfer(CActionType type, CFilesWindow* 
         type == atCopy ? L"Copy the Unicode file to the other panel?\n\n" :
                          L"Move the Unicode file to the other panel?\n\n") +
         originalName + L"\n\nDestination: " + targetDirectory +
-        (useWorker ? L"\n\nThe existing background copy worker will be used. "
+        (protectCopyTarget ? L"\n\nThe existing background copy worker will be used. "
+                             L"Existing files will not be overwritten." :
+         useWorker ? L"\n\nThe existing background copy worker will be used. "
                      L"Existing destinations follow your overwrite confirmation settings." :
          largeMoveMayNeedWorker
                    ? L"\n\nA cross-volume move will use the existing background worker. "
@@ -882,14 +897,14 @@ BOOL CFilesWindow::TryUnicodeSingleFileTransfer(CActionType type, CFilesWindow* 
                 throw std::bad_alloc();
             script->CopyAttrs = criteria.CopyAttrs;
             script->CopySecurity = criteria.CopySecurity;
-            script->OverwriteOlder = criteria.OverwriteOlder;
+            script->OverwriteOlder = !protectCopyTarget && criteria.OverwriteOlder;
             script->StartOnIdle = criteria.StartOnIdle;
             if (criteria.UseSpeedLimit)
                 script->SetSpeedLimit(TRUE, criteria.SpeedLimit);
             script->UnicodeCopyNotificationPath = targetPanelPath;
             if (!PrepareUnicodeFileCopy(script.get(), source, destination, currentAttributes,
-                                        type == atMove ? FALSE : criteria.IgnoreADS,
-                                        error, type == atMove, &sourceIdentity))
+                                        copyWithoutADS, error, type == atMove,
+                                        &sourceIdentity, protectCopyTarget))
             {
                 MessageBoxW(HWindow, GetErrorTextW(error), L"Unicode copy", MB_OK | MB_ICONWARNING);
                 return TRUE;

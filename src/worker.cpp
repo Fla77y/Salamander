@@ -5406,8 +5406,10 @@ COPY_AGAIN:
                         if (invalidTgtName)
                             err = ERROR_INVALID_NAME;
                         BOOL errDeletingFile = FALSE;
-                        if (err == ERROR_FILE_EXISTS || // overwrite the file?
-                            err == ERROR_ALREADY_EXISTS)
+                        const bool protectExistingTarget = !isMove && CopyIo::Current != nullptr &&
+                            CopyIo::Current->CaptureTargetIdentity && !CopyIo::Current->HasTargetIdentity;
+                        if (!protectExistingTarget &&
+                            (err == ERROR_FILE_EXISTS || err == ERROR_ALREADY_EXISTS)) // overwrite the file?
                         {
                             if (!dlgData.OverwriteAll && (dlgData.CnfrmFileOver || script->OverwriteOlder))
                             {
@@ -9029,7 +9031,7 @@ try
             data.nFileSizeLow = entry.Identity.nFileSizeLow;
             data.nFileSizeHigh = entry.Identity.nFileSizeHigh;
             if (!PrepareUnicodeFileCopy(script, from, to, data, FALSE, error, TRUE,
-                                        &entry.Identity, parent, &targetRoot))
+                                        &entry.Identity, false, parent, &targetRoot))
                 return Plan::Failed;
         }
     }
@@ -9064,6 +9066,7 @@ BOOL PrepareUnicodeFileCopy(COperations* script, const Salamander::Utf16DiskPath
                             const WIN32_FILE_ATTRIBUTE_DATA& attributes, BOOL ignoreADS, DWORD& error,
                             BOOL moveAfterCopy,
                             const BY_HANDLE_FILE_INFORMATION* expectedSource,
+                            bool protectCopyTarget,
                             WorkerCopyPaths* moveParent, const std::wstring* existingTargetParent)
 {
     if (script == NULL ||
@@ -9094,7 +9097,7 @@ BOOL PrepareUnicodeFileCopy(COperations* script, const Salamander::Utf16DiskPath
         paths->HasSourceIdentity = true;
     }
     CopyIo::Scope pathScope(paths);
-    paths->CaptureTargetIdentity = moveAfterCopy != FALSE;
+    paths->CaptureTargetIdentity = moveAfterCopy != FALSE || protectCopyTarget;
     DWORD sourceFlags, targetFlags;
     DWORD opFlags = OPFL_UTF16_COPY_PATHS |
                     (moveAfterCopy ? OPFL_UTF16_MOVE_AFTER_COPY : 0);

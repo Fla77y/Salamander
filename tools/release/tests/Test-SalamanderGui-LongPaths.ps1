@@ -34,6 +34,7 @@ param(
     [switch]$WicViewerVerified,
     [switch]$ShortUnicodeTransferOnly,
     [switch]$SavedUnicodeCopyFilter,
+    [switch]$SavedUnicodeIgnoreAds,
     [ValidateSet('EmptyStream','DataStream','NoStream')][string]$CrossVolumeAdsCase,
     [switch]$CrossVolumeRecursiveRefusal,
     [switch]$CrossVolumeRecursiveMove,
@@ -129,6 +130,10 @@ if ($IsolatedConfiguration) {
 }
 if ($SavedUnicodeCopyFilter -and (-not $IsolatedConfiguration -or -not $ShortUnicodeMultiSelectOnly)) {
     throw 'Saved Unicode copy filters require -IsolatedConfiguration and -ShortUnicodeMultiSelectOnly.'
+}
+if ($SavedUnicodeIgnoreAds -and
+    (-not $IsolatedConfiguration -or -not $ShortUnicodeMultiSelectOnly -or $SavedUnicodeCopyFilter)) {
+    throw 'Saved Ignore ADS requires its own isolated short Unicode transfer scenario.'
 }
 if ($VerifyRecycleRestore -and -not $ShortUnicodeRecycleOnly) {
     throw '-VerifyRecycleRestore requires -ShortUnicodeRecycleOnly.'
@@ -2800,6 +2805,12 @@ function Initialize-IsolatedGuiConfiguration {
             $filterKey.SetValue('Name Masks', '*.excluded-test-extension', [Microsoft.Win32.RegistryValueKind]::String)
         }
         finally { $filterKey.Dispose() }
+    }
+    if ($SavedUnicodeIgnoreAds) {
+        $copyOptions = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey(
+            $testConfigurationKey + '\Config0\Configuration\Copy Move Options\1')
+        try { $copyOptions.SetValue('Ignore ADS', 1, [Microsoft.Win32.RegistryValueKind]::DWord) }
+        finally { $copyOptions.Dispose() }
     }
 }
 
@@ -5734,6 +5745,98 @@ try {
         Assert-True (Test-Content (Join-Path $copiedDirectory 'child.txt')) 'F6 retains independent F5 copy'
         $passed = $true
         Write-Host 'PASS: Unicode F2 directory rename preserves nested contents.'
+        return
+    }
+
+    if ($SavedUnicodeIgnoreAds) {
+        $asciiSource = Join-Path $source $secondName
+        $streamName = ':metadata_識別'
+        $emptyStreamName = ':empty'
+        $streamBytes = [Text.Encoding]::UTF8.GetBytes('Distinct source stream')
+        $writeTime = [DateTime]::new(2020, 1, 2, 3, 4, 6, [DateTimeKind]::Utc)
+        foreach ($file in @($unicodeShortFile, $asciiSource)) {
+            [IO.File]::WriteAllBytes($file + $streamName, $streamBytes)
+            [IO.File]::WriteAllBytes($file + $emptyStreamName, [byte[]]::new(0))
+            [IO.File]::SetLastWriteTimeUtc($file, $writeTime)
+            Assert-True ([IO.FileInfo]::new($file).Length -lt 1MB) 'Ignore ADS fixture uses small files'
+        }
+
+        $scenarios = @(
+            @{ Destination = $destination; Names = @($utfName); Prompt = 'Copy the Unicode file' }
+            @{ Destination = $moveDir; Names = @($utfName, $secondName); Prompt = 'Copy 2 selected Unicode/ASCII disk files' }
+        )
+        foreach ($case in $scenarios) {
+            Send-Keys '{TAB}'
+            Go-ToPath $case.Destination
+            Send-Keys '{TAB}'
+            Assert-True ((Read-PanelPath) -ceq $source) 'Ignore ADS source panel verified'
+            if ($case.Names.Count -eq 1) {
+                Focus-DirectoryRow -Name $utfName
+                Assert-True ((Read-FocusedFullname) -ceq $unicodeShortFile) 'Ignore ADS single source identity verified'
+            } else {
+                Select-TwoRegularFiles -ExpectedNames $case.Names
+            }
+
+            Send-Keys '{F5}'
+            Wait-Until { (Get-TestDialog) -match $case.Prompt } 'Ignore ADS F5 confirmation'
+            Send-Keys '{ENTER}'
+            foreach ($name in $case.Names) {
+                $original = Join-Path $source $name
+                $copied = Join-Path $case.Destination $name
+                Wait-Until {
+                    [IO.File]::Exists($copied) -and [IO.File]::GetLastWriteTimeUtc($copied) -eq $writeTime
+                } "Ignore ADS copied $name"
+                $expected = if ($name -ceq $utfName) { $payload } else { $secondBytes }
+                Assert-True ([Linq.Enumerable]::SequenceEqual[byte](
+                    [IO.File]::ReadAllBytes($copied), [byte[]]$expected)) 'Ignore ADS preserves primary bytes at destination'
+                $copiedStreams = @(Get-Item -LiteralPath $copied -Stream *)
+                $onlyPrimaryStream = $copiedStreams.Count -eq 1 -and $copiedStreams[0].Stream -eq ':$DATA'
+                Assert-True $onlyPrimaryStream 'Ignore ADS omits both empty and populated named streams from destination'
+                Assert-True ([Linq.Enumerable]::SequenceEqual[byte](
+                    [IO.File]::ReadAllBytes($original), [byte[]]$expected)) 'Ignore ADS preserves primary bytes at source'
+                Assert-True ([Linq.Enumerable]::SequenceEqual[byte](
+                    [IO.File]::ReadAllBytes($original + $streamName), $streamBytes)) 'Ignore ADS preserves the populated source stream'
+                Assert-True ([IO.File]::ReadAllBytes($original + $emptyStreamName).Length -eq 0) 'Ignore ADS preserves the empty source stream'
+            }
+            $targetEntries = @([IO.Directory]::GetFileSystemEntries($case.Destination))
+            Assert-True ($targetEntries.Count -eq $case.Names.Count) 'Ignore ADS creates exactly the expected destination inventory'
+        }
+
+        $collisionDirectory = Join-Path $root 'ignore-ads-collision'
+        [void][IO.Directory]::CreateDirectory($collisionDirectory)
+        Send-Keys '{TAB}'
+        Go-ToPath $collisionDirectory
+        Send-Keys '{TAB}'
+        Assert-True ((Read-PanelPath) -ceq $source) 'Ignore ADS collision source panel verified'
+        Focus-DirectoryRow -Name $utfName
+        Send-Keys '{F5}'
+        Wait-Until { (Get-TestDialog) -match 'Copy the Unicode file' } 'Ignore ADS collision confirmation'
+        $collisionTarget = Join-Path $collisionDirectory $utfName
+        $collisionBytes = [Text.Encoding]::UTF8.GetBytes('Existing target bytes')
+        [IO.File]::WriteAllBytes($collisionTarget, $collisionBytes)
+        [IO.File]::WriteAllBytes($collisionTarget + $streamName, $streamBytes)
+        [IO.File]::SetAttributes($collisionTarget, [IO.FileAttributes]::Hidden)
+        Send-Keys '{ENTER}'
+        $ownerPid = [uint32]$process.Id
+        $errorDialog = @{ Window = [IntPtr]::Zero }
+        Wait-Until {
+            $replaceDialog = [SalamanderGuiNative]::FindOwnedDialogControl($ownerPid, 181, $collisionTarget)
+            Assert-True ($replaceDialog -eq [IntPtr]::Zero) 'Ignore ADS still forbids overwriting a small-copy target'
+            $errorDialog.Window = [SalamanderGuiNative]::FindOwnedDialogControl($ownerPid, 171, $collisionTarget)
+            $errorDialog.Window -ne [IntPtr]::Zero
+        } 'Ignore ADS worker reports the late target collision'
+        [SalamanderGuiNative]::PostOwnedCopyDialogButton($errorDialog.Window, $ownerPid, 2)
+        Wait-Until {
+            [SalamanderGuiNative]::FindOwnedDialogControl($ownerPid, 158, $null) -eq [IntPtr]::Zero
+        } 'Ignore ADS worker closes after cancelling the collision'
+        Assert-True ([Linq.Enumerable]::SequenceEqual[byte](
+            [IO.File]::ReadAllBytes($collisionTarget), $collisionBytes)) 'Ignore ADS collision preserves existing primary bytes'
+        Assert-True ([Linq.Enumerable]::SequenceEqual[byte](
+            [IO.File]::ReadAllBytes($collisionTarget + $streamName), $streamBytes)) 'Ignore ADS collision preserves existing named stream'
+        Assert-True ([IO.File]::GetAttributes($collisionTarget).HasFlag(
+            [IO.FileAttributes]::Hidden)) 'Ignore ADS collision preserves existing attributes'
+
+        $passed = $true
         return
     }
 
