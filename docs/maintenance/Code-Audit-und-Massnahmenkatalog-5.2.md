@@ -1236,6 +1236,8 @@ Im Audit wurden Archive weder heruntergeladen noch entpackt und keine Installer 
 
 ## AUD-WORKER-0003 – Synchrones Unicode-F5 berücksichtigt gespeicherte Filter und Kopieroptionen nicht
 
+**06.12.2026 – AUD-WORKER-0003, Teilmaßnahme Ignore ADS.** bd9dadf9d92211ad04071f508a1c3d0b78239ba0 berücksichtigt die gespeicherte ADS-Option für kleine Einzeldateien und Mehrfachauswahlen im UTF-16-F5-Pfad. Der vorhandene Worker kopiert den Hauptstrom und behält die Regel gegen Überschreiben beim Wechsel vom bisherigen synchronen Pfad bei. Der Gegenlauf auf abacc73e802a1219e18cf3f129b591a6197c6561 bestand in Debug und Release x64 einschließlich verspäteter Zielkollision. Die übrigen Optionsfälle und die Anwendung der Filter auf UTF-16-Namen bleiben offen.
+
 **06.12.2026 – AUD-WORKER-0003, Teilmaßnahme Filter.** `2d26cc7a49228f79cf438983fe73bc143ef946d5` prüft bei regulären UTF-16-Dateien vor der F5-Kopierbestätigung die gespeicherten Masken und erweiterten Filter. Für diese Kombination erscheint derselbe Ablehnungsgrund wie im bisherigen Unicode-Worker. Im isolierten GUI-Test behielten einzelne Dateien und Mehrfachauswahlen mit Ausschlussmaske ihre Quellbytes und hinterließen ein leeres Ziel. Debug und Release x64 PASS. Die Anwendung der Filter auf UTF-16-Namen, eine separate Gegenprobe mit erweiterten Kriterien und die Kopieroptionen einschließlich IgnoreADS bleiben offen.
 
 **P1 · CONFIRMED_STATIC · OPEN · ADVANCED · A0/A1/A2/A8/A10 · A0-01, UP-04, QA-01.** Geprüfter Quellstand `2f20520d66184ec6f5361d03833ba8364a0228c1`.

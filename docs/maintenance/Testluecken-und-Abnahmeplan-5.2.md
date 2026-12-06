@@ -1330,6 +1330,8 @@ und das echte zweite Volume sind noch ausstehend.**
 
 ### [ ] UP-04 – Kopieren/Bewegen über Volume- und Worker-Grenzen (**P0**, TEILBELEGT)
 
+**06.12.2026 – AUD-WORKER-0003, Teilmaßnahme Ignore ADS.** bd9dadf9d92211ad04071f508a1c3d0b78239ba0 berücksichtigt die gespeicherte ADS-Option für kleine Einzeldateien und Mehrfachauswahlen im UTF-16-F5-Pfad. Der vorhandene Worker kopiert den Hauptstrom und behält die Regel gegen Überschreiben beim Wechsel vom bisherigen synchronen Pfad bei. Der Gegenlauf auf abacc73e802a1219e18cf3f129b591a6197c6561 bestand in Debug und Release x64 einschließlich verspäteter Zielkollision. Die übrigen Optionsfälle und die Anwendung der Filter auf UTF-16-Namen bleiben offen.
+
 **06.12.2026 – AUD-WORKER-0005.** `032d61c6c9883ac68fe25aca96fdd6b03b510601` schützt ein bereits belegtes UTF-16-F6-Ziel vor Metadatenänderungen und Löschung, solange der Worker dort keine eigene Dateiidentität erfasst hat. Die Regressionsfixture blieb im Gegenlauf unter Windows x64 und Win32 in Inhalt und Attributen unverändert. Ein direkter GUI-Gegenlauf zu einer verspäteten Zielkollision steht aus.
 
 **06.12.2026 – AUD-WORKER-0004.** `5acf07d898e4f297f1e8dc108e909623130af6d7` ergänzt einen dauerhaften Negativfall für den synchronen F6-Abschluss bei gleichbleibender Datei-ID und geänderter Quellgröße. Die Testquelle und die veröffentlichte Kopie müssen vollständig erhalten bleiben. Der Gegenlauf auf dem bereits integrierten F6-Fix ist unter Windows x64 und Win32 einschließlich leerer und gefüllter ADS auf zwei NTFS-Volumes erfolgreich. Ein kleiner synchroner GUI-/Clipboard-Transfer auf exFAT und SMB bleiben offen.
