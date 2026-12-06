@@ -1330,6 +1330,8 @@ und das echte zweite Volume sind noch ausstehend.**
 
 ### [ ] UP-04 – Kopieren/Bewegen über Volume- und Worker-Grenzen (**P0**, TEILBELEGT)
 
+**06.12.2026 – AUD-WORKER-0003, Teilmaßnahme Tempolimit.** 6d681854caec104ccf947c594e6dedf7005f3a0c reicht ein gespeichertes positives Tempolimit auch für kleine reguläre UTF-16-F5-Kopien an den vorhandenen Worker weiter. Überschreibschutz und die Entscheidung für gleichvolumiges F6 bleiben erhalten. Debug und Release x64 bestanden mit echten Worker-Dialogen, Einzeldatei und Mehrfachauswahl sowie unabhängiger Byteprüfung. Weitere gespeicherte Attribute, ACLs und Startbedingungen sind separat zu prüfen.
+
 **06.12.2026 – AUD-WORKER-0003, Teilmaßnahme Ignore ADS.** bd9dadf9d92211ad04071f508a1c3d0b78239ba0 berücksichtigt die gespeicherte ADS-Option für kleine Einzeldateien und Mehrfachauswahlen im UTF-16-F5-Pfad. Der vorhandene Worker kopiert den Hauptstrom und behält die Regel gegen Überschreiben beim Wechsel vom bisherigen synchronen Pfad bei. Der Gegenlauf auf abacc73e802a1219e18cf3f129b591a6197c6561 bestand in Debug und Release x64 einschließlich verspäteter Zielkollision. Die übrigen Optionsfälle und die Anwendung der Filter auf UTF-16-Namen bleiben offen.
 
 **06.12.2026 – AUD-WORKER-0005.** `032d61c6c9883ac68fe25aca96fdd6b03b510601` schützt ein bereits belegtes UTF-16-F6-Ziel vor Metadatenänderungen und Löschung, solange der Worker dort keine eigene Dateiidentität erfasst hat. Die Regressionsfixture blieb im Gegenlauf unter Windows x64 und Win32 in Inhalt und Attributen unverändert. Ein direkter GUI-Gegenlauf zu einer verspäteten Zielkollision steht aus.
