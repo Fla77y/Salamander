@@ -3,6 +3,9 @@
 // CommentsTranslationProject: TRANSLATED
 
 #include "precomp.h"
+#ifdef _DEBUG
+#include "common/debug_recycle_trace.h"
+#endif
 
 #include "cfgdlg.h"
 #include "mainwnd.h"
@@ -263,8 +266,23 @@ BOOL CFilesWindow::TryUnicodeSingleFileDelete()
               source, MainWindow->HWindow, recycleError)
         : Salamander::TryDeleteUnicodeFileWithIdentity(
               source, originalInfo, deleteError);
+#ifdef _DEBUG
+    if (recycle)
+        Salamander::TraceRecyclePanel("file-shell-return", HWindow, strlen(GetPath()), GetDiskPathW().size(),
+                                     static_cast<DWORD>(recycleError), static_cast<DWORD>(succeeded));
+#endif
     EndStopRefresh();
+#ifdef _DEBUG
+    if (recycle)
+        Salamander::TraceRecyclePanel("file-end-stop-refresh", HWindow, strlen(GetPath()), GetDiskPathW().size(),
+                                     static_cast<DWORD>(panelPath == GetPath()), static_cast<DWORD>(directory == GetDiskPathW()));
+#endif
     EndSuspendMode();
+#ifdef _DEBUG
+    if (recycle)
+        Salamander::TraceRecyclePanel("file-end-suspend", HWindow, strlen(GetPath()), GetDiskPathW().size(),
+                                     static_cast<DWORD>(panelPath == GetPath()), static_cast<DWORD>(directory == GetDiskPathW()));
+#endif
 
     if (!succeeded)
     {
@@ -283,6 +301,10 @@ BOOL CFilesWindow::TryUnicodeSingleFileDelete()
         return TRUE;
     }
 
+#ifdef _DEBUG
+    Salamander::TraceRecyclePanel("file-post-notification", HWindow, strlen(GetPath()), GetDiskPathW().size(),
+                                 static_cast<DWORD>(panelPath == GetPath()), 0);
+#endif
     MainWindow->PostChangeOnPathNotification(panelPath.c_str(), FALSE);
     return TRUE;
 }
@@ -1195,8 +1217,20 @@ BOOL CFilesWindow::TryUnicodeSingleDirectoryDelete()
     HRESULT shellError = S_OK;
     const bool succeeded = Salamander::TryRecycleUnicodeDirectory(
         source, MainWindow->HWindow, shellError);
+#ifdef _DEBUG
+    Salamander::TraceRecyclePanel("directory-shell-return", HWindow, strlen(GetPath()), GetDiskPathW().size(),
+                                     static_cast<DWORD>(shellError), static_cast<DWORD>(succeeded));
+#endif
     EndStopRefresh();
+#ifdef _DEBUG
+    Salamander::TraceRecyclePanel("directory-end-stop-refresh", HWindow, strlen(GetPath()), GetDiskPathW().size(),
+                                     static_cast<DWORD>(panelPath == GetPath()), static_cast<DWORD>(wideDirectory == GetDiskPathW()));
+#endif
     EndSuspendMode();
+#ifdef _DEBUG
+    Salamander::TraceRecyclePanel("directory-end-suspend", HWindow, strlen(GetPath()), GetDiskPathW().size(),
+                                     static_cast<DWORD>(panelPath == GetPath()), static_cast<DWORD>(wideDirectory == GetDiskPathW()));
+#endif
 
     if (!succeeded)
     {
@@ -1210,6 +1244,10 @@ BOOL CFilesWindow::TryUnicodeSingleDirectoryDelete()
         return TRUE;
     }
 
+#ifdef _DEBUG
+    Salamander::TraceRecyclePanel("directory-post-notification", HWindow, strlen(GetPath()), GetDiskPathW().size(),
+                                 static_cast<DWORD>(panelPath == GetPath()), 0);
+#endif
     MainWindow->PostChangeOnPathNotification(panelPath.c_str(), FALSE);
     return TRUE;
 }
