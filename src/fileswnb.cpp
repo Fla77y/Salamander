@@ -520,8 +520,8 @@ CFilesWindow::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
                 oldCur = SetCursor(LoadCursor(NULL, IDC_WAIT));
             DWORD err = CheckPath(FALSE, NULL, ERROR_SUCCESS, !SnooperSuspended && !StopRefresh);
 #ifdef _DEBUG
-    Salamander::TraceRecyclePanel("suspend-refresh-check", HWindow, strlen(GetPath()), GetDiskPathW().size(),
-                                 err, static_cast<DWORD>(uMsg));
+            Salamander::TraceRecyclePanel("suspend-refresh-check", HWindow, strlen(GetPath()), GetDiskPathW().size(),
+                                         err, static_cast<DWORD>(uMsg));
 #endif
             if (err == ERROR_SUCCESS)
             {
@@ -533,8 +533,8 @@ CFilesWindow::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
                 if (err == ERROR_USER_TERMINATED)
                 {
 #ifdef _DEBUG
-    Salamander::TraceRecyclePanel("suspend-refresh-rescue", HWindow, strlen(GetPath()), GetDiskPathW().size(),
-                                 err, static_cast<DWORD>(uMsg));
+                    Salamander::TraceRecyclePanel("suspend-refresh-rescue", HWindow, strlen(GetPath()), GetDiskPathW().size(),
+                                                 err, static_cast<DWORD>(uMsg));
 #endif
                     DetachDirectory(this);
                     ChangeToRescuePathOrFixedDrive(HWindow);
@@ -692,8 +692,8 @@ CFilesWindow::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
                         HANDLES(LeaveCriticalSection(&TimeCounterSection));
 
 #ifdef _DEBUG
-    Salamander::TraceRecyclePanel("refresh-dispatch", HWindow, strlen(GetPath()), GetDiskPathW().size(),
-                                 static_cast<DWORD>(uMsg), static_cast<DWORD>(isInactiveRefresh));
+                        Salamander::TraceRecyclePanel("refresh-dispatch", HWindow, strlen(GetPath()), GetDiskPathW().size(),
+                                                     static_cast<DWORD>(uMsg), static_cast<DWORD>(isInactiveRefresh));
 #endif
                         RefreshDirectory(probablyUselessRefresh, FALSE, isInactiveRefresh);
 
