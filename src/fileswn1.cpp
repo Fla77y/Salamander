@@ -3,6 +3,9 @@
 // CommentsTranslationProject: TRANSLATED
 
 #include "precomp.h"
+#ifdef _DEBUG
+#include "common/debug_recycle_trace.h"
+#endif
 
 #include "cfgdlg.h"
 #include "dialogs.h"
@@ -104,15 +107,38 @@ CFilesWindowAncestor::CheckPath(BOOL echo, const char* path, DWORD err, BOOL pos
             ? Salamander::TryMakeExtendedLengthPath(GetDiskPathW().c_str(), extended, pathError)
             : Salamander::TryMakeExtendedLengthPathFromAnsi(path, extended, pathError);
         if (!valid)
+        {
+#ifdef _DEBUG
+            Salamander::TraceRecyclePanel("check-native-normalize", HWindow, strlen(path),
+                                         GetDiskPathW().size(), pathError, currentPath);
+#endif
             return pathError;
+        }
         const DWORD attributes = GetFileAttributesW(extended.c_str());
+#ifdef _DEBUG
+        const DWORD result = attributes == INVALID_FILE_ATTRIBUTES ? GetLastError() :
+            (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0 ? ERROR_SUCCESS : ERROR_DIRECTORY;
+        Salamander::TraceRecyclePanel("check-native-result", HWindow, strlen(path),
+                                     GetDiskPathW().size(), result, attributes);
+        return result;
+#else
         if (attributes != INVALID_FILE_ATTRIBUTES &&
             (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
             return ERROR_SUCCESS;
         return attributes == INVALID_FILE_ATTRIBUTES ? GetLastError() : ERROR_DIRECTORY;
+#endif
     }
 
+#ifdef _DEBUG
+    // SalCheckPath may run a modal loop and invalidate the input pointer.
+    const std::size_t checkedLength = strlen(path);
+    const DWORD result = SalCheckPath(echo, path, err, postRefresh, parent);
+    Salamander::TraceRecyclePanel("check-legacy-result", HWindow, checkedLength,
+                                 GetDiskPathW().size(), result, currentPath);
+    return result;
+#else
     return SalCheckPath(echo, path, err, postRefresh, parent);
+#endif
 }
 
 void CFilesWindowAncestor::ReleaseListing()
