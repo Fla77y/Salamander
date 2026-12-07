@@ -311,6 +311,13 @@ void Run(bool collision)
 void RunWithoutAudit(bool collision)
 {
     Fixture fixture;
+    WCHAR volume[MAX_PATH]{};
+    DWORD flags = 0;
+    Require(GetVolumePathNameW(fixture.Root.c_str(), volume, _countof(volume)) &&
+        GetVolumeInformationW(volume, nullptr, 0, nullptr, nullptr, &flags, nullptr, 0),
+        "cannot determine fixture filesystem");
+    Require((flags & FILE_PERSISTENT_ACLS) != 0,
+        "BLOCKED: fixture filesystem has no persistent ACLs");
     const auto target = fixture.Root / L"archive-\u4E2D\u6587-\U0001F680.7z";
     const auto guard = fixture.Root / L"guard.txt";
     Write(target, "original");
