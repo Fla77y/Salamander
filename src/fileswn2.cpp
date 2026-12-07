@@ -970,8 +970,8 @@ BOOL CFilesWindow::ChangeToRescuePathOrFixedDrive(HWND parent, BOOL* noChange, B
         if (!CriticalShutdown)
         {
 #ifdef _DEBUG
-    Salamander::TraceRecyclePanel("rescue-invalid-config", HWindow, strlen(GetPath()), GetDiskPathW().size(),
-                                 static_cast<DWORD>(strlen(ifPathIsInaccessibleGoTo)), 0);
+            Salamander::TraceRecyclePanel("rescue-invalid-config", HWindow, strlen(GetPath()), GetDiskPathW().size(),
+                                         static_cast<DWORD>(strlen(ifPathIsInaccessibleGoTo)), 0);
 #endif
             SalMessageBox(parent, LoadStr(IDS_INVALIDESCAPEPATH), LoadStr(IDS_ERRORCHANGINGDIR),
                           MB_OK | MB_ICONEXCLAMATION);
@@ -1974,6 +1974,10 @@ BOOL CFilesWindow::ChangeLongPathToDisk(HWND parent, const char* path, int sugge
     {
         if (error == ERROR_SUCCESS)
             error = ERROR_NO_UNICODE_TRANSLATION;
+#ifdef _DEBUG
+        Salamander::TraceRecyclePanel("change-long-normalization-error", HWindow, legacyPath.size(), directory.size(),
+                                     error, 0);
+#endif
         SalMessageBox(parent, GetErrorText(error), LoadStr(IDS_ERRORCHANGINGDIR),
                       MB_OK | MB_ICONEXCLAMATION);
         return FALSE;
@@ -1984,6 +1988,10 @@ BOOL CFilesWindow::ChangeLongPathToDisk(HWND parent, const char* path, int sugge
         (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0)
     {
         error = attributes == INVALID_FILE_ATTRIBUTES ? GetLastError() : ERROR_DIRECTORY;
+#ifdef _DEBUG
+        Salamander::TraceRecyclePanel("change-long-attribute-error", HWindow, legacyPath.size(), directory.size(),
+                                     error, attributes);
+#endif
         SalMessageBox(parent, GetErrorText(error), LoadStr(IDS_ERRORCHANGINGDIR),
                       MB_OK | MB_ICONEXCLAMATION);
         return FALSE;
@@ -2002,6 +2010,10 @@ BOOL CFilesWindow::ChangeLongPathToDisk(HWND parent, const char* path, int sugge
         error = GetLastError();
         if (error != ERROR_FILE_NOT_FOUND && error != ERROR_NO_MORE_FILES)
         {
+#ifdef _DEBUG
+            Salamander::TraceRecyclePanel("change-long-enumeration-error", HWindow, legacyPath.size(), directory.size(),
+                                         error, 0);
+#endif
             SalMessageBox(parent, GetErrorText(error), LoadStr(IDS_ERRORCHANGINGDIR),
                           MB_OK | MB_ICONEXCLAMATION);
             return FALSE;
