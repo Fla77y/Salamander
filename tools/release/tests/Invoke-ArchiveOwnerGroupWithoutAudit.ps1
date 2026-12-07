@@ -2,21 +2,23 @@
 # SPDX-FileCopyrightText: 2026 Open Salamander Authors
 # SPDX-License-Identifier: GPL-2.0-or-later
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$TestExe)
+param([Parameter(Mandatory)][string]$TestExe,
+      [ValidateSet('All','Group','WithoutAudit')][string]$TestCase = 'All')
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 $exe = (Resolve-Path -LiteralPath $TestExe).ProviderPath
+$expectedExe = if ($TestCase -eq 'WithoutAudit') { 'archive_mutation_audit_sacl.exe' } else { 'archive_mutation_owner_group.exe' }
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf) -or
-    [IO.Path]::GetFileName($exe) -ine 'archive_mutation_owner_group.exe') {
-    throw 'Expected the freshly compiled archive_mutation_owner_group.exe.'
+    [IO.Path]::GetFileName($exe) -ine $expectedExe) {
+    throw "Expected the freshly compiled $expectedExe."
 }
 
 # Always run the privilege reduction in a separate process, even if this
 # script is invoked directly in an interactive shell. Never change its token.
 $worker = {
-    param([string]$Exe)
+    param([string]$Exe, [string]$Case)
     Set-StrictMode -Version Latest
     $ErrorActionPreference = 'Stop'
     $PSNativeCommandUseErrorActionPreference = $false
@@ -101,14 +103,19 @@ public static class ArchiveAuditTestToken
         throw 'Other child token privileges changed or could not be verified.'
     }
     Write-Host 'PASS: child token has no SeSecurityPrivilege; other privilege rows unchanged.'
-    & $Exe
+    switch ($Case) {
+        All { & $Exe }
+        Group { & $Exe '--group' }
+        WithoutAudit { & $Exe '--without-audit' }
+        default { throw 'Unknown archive test case.' }
+    }
     exit $LASTEXITCODE
 }
 
 # Encode the command to preserve Unicode and quoting in the executable path.
 $quotedExe = "'" + $exe.Replace("'", "''") + "'"
 $command = "& {" + [Environment]::NewLine + $worker.ToString() +
-    [Environment]::NewLine + "} " + $quotedExe
+    [Environment]::NewLine + "} " + $quotedExe + " '" + $TestCase + "'"
 $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
 & (Join-Path $PSHOME 'pwsh.exe') -NoLogo -NoProfile -EncodedCommand $encoded
 exit $LASTEXITCODE
