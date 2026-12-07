@@ -5,6 +5,8 @@
   <PropertyGroup Label="UserMacros"></PropertyGroup>
   <PropertyGroup>
       <LinkIncremental>false</LinkIncremental>
+      <OutDir Condition="'$(Platform)'=='x64'">$(OPENSAL_BUILD_DIR)salamander\$(Configuration)_$(ShortPlatform)\utils\</OutDir>
+      <IntDir Condition="'$(Platform)'=='x64'">$(OutDir)..\plugins\Intermediate\$(ProjectName)\Intermediate\</IntDir>
   </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
@@ -22,7 +24,8 @@
       <PreprocessorDefinitions>NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ResourceCompile>
     <PostBuildEvent>
-      <Command>call ..\..\..\tools\codesign\sign_with_retry.cmd "$(TargetPath)"
+      <Command Condition="'$(Platform)'=='x64'">call ..\..\..\tools\codesign\sign_with_retry.cmd "$(TargetPath)"</Command>
+      <Command Condition="'$(Platform)'!='x64'">call ..\..\..\tools\codesign\sign_with_retry.cmd "$(TargetPath)"
                call ..\..\..\tools\copytopluginsdir.cmd $(ShortPlatform) "$(OutDir)" $(TargetFileName) copy_pdb</Command>
     </PostBuildEvent>
   </ItemDefinitionGroup>

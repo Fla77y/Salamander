@@ -74,6 +74,10 @@ function Invoke-SalamanderBuild {
         if (-not (Test-Path -LiteralPath $binary -PathType Leaf)) {
             throw "Build completed without expected binary: $binary"
         }
+        $salopen = Join-Path $output 'utils\salopen.exe'
+        if (-not (Test-Path -LiteralPath $salopen -PathType Leaf)) {
+            throw "Build completed without required association helper: $salopen"
+        }
     }
 }
 

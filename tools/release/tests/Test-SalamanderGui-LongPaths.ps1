@@ -5214,7 +5214,15 @@ $temporary = $marker + '.tmp'
                 return [IO.File]::Exists($marker)
             } 'Association handler received the selected file' -TimeoutSecondsOverride 20
             $record = [IO.File]::ReadAllText($marker) | ConvertFrom-Json
-            Assert-True ([string]::Equals($record.Path, $ExpectedPath, [StringComparison]::Ordinal)) 'Association received the exact UTF-16 path'
+            $exactPath = [string]::Equals($record.Path, $ExpectedPath, [StringComparison]::Ordinal)
+            # Windows Shell may express this ordinary absolute DOS long path
+            # with the extended-length prefix. No case folding, alias lookup,
+            # path normalization or other character change is permitted.
+            if (-not $exactPath -and $UnicodeOpenCase -eq 'LongParent' -and
+                $ExpectedPath.Length -ge 260 -and $ExpectedPath -cmatch '^[A-Za-z]:\\') {
+                $exactPath = [string]::Equals($record.Path, ('\\?\' + $ExpectedPath), [StringComparison]::Ordinal)
+            }
+            Assert-True $exactPath 'Association received the exact UTF-16 path (optional long DOS prefix only)'
             Assert-True ($record.Bytes -ceq $ExpectedBytes) 'Association received bytes of the exact selected file'
             [IO.File]::Delete($marker)
         }
