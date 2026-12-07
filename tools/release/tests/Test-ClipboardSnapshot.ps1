@@ -20,14 +20,27 @@ $original = [SalamanderClipboardSnapshot]::Capture()
 try {
     # Arrange
     $expected = 'Snapshot-äöü-東京-😀'
+    [SalamanderClipboardSnapshot]::TraceState('before fixture SetText')
     [Windows.Forms.Clipboard]::SetText($expected)
+    [SalamanderClipboardSnapshot]::TraceState('after fixture SetText')
     $text = [SalamanderClipboardSnapshot]::Capture()
     try {
+        $text.TraceCapturedFixture($expected)
         [Windows.Forms.Clipboard]::SetText('replacement test payload')
+        [SalamanderClipboardSnapshot]::TraceState('after replacement SetText')
         # Act
         $text.Restore()
         # Assert
-        if ([Windows.Forms.Clipboard]::GetText() -cne $expected) {
+        [SalamanderClipboardSnapshot]::TraceState('before WinForms GetText')
+        $actual = [Windows.Forms.Clipboard]::GetText()
+        [SalamanderClipboardSnapshot]::TraceState('after WinForms GetText')
+        if ([SalamanderClipboardSnapshot]::DiagnosticsEnabled) {
+            Write-Host ('[ClipboardTrace] managed fixture UTF-16 length={0}; expected={1}; ordinalMatch={2}' -f
+                $actual.Length, $expected.Length, [string]::Equals($actual, $expected, [StringComparison]::Ordinal))
+        }
+        if ($actual -cne $expected) {
+            try { [SalamanderClipboardSnapshot]::TraceLiveFixture($expected) }
+            catch { Write-Host ('[ClipboardTrace] native failure probe unavailable: ' + $_.Exception.GetType().Name) }
             throw 'Native snapshot did not restore exact UTF-16 text.'
         }
     }
