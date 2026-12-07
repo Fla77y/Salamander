@@ -288,8 +288,8 @@ try {
         'Native C++: tools\tests\archive_mutation_audit_sacl.cpp [privileged]'
     )
     if (($privilegedPlan -join '|') -cne ($expectedPrivileged -join '|') -or
-        @($standardPlan | Where-Object { $_ -like '*[[]privileged[]]' }).Count -ne 0 -or
-        @($fullPlan | Where-Object { $_ -like '*[[]privileged[]]' }).Count -ne 0 -or
+        @($standardPlan | Where-Object { $_.EndsWith(' [privileged]', [StringComparison]::Ordinal) }).Count -ne 0 -or
+        @($fullPlan | Where-Object { $_.EndsWith(' [privileged]', [StringComparison]::Ordinal) }).Count -ne 0 -or
         $standardPlan -cnotcontains 'Native C++: tools\tests\archive_mutation_owner_group.cpp' -or
         $standardPlan -cnotcontains 'Native C++: tools\tests\archive_mutation_audit_sacl.cpp' -or
         $combinedPlan.Count -ne ($fullPlan.Count + $privilegedPlan.Count) -or
