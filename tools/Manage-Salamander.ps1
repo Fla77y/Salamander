@@ -13,7 +13,7 @@ $requestedActions = @($args)
 $repository = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).ProviderPath
 $buildRoot = Join-Path $repository '.Build'
 $configuration = 'Release'
-$validOptions = @('--update', '--build', '--test', '--setup', '--run',
+$validOptions = @('--update', '--build', '--test', '--test-privileged', '--setup', '--run',
                   '--test-gui-large-unicode-copy', '--test-gui-large-unicode-parent-copy', '--test-gui-long-history', '--test-gui-long-clipboard', '--test-gui-viewer-reliability', '--test-gui-legacy-find', '--test-clipboard-snapshot',
                   '--test-legacy-find-efs', '--test-legacy-find-near-limit', '--test-wer-build', '--test-cross-volume-ads', '--test-cross-volume-recursive-refusal', '--test-cross-volume-recursive-move',
                   '--debug', '--release', '--all', '--build-delta', '--build-clean', '--test-all', '--test-gui', '--test-gui-max-path', '--test-gui-baseline', '--test-gui-operations-baseline', '--test-gui-names', '--test-gui-unicode-rename', '--test-gui-unicode-recycle', '--test-gui-unicode-permanent-delete', '--test-gui-unicode-parent', '--test-recycle-restore', '--test-plugin-exports', '--test-zip-sfx', '--test-gui-zip-host', '--test-gui-zip-mutation', '--test-gui-7zip-host', '--test-gui-7zip-resolved-recovery', '--test-gui-archive-recovery', '--test-gui-renamer', '--test-plugin-renamer', '--test-plugin-renamer-native', '--test-plugin-zip', '--test-plugin-7z', '--test-plugin-load', '--test-gui-row-identities', '--test-gui-unicode-multiselect', '--test-gui-unicode-directory-rename', '--test-gui-unicode-transfer', '--test-gui-saved-unicode-copy-filter', '--test-gui-saved-unicode-ignore-ads', '--test-gui-saved-unicode-copy-speed', '--test-gui-saved-unicode-copy-attributes', '--test-gui-saved-unicode-start-on-idle', '--test-gui-unicode-transfer-collision', '--test-gui-bestfit', '--test-gui-name-collisions', '--test-gui-unsafe-unicode-operations', '--test-gui-unicode-find', '--test-gui-manual', '--test-gui-temp-delete', '--test-pictview', '--test-pictview-window', '--test-pictview-host', '--test-plugin-pictview', '--test-plugin-pictview-unicode', '--diagnose-gui', '--help', '-h', '/?')
@@ -37,8 +37,10 @@ Open Salamander – Verwaltung für Visual Studio 2026
   manage.cmd --build        Debug und Release x64 vollstaendig neu bauen (MSBuild Rebuild)
   manage.cmd --build-delta  Schneller inkrementeller Build (MSBuild Build)
   manage.cmd --build-clean  Output-Ordner loeschen und vollstaendig neu bauen
-  manage.cmd --test         Windows-Dateisystem-/Namens-Tests und Projekt-Regressionstests
-  manage.cmd --test-all     Alle registrierten automatischen Funktionstests (inkl. bisheriger Spezialtests)
+  manage.cmd --test         Standardregression ohne erhöhte Rechte (bei erfüllten Fixture-Voraussetzungen)
+  manage.cmd --test-all     Standardregression und GUI-/Plugin-Matrix ohne erhöhte Rechte
+  manage.cmd --test-privileged  Separates Pflicht-Gate: Owner/Group und Audit-SACL (geeignetes Token erforderlich)
+                            Vollständige Release-Abnahme benötigt beide Testbereiche.
   manage.cmd --test-zip-sfx  Store/Deflate, ohne/mit ZipCrypto, beide Buildvarianten (7-Zip, Windows-Desktop; Passwort automatisch)
   manage.cmd --test-gui-zip-host  ZIP-Archivpanel und Deflate-Extraktion ohne/mit ZipCrypto (7-Zip, Windows-Desktop)
   manage.cmd --test-gui-zip-mutation  ZIP erstellen, hinzufügen, ersetzen, löschen (7-Zip, Windows-Desktop)
@@ -374,6 +376,8 @@ function Build-Variants {
 }
 
 function Run-Tests {
+    param([switch]$Privileged)
+    if (-not $Privileged) {
     if (-not $script:PlanningTestRun) { Write-Host '=== TESTS ===' }
 
     # Detect every PowerShell parse error before executing an otherwise
@@ -563,6 +567,8 @@ function Run-Tests {
         Invoke-Native 'cmd.exe' @('/d', '/c', $resolverTest)
     }
 
+    } # Standard-only prelude.
+
     # Added by the long-path migration branches. Do not report full support
     # when the tests (or the production code using them) are absent.
     $cppTests = @(
@@ -615,11 +621,18 @@ function Run-Tests {
         'tools\tests\win32_max_path.cpp',
         'tools\tests\bug_report_path.cpp'
     )
+    if ($Privileged) {
+        $cppTests = @($cppTests | Where-Object {
+            $_ -in @('tools\tests\archive_mutation_owner_group.cpp',
+                     'tools\tests\archive_mutation_audit_sacl.cpp')
+        })
+    }
+    $scopeSuffix = if ($Privileged) { ' [privileged]' } else { '' }
     $available = @($cppTests | Where-Object {
         $exists = Test-Path -LiteralPath (Join-Path $repository $_) -PathType Leaf
         if (-not $exists) {
             $missingSource = $_
-            Invoke-TestCase -Name "Native C++: $missingSource" -BlocksGui -Action {
+            Invoke-TestCase -Name "Native C++: $missingSource$scopeSuffix" -BlocksGui -Action {
                 throw "Registered native test source missing: $missingSource"
             }
         }
@@ -627,7 +640,7 @@ function Run-Tests {
     })
     if ($available.Count -gt 0) {
         $nativePrerequisites = @{ Vcvars = $null }
-        Invoke-TestCase -Name 'Native C++ prerequisites' -BlocksGui -Action {
+        Invoke-TestCase -Name "Native C++ prerequisites$scopeSuffix" -BlocksGui -Action {
             $vs = Get-VisualStudio2026
             $candidate = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
             if (-not (Test-Path -LiteralPath $candidate -PathType Leaf)) {
@@ -642,7 +655,7 @@ function Run-Tests {
         # failure still leaves the same native cases in the plan as required SKIPs.
         if ($script:PlanningTestRun -or $null -ne $vcvars) {
             foreach ($relative in $available) {
-                Invoke-TestCase -Name "Native C++: $relative" -Action {
+                Invoke-TestCase -Name "Native C++: $relative$scopeSuffix" -Action {
                 $source = Join-Path $repository $relative
                 $testName = [IO.Path]::GetFileNameWithoutExtension($relative)
                 $exe = Join-Path $testDir ($testName + '.exe')
@@ -666,6 +679,11 @@ function Run-Tests {
                 }
                 # cmd.exe reads this file, keeping paths with spaces quoted. Test
                 # outputs stay outside Git and all failures propagate to PowerShell.
+                $standardAudit = -not $Privileged -and $testName -eq 'archive_mutation_audit_sacl'
+                $testCommand = '"' + $exe + '"'
+                if (-not $Privileged -and $testName -eq 'archive_mutation_owner_group') {
+                    $testCommand += ' --group'
+                }
                 @(
                     '@echo off'
                     'call "' + $vcvars + '" >nul'
@@ -673,21 +691,22 @@ function Run-Tests {
                     'cl /nologo /W4 /WX /std:c++17 /EHsc /utf-8 /Fo:"' +
                         $object + '" /Fe:"' + $exe + '" "' + $source + '"' + $platformLibraries
                     'if errorlevel 1 exit /b 1'
-                    '"' + $exe + '"'
+                    if (-not $standardAudit) { $testCommand }
                     'exit /b %errorlevel%'
                 ) | Set-Content -LiteralPath $cmdPath -Encoding Ascii
                 Write-Host "C++-Regression: $relative"
                 Invoke-Native 'cmd.exe' @('/d', '/c', $cmdPath) -NativeTestName $testName
-                if ($testName -eq 'archive_mutation_owner_group') {
+                if ($testName -eq 'archive_mutation_owner_group' -or $standardAudit) {
                     $withoutAudit = Join-Path $repository 'tools\release\tests\Invoke-ArchiveOwnerGroupWithoutAudit.ps1'
-                    Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $withoutAudit, '-TestExe', $exe) -NativeTestName $testName
+                    $archiveCase = if ($standardAudit) { 'WithoutAudit' } elseif ($Privileged) { 'All' } else { 'Group' }
+                    Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $withoutAudit, '-TestExe', $exe, '-TestCase', $archiveCase) -NativeTestName $testName
                 }
                 }
             }
         }
         else {
             foreach ($relative in $available) {
-                Skip-TestCase -Name "Native C++: $relative" -Reason 'MSVC prerequisites unavailable'
+                Skip-TestCase -Name "Native C++: $relative$scopeSuffix" -Reason 'MSVC prerequisites unavailable'
             }
         }
     }
@@ -704,7 +723,7 @@ function Run-Tests {
         }
     }
 
-    if (-not $script:PlanningTestRun) {
+    if (-not $script:PlanningTestRun -and -not $Privileged) {
         Write-Warning ('Die Dateisystemtests prüfen Windows/.NET und isolierte ' +
                        'C++-Funktionen. Salamanders GUI, Dateitransfers und ' +
                        'Plugins müssen zusätzlich mit den automatisierten GUI-/Plugin-Tests geprüft werden (A10).')
@@ -810,7 +829,7 @@ try {
         $hasManagedTests = @($requestedSet | Where-Object { $_ -like '--test*' }).Count -gt 0
         if ($hasManagedTests) {
             . (Join-Path $repository 'tools\release\Test-RunCollection.ps1')
-            Initialize-TestRun -CollectFailures:($requestedSet.Contains('--test-all') -or $requestedSet.Contains('--test-gui-7zip-host') -or $requestedSet.Contains('--test-gui-7zip-resolved-recovery') -or $requestedSet.Contains('--test-gui-archive-recovery') -or $requestedSet.Contains('--test-gui-renamer') -or $requestedSet.Contains('--test-plugin-renamer-native') -or $requestedSet.Contains('--test-cross-volume-ads') -or $requestedSet.Contains('--test-cross-volume-recursive-refusal') -or $requestedSet.Contains('--test-cross-volume-recursive-move')) -GuiTimingRoot (Join-Path $logDirectory 'gui-timings')
+            Initialize-TestRun -CollectFailures:($requestedSet.Contains('--test-privileged') -or $requestedSet.Contains('--test-all') -or $requestedSet.Contains('--test-gui-7zip-host') -or $requestedSet.Contains('--test-gui-7zip-resolved-recovery') -or $requestedSet.Contains('--test-gui-archive-recovery') -or $requestedSet.Contains('--test-gui-renamer') -or $requestedSet.Contains('--test-plugin-renamer-native') -or $requestedSet.Contains('--test-cross-volume-ads') -or $requestedSet.Contains('--test-cross-volume-recursive-refusal') -or $requestedSet.Contains('--test-cross-volume-recursive-move')) -GuiTimingRoot (Join-Path $logDirectory 'gui-timings')
         }
 
         if ($requestedSet.Contains('--test-all') -and $requestedSet.Contains('--test-gui-manual')) {
@@ -883,6 +902,14 @@ try {
         # registry of counts or capturing mutable loop variables in deferred actions.
         function Invoke-ManagedTestCases {
             if ($requestedSet.Contains('--test')) { Run-Tests }
+            if ($requestedSet.Contains('--test-privileged')) { Run-Tests -Privileged }
+            if ($requestedSet.Contains('--test') -and -not $requestedSet.Contains('--test-all') -and
+                -not $requestedSet.Contains('--test-privileged') -and -not $script:PlanningTestRun) {
+                Write-Warning 'Separates Pflicht-Abnahme-Gate nicht ausgeführt: manage.cmd --test-privileged.'
+                if ($script:CollectTestFailures) {
+                    Add-TestScopeEntry -Name 'Privileged archive security acceptance' -Kind Gate -Reason 'Run --test-privileged with an appropriate token.'
+                }
+            }
             if ($requestedSet.Contains('--test-plugin-renamer-native')) {
                 $renamerNative = Join-Path $repository 'tools\release\tests\Invoke-RenamerNativeTests.ps1'
                 foreach ($nativeMode in @('Debug','Release')) {
@@ -1486,6 +1513,7 @@ try {
                         if ($excluded.Kind -notin @('Gate','Alias') -or $excluded.PerVariant) {
                             throw "Invalid non-test scope entry: $($excluded.Name)"
                         }
+                        if ($excluded.Option -eq '--test-privileged' -and $requestedSet.Contains('--test-privileged')) { continue }
                         if (-not $script:PlanningTestRun) {
                             Add-TestScopeEntry -Name $excluded.Name -Reason $excluded.Reason -Kind $excluded.Kind
                         }
