@@ -122,8 +122,9 @@ Open Salamander – Verwaltung für Visual Studio 2026
 
 Mehrere Aktionen kombinieren:
   manage.cmd --update --build --test-all --setup
+  manage.cmd --test-privileged  Separates Pflicht-Gate vor Release-Freigabe
   manage.cmd --build --test --run
-  manage.cmd --build --test-all  Vollständige Suite auf beiden x64-Binaries
+  manage.cmd --build --test-all  Standardsuite auf beiden x64-Binaries
   manage.cmd --test-gui-renamer --debug --release  Beide Renamer-Hostmatrizen; optional --test
   manage.cmd --test-pictview  WIC-Tests lokal mit x86 und x64 kompilieren und ausführen
   manage.cmd --test-pictview-window  Zusätzlich einen echten WIC-Viewer öffnen/schließen
@@ -377,8 +378,11 @@ function Build-Variants {
 
 function Run-Tests {
     param([switch]$Privileged)
+    if (-not $script:PlanningTestRun) {
+        if ($Privileged) { Write-Host '=== PRIVILEGIERTE ARCHIV-SICHERHEITSPRÜFUNGEN ===' }
+        else { Write-Host '=== STANDARDTESTS (Owner-/Audit-Pflicht-Gate separat) ===' }
+    }
     if (-not $Privileged) {
-    if (-not $script:PlanningTestRun) { Write-Host '=== TESTS ===' }
 
     # Detect every PowerShell parse error before executing an otherwise
     # healthy first test. This also guards files not yet reached by the suite.
@@ -694,7 +698,11 @@ function Run-Tests {
                     if (-not $standardAudit) { $testCommand }
                     'exit /b %errorlevel%'
                 ) | Set-Content -LiteralPath $cmdPath -Encoding Ascii
-                Write-Host "C++-Regression: $relative"
+                Write-Host "C++-Regression: $relative$scopeSuffix"
+                if ($standardAudit) { Write-Host 'Test scope: denied audit access and ordinary publication, not audit ACE preservation.' }
+                elseif (-not $Privileged -and $testName -eq 'archive_mutation_owner_group') {
+                    Write-Host 'Test scope: distinct group and owner/group integrity; distinct-owner cases in separate gate.'
+                }
                 Invoke-Native 'cmd.exe' @('/d', '/c', $cmdPath) -NativeTestName $testName
                 if ($testName -eq 'archive_mutation_owner_group' -or $standardAudit) {
                     $withoutAudit = Join-Path $repository 'tools\release\tests\Invoke-ArchiveOwnerGroupWithoutAudit.ps1'
