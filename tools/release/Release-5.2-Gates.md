@@ -83,6 +83,8 @@ Stop running Salamander instances first; use the matching freshly-built Release 
 .\manage.cmd --test-pictview-host
 .\manage.cmd --test-plugin-load
 .\manage.cmd --test-all --release
+# Separate elevated developer shell with an assignable distinct owner SID and SeSecurityPrivilege:
+.\manage.cmd --test-privileged
 ```
 
 - [x] **2026-11-16 19:02 CET**: local `--test-pictview-host` passed for one BMP through F3; verified the exact PictView SPL and native WIC HWND, clean close and unchanged source bytes.
@@ -96,6 +98,7 @@ Stop running Salamander instances first; use the matching freshly-built Release 
   The transcript **did not record the git SHA or binary build provenance**;
   this is evidence for the observed GUI execution, not an exact-commit
   attestation.
+- [ ] On the same clean source revision, standard `--test-all` under a non-elevated token and separate `--test-privileged` with a suitable token both pass. The latter must actually preserve distinct owner/group and audit ACEs; missing privileges or fixtures are not PASS. A standard-suite PASS is not a full release acceptance. Record both result logs and revision.
 - [ ] Fresh `--test-pictview-window` and any required opt-in plug-in ABI,
   recycle restore and host-initialization checks on the final candidate, with
   dated evidence. These tests are intentionally not part of `--test-all`.
