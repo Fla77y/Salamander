@@ -1129,10 +1129,21 @@ if ($panelWideNames -notmatch 'MakeUnrepresentableAnsiPanelAlias' -or
     throw 'F4: wide panel enumeration must retain too-long ACP names without truncating.'
 }
 
-# F5: short-path Unicode aliases must not enter the ANSI association handler.
-if ($panelExecute -notmatch 'UnicodeDiskNames\.IsUnsafeAnsiName\(selectedFile\.Name\)') {
-    throw 'F5: opening a lossy file through the legacy association path must be refused.'
+# F5: lossy Unicode aliases must not enter the ANSI association handler.
+# The formerly unconditional refusal is now a positive wide-shell route;
+# keep the safety contract rather than requiring the obsolete value syntax.
+$wideOpen = [regex]::Match($panelExecute,
+    '(?s)const bool wideFile\s*=\s*selectedFile\s*&&\s*\((.*?)\);\s*if\s*\(wideFile\)\s*\{(.*?)\n\s*\}\s*\n\s*if\s*\(HasLongDiskPath\(\)').Groups
+if ($wideOpen[1].Value -notmatch 'UnicodeDiskNames\.IsUnsafeAnsiName\(selectedFile->Name\)' -or
+    $wideOpen[2].Value -notmatch 'UnicodeDiskNames\.TryGetRow\(selectedFile->Name,\s*originalName\)' -or
+    $wideOpen[2].Value -notmatch 'if\s*\(!CanUseWideShellAssociation\(originalName\)\)' -or
+    $wideOpen[2].Value -notmatch 'Salamander::InvokeWideShellDefault\(' -or
+    $wideOpen[2].Value -notmatch 'StartWideSalOpen\(GetListBoxHWND\(\),\s*requested\)' -or
+    $wideOpen[2].Value -match '\bExecuteAssociation\s*\(' -or
+    $wideOpen[2].Value -notmatch 'EndStopRefresh\(\);\s*return;\s*$') {
+    throw 'F5: unsafe ANSI aliases must resolve their exact UTF-16 row and leave via the wide association route without entering the legacy handler.'
 }
+Write-Host 'PASS: F5 wide association preserves exact row identity and excludes the ANSI handler.'
 
 # F7: batch preflight should use one directory identity snapshot per phase,
 # not an O(selected files * directory entries) enumeration.

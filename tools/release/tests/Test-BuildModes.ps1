@@ -131,6 +131,9 @@ try {
         $out = Join-Path $buildRoot ("salamander\${variant}_x64")
         New-Item -ItemType Directory -Force -Path $out | Out-Null
         [IO.File]::WriteAllText((Join-Path $out 'salamand.exe'), 'fixture')
+        $utils = Join-Path $out 'utils'
+        New-Item -ItemType Directory -Force -Path $utils | Out-Null
+        [IO.File]::WriteAllText((Join-Path $utils 'salopen.exe'), 'fixture')
     }
 
     # Act: delta and rebuild retain their distinct MSBuild target selection.
@@ -151,6 +154,33 @@ try {
     # Assert
     if (Test-Path -LiteralPath $stale) { throw 'Clean build retained an obsolete artifact.' }
     Assert-Equal (($targets | Select-Object -Last 2) -join ',') '/t:Rebuild,/t:Rebuild' 'Clean target selection'
+
+    # Arrange: a compiler reporting success but omitting the required helper.
+    # Clean mode prevents an older helper from hiding the omission.
+    $missingHelperBuild = {
+        param($executable, $arguments)
+        $variant = if ($arguments -contains '/p:Configuration=Debug') { 'Debug' } else { 'Release' }
+        $out = Join-Path $buildRoot ("salamander\${variant}_x64")
+        New-Item -ItemType Directory -Force -Path $out | Out-Null
+        [IO.File]::WriteAllText((Join-Path $out 'salamand.exe'), 'fixture')
+    }
+    foreach ($variant in @('Debug', 'Release')) {
+        $missingHelper = Join-Path $buildRoot "salamander\${variant}_x64\utils\salopen.exe"
+        $rejectedMissingHelper = $false
+        # Act: run the real build orchestration with an incomplete output fixture.
+        try {
+            Invoke-SalamanderBuild -Msbuild 'mock-msbuild.exe' -Solution 'mock.sln' `
+                -Repository $repositoryRoot -BuildRoot $buildRoot -Mode Clean `
+                -Configurations @($variant) -Invoke $missingHelperBuild
+        }
+        catch {
+            if ($_.Exception.Message -cne "Build completed without required association helper: $missingHelper") { throw }
+            $rejectedMissingHelper = $true
+        }
+        # Assert: incomplete output must never be accepted as a successful build.
+        if (-not $rejectedMissingHelper) { throw "Missing $variant SalOpen helper was accepted." }
+    }
+    Write-Host 'PASS: both build variants reject missing SalOpen even when the compiler reports success.'
 
     # Arrange/Act/Assert: destructive clean must reject the repository as a build root.
     $rejected = $false
