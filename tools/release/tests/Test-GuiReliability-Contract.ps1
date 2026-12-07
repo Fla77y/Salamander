@@ -72,4 +72,25 @@ if ($runner -notmatch '(?m)\|\s*Export-Csv\s+-LiteralPath\s+\$summary\b' -or
 }
 Write-Host 'PASS: A/B CSV export avoids obsolete PowerShell 7.7 parameters.'
 
+# The F8 manager action now builds an isolated binary. Pinning the former
+# production path silently certified the wrong executable (or blocked a clean checkout).
+$isolatedRunner = [IO.File]::ReadAllText(
+    (Join-Path $repository 'tools\release\tests\Invoke-IsolatedLongPaths.ps1'))
+$builderCall = 'Build-IsolatedGuiTest.ps1'') -Configuration $Configuration -OutputName ''isolated-long-paths'''
+if (-not $isolatedRunner.Contains($builderCall) -or
+    -not $runner.Contains($builderCall) -or
+    $runner.Contains('D:\Build\OpenSal') -or
+    -not $runner.Contains("'.Build\logs\gui-reliability'")) {
+    throw 'A/B must pin the same isolated binary the F8 runner builds, and use checkout-local logs.'
+}
+$childCall = $runner.IndexOf('& $manage @options', [StringComparison]::Ordinal)
+$preHash = $runner.IndexOf('$currentHash = (Get-FileHash', [StringComparison]::Ordinal)
+$postHash = $runner.IndexOf('$binaryUnchanged = (Test-Path', [StringComparison]::Ordinal)
+$record = $runner.IndexOf('BinaryUnchanged = $binaryUnchanged', [StringComparison]::Ordinal)
+if ($preHash -lt 0 -or $childCall -le $preHash -or $postHash -le $childCall -or
+    $record -le $postHash -or -not $runner.Contains('-or -not $_.BinaryUnchanged')) {
+    throw 'A/B must check the pinned executable before and after each run and reject changed binaries.'
+}
+Write-Host 'PASS: A/B pins the actual isolated F8 executable before and after each child run.'
+
 Write-Host 'PASS: GUI A/B comparison keeps the mode constant, reports failures and restores the clipboard.'

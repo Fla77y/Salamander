@@ -19,7 +19,7 @@ param(
     [ValidateRange(1, 20)][int]$Iterations = 3,
     [ValidateSet('Release', 'Debug')][string]$Configuration = 'Release',
     [switch]$CaptureHangDump,
-    [string]$OutputDirectory = 'D:\Build\OpenSal\logs\gui-reliability'
+    [string]$OutputDirectory
 )
 
 Set-StrictMode -Version Latest
@@ -28,19 +28,27 @@ $PSNativeCommandUseErrorActionPreference = $false
 if (-not $IsWindows) { throw 'GUI A/B comparison requires Windows.' }
 $repository = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..\..')).ProviderPath
 $manage = Join-Path $repository 'manage.cmd'
+if ([string]::IsNullOrWhiteSpace($OutputDirectory)) {
+    $OutputDirectory = Join-Path $repository '.Build\logs\gui-reliability'
+}
 if (-not (Test-Path -LiteralPath $manage -PathType Leaf)) {
     throw "Management entry point not found: $manage"
 }
 $configurationSwitch = if ($Configuration -eq 'Debug') { '--debug' } else { '--release' }
 # Reject comparisons of binaries built from different inputs or replaced
 # concurrently by another build. Source HEAD alone does not identify a binary.
-$binary = Join-Path (
-    Join-Path 'D:\Build\OpenSal\salamander' ('{0}_x64' -f $Configuration)
-) 'salamand.exe'
+# The manager's PermanentDirectoryDelete scenario uses this same isolated builder.
+# Establish the actual tested executable before pinning its hash, not a production
+# or stale executable from a different build root.
+if (@(Get-Process salamand -ErrorAction SilentlyContinue).Count -ne 0) {
+    throw 'Close all existing Salamander instances before the A/B build.'
+}
+$binary = & (Join-Path $PSScriptRoot 'Build-IsolatedGuiTest.ps1') -Configuration $Configuration -OutputName 'isolated-long-paths'
 if (-not (Test-Path -LiteralPath $binary -PathType Leaf)) {
     throw "Build $Configuration x64 first: $binary"
 }
 $expectedHash = (Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash
+Write-Host "Test binary ($Configuration x64): $binary"
 Write-Host "Test binary SHA256 ($Configuration x64): $expectedHash"
 $session = Join-Path ([IO.Path]::GetFullPath($OutputDirectory)) (
     'compare-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' +
@@ -52,6 +60,7 @@ $originalDumpSetting = [Environment]::GetEnvironmentVariable(
 $originalClipboardSetting = [Environment]::GetEnvironmentVariable(
     'OPENSAL_MANAGE_SKIP_CLIPBOARD', 'Process')
 $stoppedForOrphan = $false
+$stoppedForBinaryChange = $false
 $scenarios = @(
     @{ Name = 'Isolated'; Options = @('--test-gui-temp-delete') },
     @{ Name = 'AfterPrelude'; Options = @('--test', '--test-plugin-exports',
@@ -106,6 +115,10 @@ try {
                 ([DateTime]::UtcNow - $started).TotalSeconds, 2)
             $survivors = @(Get-Process salamand -ErrorAction SilentlyContinue)
             $orphanCount = $survivors.Count
+            # Also check after every child, including the final one: the nested
+            # isolated build may have replaced the executable after our precheck.
+            $binaryUnchanged = (Test-Path -LiteralPath $binary -PathType Leaf) -and
+                ((Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash -ceq $expectedHash)
             $logText = Get-Content -LiteralPath $log -Raw -Encoding utf8
             $startup = [regex]::Match($logText,
                 'Salamander main GUI thread responds after startup readiness probe \((\d+) attempt\(s\)\)')
@@ -129,6 +142,8 @@ try {
                 BeforeClipboardAttempts = $beforeClipboardAttempts
                 HangPhase = $hangPhase
                 SurvivingProcesses = $orphanCount
+                TestBinarySha256 = $expectedHash
+                BinaryUnchanged = $binaryUnchanged
                 Log = $log
             })
             Write-Host ("Result: {0}; exit={1}; elapsed={2}s; survivors={3}; log={4}" -f
@@ -137,13 +152,18 @@ try {
                 Write-Warning "Test case failed; full log: $log"
                 Get-Content -LiteralPath $log -Tail 18 | ForEach-Object { Write-Host $_ }
             }
+            if (-not $binaryUnchanged) {
+                Write-Warning "Not continuing: tested isolated executable changed during the child run: $binary"
+                $stoppedForBinaryChange = $true
+                break
+            }
             if ($orphanCount -gt 0) {
                 Write-Warning 'Not continuing: an existing Salamander process would invalidate subsequent comparisons.'
                 $stoppedForOrphan = $true
                 break
             }
         }
-        if ($stoppedForOrphan) { break }
+        if ($stoppedForOrphan -or $stoppedForBinaryChange) { break }
     }
 }
 finally {
@@ -160,13 +180,13 @@ finally {
     $results | Format-Table -Property @(
         'Iteration', 'Scenario', 'Configuration', 'ExitCode',
         'StartupAttempts', 'BeforeClipboardAttempts', 'HangPhase',
-        'DurationSeconds', 'SurvivingProcesses'
+        'DurationSeconds', 'SurvivingProcesses', 'BinaryUnchanged'
     ) -AutoSize | Out-String | Write-Host
 }
 
 # No "green" result if either test variant failed or process cleanup failed.
-if ($stoppedForOrphan -or @($results | Where-Object {
-        $_.ExitCode -ne 0 -or $_.SurvivingProcesses -ne 0
+if ($stoppedForOrphan -or $stoppedForBinaryChange -or @($results | Where-Object {
+        $_.ExitCode -ne 0 -or $_.SurvivingProcesses -ne 0 -or -not $_.BinaryUnchanged
     }).Count -gt 0) {
     Exit 1
 }
