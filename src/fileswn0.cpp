@@ -3,6 +3,9 @@
 // CommentsTranslationProject: TRANSLATED
 
 #include "precomp.h"
+#ifdef _DEBUG
+#include "common/debug_recycle_trace.h"
+#endif
 
 #include "cfgdlg.h"
 #include "mainwnd.h"
@@ -2534,6 +2537,10 @@ void CFilesWindow::RefreshDirectory(BOOL probablyUselessRefresh, BOOL forceReloa
     case ptDisk:
     {
         result = ChangePathToDisk(HWindow, GetPath(), -1, NULL, &noChange, FALSE, FALSE, TRUE);
+#ifdef _DEBUG
+    Salamander::TraceRecyclePanel("refresh-disk-result", HWindow, strlen(GetPath()), GetDiskPathW().size(),
+                                 static_cast<DWORD>(result), static_cast<DWORD>(noChange));
+#endif
         break;
     }
 
