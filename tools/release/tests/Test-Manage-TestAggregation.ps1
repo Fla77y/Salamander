@@ -277,11 +277,30 @@ try {
         $debugPlan -cnotcontains '7-Zip plugin host Debug UnicodeDirectoryMerge') {
         throw '7-Zip merge regression must be registered in targeted and full plans for both variants.'
     }
+    # The former mixed-privilege cases have a separate mandatory gate;
+    # normal plans retain group and no-audit publication coverage.
+    $standardPlan = @(Get-ManagerPlanForTest -Options @('--test'))
+    $privilegedPlan = @(Get-ManagerPlanForTest -Options @('--test-privileged'))
+    $combinedPlan = @(Get-ManagerPlanForTest -Options @('--test-all','--test-privileged'))
+    $expectedPrivileged = @(
+        'Native C++ prerequisites [privileged]',
+        'Native C++: tools\tests\archive_mutation_owner_group.cpp [privileged]',
+        'Native C++: tools\tests\archive_mutation_audit_sacl.cpp [privileged]'
+    )
+    if (($privilegedPlan -join '|') -cne ($expectedPrivileged -join '|') -or
+        @($standardPlan | Where-Object { $_ -like '*[[]privileged[]]' }).Count -ne 0 -or
+        @($fullPlan | Where-Object { $_ -like '*[[]privileged[]]' }).Count -ne 0 -or
+        $standardPlan -cnotcontains 'Native C++: tools\tests\archive_mutation_owner_group.cpp' -or
+        $standardPlan -cnotcontains 'Native C++: tools\tests\archive_mutation_audit_sacl.cpp' -or
+        $combinedPlan.Count -ne ($fullPlan.Count + $privilegedPlan.Count) -or
+        @(Compare-Object -ReferenceObject @($fullPlan + $privilegedPlan) -DifferenceObject $combinedPlan).Count -ne 0) {
+        throw 'Standard and privileged manager test scope is incomplete or overlapping.'
+    }
     $singlePlan = @(Get-ManagerPlanForTest -Options @('--test-pictview'))
     if ($singlePlan.Count -ne 1 -or $singlePlan[0] -cne 'PictView WIC headless') {
         throw 'Standalone PictView dispatch is missing from the progress plan.'
     }
-    Write-Host "PASS: real manager test plans: all=$($fullPlan.Count), Release=$($releasePlan.Count), Debug=$($debugPlan.Count), Renamer=$($renamerPlan.Count)."
+    Write-Host "PASS: real manager test plans: all=$($fullPlan.Count), Release=$($releasePlan.Count), Debug=$($debugPlan.Count), Renamer=$($renamerPlan.Count), Privileged=$($privilegedPlan.Count)."
 }
 finally {
     Remove-Item -LiteralPath $temporary -Recurse -Force -ErrorAction SilentlyContinue
