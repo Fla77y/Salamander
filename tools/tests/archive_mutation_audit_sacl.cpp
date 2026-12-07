@@ -305,17 +305,115 @@ void Run(bool collision)
     Require(ReadInventory(fixture.Root) == expected, "final inventory or bytes differ");
     Require(ReadAudit(target) == originalAudit, "archive audit SACL was not preserved");
 }
+
+// The standard-token counterpart is deliberately not an audit-preservation
+// claim: it verifies the real access denial and safe ordinary publication.
+void RunWithoutAudit(bool collision)
+{
+    Fixture fixture;
+    const auto target = fixture.Root / L"archive-\u4E2D\u6587-\U0001F680.7z";
+    const auto guard = fixture.Root / L"guard.txt";
+    Write(target, "original");
+    Write(guard, "guard");
+    const auto originalId = Identity(target);
+    const auto guardId = Identity(guard);
+
+    Handle token;
+    Require(OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token.Value) != FALSE,
+        "cannot inspect standard test token");
+    DWORD size = 0;
+    Require(!GetTokenInformation(token.Value, TokenPrivileges, nullptr, 0, &size) &&
+        GetLastError() == ERROR_INSUFFICIENT_BUFFER && size != 0, "cannot size token privileges");
+    std::vector<BYTE> bytes(size);
+    Require(GetTokenInformation(token.Value, TokenPrivileges, bytes.data(), size, &size) != FALSE,
+        "cannot read token privileges");
+    LUID auditLuid{};
+    Require(LookupPrivilegeValueW(nullptr, L"SeSecurityPrivilege", &auditLuid) != FALSE,
+        "cannot resolve audit privilege");
+    const auto* privileges = reinterpret_cast<const TOKEN_PRIVILEGES*>(bytes.data());
+    for (DWORD i = 0; i < privileges->PrivilegeCount; ++i)
+        Require(privileges->Privileges[i].Luid.LowPart != auditLuid.LowPart ||
+            privileges->Privileges[i].Luid.HighPart != auditLuid.HighPart,
+            "BLOCKED: standard audit test requires a child without SeSecurityPrivilege");
+
+    auto name = target.wstring();
+    PSECURITY_DESCRIPTOR descriptor = nullptr;
+    LocalMemory memory;
+    const DWORD denied = GetNamedSecurityInfoW(name.data(), SE_FILE_OBJECT,
+        SACL_SECURITY_INFORMATION, nullptr, nullptr, nullptr, nullptr, &descriptor);
+    memory.Value = descriptor;
+    Require(denied == ERROR_ACCESS_DENIED || denied == ERROR_PRIVILEGE_NOT_HELD,
+        "audit SACL access was not denied without its privilege");
+
+    fs::path stagePath, conflictPath;
+    BY_HANDLE_FILE_INFORMATION stagedId{}, conflictId{};
+    {
+        ArchiveMutationOriginal original;
+        ArchiveMutationStage stage;
+        Require(original.Open(target.c_str()) == ERROR_SUCCESS, "standard original open failed");
+        Require(stage.CreateForTarget(target.c_str(), true) == ERROR_SUCCESS, "standard stage create failed");
+        stagePath = stage.Path();
+        {
+            Handle writer;
+            Require(stage.DuplicateForWriter(writer.Value) == ERROR_SUCCESS, "writer duplicate failed");
+            constexpr char replacement[] = "replacement";
+            DWORD written = 0;
+            Require(WriteFile(writer.Value, replacement, static_cast<DWORD>(sizeof(replacement) - 1),
+                &written, nullptr) && written == sizeof(replacement) - 1, "stage write failed");
+            stagedId = Identity(writer.Value);
+        }
+        Require(stage.Complete() == ERROR_SUCCESS, "stage complete failed");
+        if (collision)
+        {
+            conflictPath = stage.Path() + L".previous";
+            Write(conflictPath, "foreign");
+            conflictId = Identity(conflictPath);
+        }
+        const DWORD error = original.Replace(stage);
+        Require(collision ? (error == ERROR_ALREADY_EXISTS || error == ERROR_FILE_EXISTS) :
+            error == ERROR_SUCCESS, "unexpected standard publication result");
+        Require(!original.NeedsRecovery(), "unexpected recovery obligation");
+        Require(stage.Close() == ERROR_SUCCESS, "stage close failed");
+    }
+    Inventory expected{{target.filename().wstring(), collision ? "original" : "replacement"},
+        {guard.filename().wstring(), "guard"}};
+    Require(SameIdentity(guardId, Identity(guard)), "guard identity changed");
+    Require(SameIdentity(Identity(target), collision ? originalId : stagedId), "target identity differs");
+    if (collision)
+    {
+        expected.emplace(stagePath.filename().wstring(), "replacement");
+        expected.emplace(conflictPath.filename().wstring(), "foreign");
+        Require(SameIdentity(stagedId, Identity(stagePath)), "stage identity changed");
+        Require(SameIdentity(conflictId, Identity(conflictPath)), "foreign identity changed");
+    }
+    Require(ReadInventory(fixture.Root) == expected, "final inventory or bytes differ");
+}
 }
 
-int main()
+int main(int argc, char** argv)
 {
+    const bool withoutAudit = argc == 2 && std::string(argv[1]) == "--without-audit";
+    if (argc != 1 && !withoutAudit)
+    {
+        std::fprintf(stderr, "Usage: archive_mutation_audit_sacl [--without-audit]\n");
+        return 2;
+    }
     bool passed = true;
     for (const bool collision : {true, false})
     {
         try
         {
-            Run(collision);
-            std::printf("PASS: archive audit SACL (%s).\n", collision ? "collision" : "replacement");
+            if (withoutAudit)
+            {
+                RunWithoutAudit(collision);
+                std::printf("PASS: archive audit access denied; standard publication (%s).\n",
+                    collision ? "collision" : "replacement");
+            }
+            else
+            {
+                Run(collision);
+                std::printf("PASS: archive audit SACL (%s).\n", collision ? "collision" : "replacement");
+            }
         }
         catch (const std::exception& error)
         {
