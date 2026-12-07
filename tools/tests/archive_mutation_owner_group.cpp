@@ -309,11 +309,19 @@ void Run(SECURITY_INFORMATION field, bool collision)
 }
 }
 
-int main()
+int main(int argc, char** argv)
 {
+    const bool groupOnly = argc == 2 && std::string(argv[1]) == "--group";
+    if (argc != 1 && !groupOnly)
+    {
+        std::fprintf(stderr, "Usage: archive_mutation_owner_group [--group]\n");
+        return 2;
+    }
     bool passed = true;
     for (const auto field : {GROUP_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION})
     {
+        if (groupOnly && field == OWNER_SECURITY_INFORMATION)
+            continue; // Distinct-owner cases remain mandatory in the separate privileged gate.
         for (const bool collision : {true, false})
         {
             const char* name = field == GROUP_SECURITY_INFORMATION ? "group" : "owner";
