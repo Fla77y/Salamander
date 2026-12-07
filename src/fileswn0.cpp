@@ -2538,8 +2538,8 @@ void CFilesWindow::RefreshDirectory(BOOL probablyUselessRefresh, BOOL forceReloa
     {
         result = ChangePathToDisk(HWindow, GetPath(), -1, NULL, &noChange, FALSE, FALSE, TRUE);
 #ifdef _DEBUG
-    Salamander::TraceRecyclePanel("refresh-disk-result", HWindow, strlen(GetPath()), GetDiskPathW().size(),
-                                 static_cast<DWORD>(result), static_cast<DWORD>(noChange));
+        Salamander::TraceRecyclePanel("refresh-disk-result", HWindow, strlen(GetPath()), GetDiskPathW().size(),
+                                     static_cast<DWORD>(result), static_cast<DWORD>(noChange));
 #endif
         break;
     }
