@@ -225,12 +225,20 @@ void CFilesWindow::Execute(int index)
             bool launched = Configuration.UseSalOpen && StartWideSalOpen(GetListBoxHWND(), requested);
             if (!launched)
             {
-                if (InitializeOle())
+                const HRESULT oleResult = OleInitialize(nullptr);
+                if (SUCCEEDED(oleResult))
                 {
-                    CShellExecuteWnd shellWindow;
-                    HWND owner = shellWindow.Create(GetListBoxHWND(), "SEW: wide association");
-                    launched = Salamander::InvokeWideShellDefault(owner, requested.c_str());
+                    {
+                        CShellExecuteWnd shellWindow;
+                        HWND owner = shellWindow.Create(GetListBoxHWND(), "SEW: wide association");
+                        launched = Salamander::InvokeWideShellDefault(
+                            owner ? owner : HWindow, requested.c_str());
+                    }
+                    OleUninitialize();
                 }
+                else
+                    MessageBoxW(HWindow, L"Windows could not initialize the Shell association handler.",
+                                L"Open Salamander", MB_OK | MB_ICONERROR);
             }
             if (ExecuteAssociationTlsIndex != TLS_OUT_OF_INDEXES)
                 TlsSetValue(ExecuteAssociationTlsIndex, nullptr);
