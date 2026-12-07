@@ -52,6 +52,92 @@ public sealed class SalamanderClipboardSnapshot : IDisposable
     [DllImport("user32.dll")]
     private static extern bool DestroyWindow(IntPtr window);
 
+    // Opt-in diagnostics belong to the desktop test helper only, never to the product.
+    [DllImport("user32.dll")]
+    private static extern uint GetClipboardSequenceNumber();
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetClipboardOwner();
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetOpenClipboardWindow();
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern UIntPtr GlobalSize(IntPtr memory);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr GlobalLock(IntPtr memory);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GlobalUnlock(IntPtr memory);
+
+    public static bool DiagnosticsEnabled { get; } =
+        Environment.GetEnvironmentVariable("OPENSAL_CLIPBOARD_SNAPSHOT_TRACE") == "1";
+
+    private static string WindowIdentity(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return "none";
+        uint pid;
+        uint tid = GetWindowThreadProcessId(hwnd, out pid);
+        return "hwnd=0x" + hwnd.ToInt64().ToString("X") + ",pid=" + pid + ",tid=" + tid;
+    }
+
+    // Only numeric metadata and equality results for a synthetic fixture.
+    // In particular, never log the contents of the original user clipboard.
+    public static void TraceState(string phase)
+    {
+        if (!DiagnosticsEnabled) return;
+        Console.WriteLine("[ClipboardTrace] {0:O} {1} seq={2} owner=[{3}] open=[{4}] pid={5} managedTid={6}",
+            DateTime.UtcNow, phase, GetClipboardSequenceNumber(),
+            WindowIdentity(GetClipboardOwner()), WindowIdentity(GetOpenClipboardWindow()),
+            System.Diagnostics.Process.GetCurrentProcess().Id, Thread.CurrentThread.ManagedThreadId);
+    }
+
+    private static string CompareFixture(IntPtr handle, string expected)
+    {
+        if (handle == IntPtr.Zero) return "missing CF_UNICODETEXT";
+        ulong size = GlobalSize(handle).ToUInt64();
+        ulong required = ((ulong)expected.Length + 1) * 2;
+        if (size < required) return "buffer too small; bytes=" + size + "; required=" + required;
+        IntPtr data = GlobalLock(handle);
+        if (data == IntPtr.Zero) return "GlobalLock failed; error=" + Marshal.GetLastWin32Error();
+        try
+        {
+            for (int i = 0; i < expected.Length; ++i)
+                if (unchecked((ushort)Marshal.ReadInt16(data, i * 2)) != expected[i])
+                    return "mismatch at UTF-16 index " + i + "; bytes=" + size;
+            return (Marshal.ReadInt16(data, expected.Length * 2) == 0 ?
+                "exact UTF-16 and terminator" : "missing expected terminator") + "; bytes=" + size;
+        }
+        finally { GlobalUnlock(handle); }
+    }
+
+    public void TraceCapturedFixture(string expected)
+    {
+        if (!DiagnosticsEnabled) return;
+        Entry text = entries.Find(entry => entry.Format == 13);
+        Console.WriteLine("[ClipboardTrace] captured synthetic fixture: " +
+            CompareFixture(text == null ? IntPtr.Zero : text.Handle, expected));
+    }
+
+    // On failure only: inspect native text independently of the WinForms/OLE
+    // observer, without retrying the failed operation or changing clipboard data.
+    public static void TraceLiveFixture(string expected)
+    {
+        if (!DiagnosticsEnabled) return;
+        TraceState("failure native probe before open");
+        if (!OpenClipboard(IntPtr.Zero))
+        {
+            int error = Marshal.GetLastWin32Error();
+            Console.WriteLine("[ClipboardTrace] native probe OpenClipboard failed; error=" + error);
+            return;
+        }
+        try
+        {
+            Console.WriteLine("[ClipboardTrace] live native fixture: " +
+                CompareFixture(GetClipboardData(13), expected));
+        }
+        finally { CloseClipboard(); }
+        TraceState("failure native probe after close");
+    }
+
     private readonly List<Entry> entries = new List<Entry>();
     private IntPtr window;
     private bool disposed;
@@ -61,8 +147,13 @@ public sealed class SalamanderClipboardSnapshot : IDisposable
     {
         for (int attempt = 0; attempt < 16; ++attempt)
         {
-            if (OpenClipboard(owner)) return;
+            if (OpenClipboard(owner))
+            {
+                if (DiagnosticsEnabled) TraceState("OpenClipboard success attempt=" + (attempt + 1));
+                return;
+            }
             int error = Marshal.GetLastWin32Error();
+            if (DiagnosticsEnabled) TraceState("OpenClipboard failure attempt=" + (attempt + 1) + " error=" + error);
             if (error != 5 || attempt == 15)
                 throw new Win32Exception(error, "Cannot acquire clipboard for snapshot/restore.");
             Thread.Sleep(75);
@@ -107,6 +198,7 @@ public sealed class SalamanderClipboardSnapshot : IDisposable
                 new IntPtr(-3), IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
             if (snapshot.window == IntPtr.Zero)
                 throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot create snapshot owner.");
+            TraceState("capture before acquire");
             Acquire(IntPtr.Zero);
             try
             {
@@ -125,11 +217,13 @@ public sealed class SalamanderClipboardSnapshot : IDisposable
                     if (source == IntPtr.Zero)
                         throw new InvalidOperationException("A clipboard format could not be rendered for capture.");
                     var entry = new Entry { Format = format, Handle = Duplicate(format, source) };
+                    if (DiagnosticsEnabled) TraceState("captured format=" + format);
                     try { snapshot.entries.Add(entry); }
                     catch { Free(entry); throw; }
                 }
             }
             finally { CloseClipboard(); }
+            if (DiagnosticsEnabled) TraceState("capture closed formats=" + snapshot.entries.Count);
             return snapshot;
         }
         catch { snapshot.Dispose(); throw; }
@@ -149,18 +243,22 @@ public sealed class SalamanderClipboardSnapshot : IDisposable
                 try { copies.Add(entry); }
                 catch { Free(entry); throw; }
             }
+            TraceState("restore before acquire");
             Acquire(window);
             try
             {
                 if (!EmptyClipboard()) throw new Win32Exception(Marshal.GetLastWin32Error());
+                TraceState("restore emptied clipboard");
                 foreach (Entry entry in copies)
                 {
                     if (SetClipboardData(entry.Format, entry.Handle) == IntPtr.Zero)
                         throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot restore clipboard format.");
                     entry.Handle = IntPtr.Zero; // Windows now owns this copy.
+                    if (DiagnosticsEnabled) TraceState("restored format=" + entry.Format);
                 }
             }
             finally { CloseClipboard(); }
+            TraceState("restore closed clipboard");
         }
         finally { foreach (Entry entry in copies) Free(entry); }
     }
