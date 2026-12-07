@@ -6,6 +6,7 @@
 #include <shlobj.h>
 
 #include "lstrfix.h"
+#include "win32_shell_open.h"
 
 #pragma warning(3 : 4706) // warning C4706: assignment within conditional expression
 
@@ -578,6 +579,7 @@ LONG __stdcall MyUnhandledExceptionFilter(EXCEPTION_POINTERS* ExceptionInfo)
 const char* MY_WINDOW_CLASSNAME = "SalOpen";
 
 char FileName[MAX_PATH + 200]; // + 200 is reserve for MS filenames (MAX_PATH limit is sometimes broken)
+const wchar_t* WideFileName = nullptr;
 
 LRESULT CALLBACK MyWindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
@@ -591,7 +593,10 @@ LRESULT CALLBACK MyWindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam
 
     case WM_APP + 1:
     {
-        ExecuteAssociation(hwnd, FileName);
+        if (WideFileName)
+            Salamander::InvokeWideShellDefault(hwnd, WideFileName);
+        else
+            ExecuteAssociation(hwnd, FileName);
         if (SetTimer(hwnd, 666, 10000, NULL) == 0)
             PostMessage(hwnd, WM_CLOSE, 0, 0);
         return 0;
@@ -665,109 +670,149 @@ void WinMainCRTStartup()
     for (i = 0; i < 256; i++)
         LowerCase[i] = (char)(UINT_PTR)CharLower((LPTSTR)(UINT_PTR)i);
 
-    char* cmdline = GetCommandLine();
-    // skip leading spaces
-    while (*cmdline == ' ' || *cmdline == '\t')
-        cmdline++;
-    // skip exe name
-    if (*cmdline == '"')
+    DWORD pos = 0;
+    int argc = 0;
+    LPWSTR* wideArgs = CommandLineToArgvW(GetCommandLineW(), &argc);
+    if (!wideArgs)
     {
-        cmdline++;
-        while (*cmdline != '\0' && *cmdline != '"')
-            cmdline++;
-        if (*cmdline == '"')
-            cmdline++;
+        OleUninitialize();
+        ExitProcess(1);
+    }
+    if (argc >= 2 && lstrcmpW(wideArgs[1], L"--wide") == 0)
+    {
+        // The command line belongs to this process before it starts; no
+        // mutable shared filename or ANSI conversion is involved.
+        bool valid = argc == 4 && *wideArgs[2] && *wideArgs[3];
+        if (valid)
+        {
+            for (const wchar_t* digit = wideArgs[3]; *digit; ++digit)
+            {
+                if (*digit < L'0' || *digit > L'9' ||
+                    pos > (MAXDWORD - static_cast<DWORD>(*digit - L'0')) / 10)
+                {
+                    valid = false;
+                    break;
+                }
+                pos = pos * 10 + static_cast<DWORD>(*digit - L'0');
+            }
+        }
+        if (!valid)
+        {
+            LocalFree(wideArgs);
+            OleUninitialize();
+            ExitProcess(1);
+        }
+        WideFileName = wideArgs[2]; // retained until the message loop exits
     }
     else
-        while (*cmdline != '\0' && *cmdline != ' ' && *cmdline != '\t')
-            cmdline++;
-    // get params
-    DWORD PID, pos;
-    DWORD_PTR fileMappingHandle;
-    BOOL validPID = FALSE;
-    BOOL validFileMappingHandle = FALSE;
-    BOOL validPos = FALSE;
-    while (1)
     {
-        // skip spaces
+        LocalFree(wideArgs);
+        wideArgs = nullptr;
+
+        char* cmdline = GetCommandLine();
+        // skip leading spaces
         while (*cmdline == ' ' || *cmdline == '\t')
             cmdline++;
-        if (*cmdline == '\0')
-            break;
-        // read PID and file-mapping-handle
-        if (*cmdline > '9' || *cmdline < '0')
-            break;
-        DWORD_PTR retBase = 0;
-        while (*cmdline <= '9' && *cmdline >= '0')
-            retBase = retBase * 10 + *cmdline++ - '0';
-        if (*cmdline != ' ' && *cmdline != '\t' && *cmdline != '\0')
-            break;
-        // set PID and then file-mapping-handle
-        if (!validPID)
+        // skip exe name
+        if (*cmdline == '"')
         {
-            validPID = TRUE;
-            PID = (DWORD)retBase;
+            cmdline++;
+            while (*cmdline != '\0' && *cmdline != '"')
+                cmdline++;
+            if (*cmdline == '"')
+                cmdline++;
         }
         else
+            while (*cmdline != '\0' && *cmdline != ' ' && *cmdline != '\t')
+                cmdline++;
+        // get params
+        DWORD PID;
+        DWORD_PTR fileMappingHandle;
+        BOOL validPID = FALSE;
+        BOOL validFileMappingHandle = FALSE;
+        BOOL validPos = FALSE;
+        while (1)
         {
-            if (!validFileMappingHandle)
+            // skip spaces
+            while (*cmdline == ' ' || *cmdline == '\t')
+                cmdline++;
+            if (*cmdline == '\0')
+                break;
+            // read PID and file-mapping-handle
+            if (*cmdline > '9' || *cmdline < '0')
+                break;
+            DWORD_PTR retBase = 0;
+            while (*cmdline <= '9' && *cmdline >= '0')
+                retBase = retBase * 10 + *cmdline++ - '0';
+            if (*cmdline != ' ' && *cmdline != '\t' && *cmdline != '\0')
+                break;
+            // set PID and then file-mapping-handle
+            if (!validPID)
             {
-                validFileMappingHandle = TRUE;
-                fileMappingHandle = retBase;
+                validPID = TRUE;
+                PID = (DWORD)retBase;
             }
             else
             {
-                if (!validPos)
+                if (!validFileMappingHandle)
                 {
-                    validPos = TRUE;
-                    pos = (DWORD)retBase;
+                    validFileMappingHandle = TRUE;
+                    fileMappingHandle = retBase;
                 }
                 else
-                    break;
+                {
+                    if (!validPos)
+                    {
+                        validPos = TRUE;
+                        pos = (DWORD)retBase;
+                    }
+                    else
+                        break;
+                }
             }
         }
-    }
-
-    if (!validPID || !validFileMappingHandle || !validPos || *cmdline != 0)
-    {
-        //    DWORD written;
-        //    WriteFile(GetStdHandle(STD_OUTPUT_HANDLE),
-        //              "SALOPEN: Opener for Open Salamander, (C) 2023 Open Salamander Authors\nUsage: salopen <PID> <file-mapping-handle>\n",
-        //              98, &written, NULL);
-        OleUninitialize();
-        ExitProcess(1);
-    }
-
-    // get file-name from file-mapping (shared memory)
-    FileName[0] = 0;
-    HANDLE sendingProcess = OpenProcess(PROCESS_DUP_HANDLE, FALSE, PID);
-    HANDLE sendingFM = (HGLOBAL)fileMappingHandle;
-
-    HANDLE fm;
-    if (sendingProcess != NULL &&
-        DuplicateHandle(sendingProcess, sendingFM, // sending-process file-mapping
-                        GetCurrentProcess(), &fm,  // this process file-mapping
-                        0, FALSE, DUPLICATE_SAME_ACCESS))
-    {
-        void* ptr = MapViewOfFile(fm, FILE_MAP_READ, 0, 0, 0); // FIXME_X64 we do not pass x86/x64-incompatible data, do we?
-        if (ptr != NULL)
+    
+        if (!validPID || !validFileMappingHandle || !validPos || *cmdline != 0)
         {
-            // lets copy file name from file-mapping (shared memory)
-            char* s = (char*)ptr;
-            char* d = FileName;
-            while (*s != 0 && d - FileName < sizeof(FileName) + 1)
-                *d++ = *s++;
-            *d = 0; // file name is null terminated
-            UnmapViewOfFile(ptr);
+            //    DWORD written;
+            //    WriteFile(GetStdHandle(STD_OUTPUT_HANDLE),
+            //              "SALOPEN: Opener for Open Salamander, (C) 2023 Open Salamander Authors\nUsage: salopen <PID> <file-mapping-handle>\n",
+            //              98, &written, NULL);
+            OleUninitialize();
+            ExitProcess(1);
         }
-        CloseHandle(fm);
-    }
-    CloseHandle(sendingProcess);
-
-    if (FileName[0] == 0) // error reading shared memory
-    {
-        OleUninitialize();
-        ExitProcess(1);
+    
+        // get file-name from file-mapping (shared memory)
+        FileName[0] = 0;
+        HANDLE sendingProcess = OpenProcess(PROCESS_DUP_HANDLE, FALSE, PID);
+        HANDLE sendingFM = (HGLOBAL)fileMappingHandle;
+    
+        HANDLE fm;
+        if (sendingProcess != NULL &&
+            DuplicateHandle(sendingProcess, sendingFM, // sending-process file-mapping
+                            GetCurrentProcess(), &fm,  // this process file-mapping
+                            0, FALSE, DUPLICATE_SAME_ACCESS))
+        {
+            void* ptr = MapViewOfFile(fm, FILE_MAP_READ, 0, 0, 0); // FIXME_X64 we do not pass x86/x64-incompatible data, do we?
+            if (ptr != NULL)
+            {
+                // lets copy file name from file-mapping (shared memory)
+                char* s = (char*)ptr;
+                char* d = FileName;
+                while (*s != 0 && d - FileName < sizeof(FileName) + 1)
+                    *d++ = *s++;
+                *d = 0; // file name is null terminated
+                UnmapViewOfFile(ptr);
+            }
+            CloseHandle(fm);
+        }
+        CloseHandle(sendingProcess);
+    
+        if (FileName[0] == 0) // error reading shared memory
+        {
+            OleUninitialize();
+            ExitProcess(1);
+        }
     }
 
     // Create a hidden window and launch the menu from it.
@@ -795,6 +840,14 @@ void WinMainCRTStartup()
                                 hInstance,
                                 NULL);
 
+    if (!HWindow)
+    {
+        if (wideArgs)
+            LocalFree(wideArgs);
+        OleUninitialize();
+        ExitProcess(1);
+    }
+
     MSG msg;
     while (GetMessage(&msg, NULL, 0, 0))
     {
@@ -802,6 +855,8 @@ void WinMainCRTStartup()
         DispatchMessage(&msg);
     }
 
+    if (wideArgs)
+        LocalFree(wideArgs);
     OleUninitialize();
     ExitProcess(0);
 }

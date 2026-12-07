@@ -26,6 +26,8 @@ extern "C"
 #include "salshlib.h"
 #include "shellib.h"
 #include "common/win32_unicode_panel_name.h"
+#include "common/utf16_disk_path.h"
+#include "common/win32_shell_open.h"
 
 //
 // ****************************************************************************
@@ -52,6 +54,74 @@ void CFilesWindow::HandsOff(BOOL off)
         }
     }
 }
+
+namespace
+{
+// Keep the selected name immutable per launch. The legacy SalOpen mapping
+// is ANSI and shared across outstanding launches; it cannot carry this
+// request safely. The new helper mode receives an owned process command line.
+bool StartWideSalOpen(HWND owner, const std::wstring& fullPath)
+{
+    std::wstring executable(32768, L'\0');
+    const DWORD length = GetModuleFileNameW(nullptr, &executable[0],
+                                            static_cast<DWORD>(executable.size()));
+    if (length == 0 || length >= executable.size())
+        return false;
+    executable.resize(length);
+    const auto slash = executable.find_last_of(L'\\');
+    if (slash == std::wstring::npos)
+        return false;
+    executable.resize(slash + 1);
+    executable.append(L"utils\\salopen.exe");
+
+    RECT monitor;
+    MultiMonGetClipRectByWindow(GetTopVisibleParent(owner), &monitor, NULL);
+    // Validated filenames cannot contain an ASCII quote or end in a slash.
+    std::wstring command = L"\"" + executable + L"\" --wide \"" +
+        fullPath + L"\" " +
+        std::to_wstring(static_cast<DWORD>(MAKELPARAM(monitor.left, monitor.top)));
+    if (command.size() >= 32767)
+        return false;
+
+    STARTUPINFOW startup = {};
+    startup.cb = sizeof(startup);
+    PROCESS_INFORMATION process = {};
+    if (!HANDLES_Q(CreateProcessW(executable.c_str(), &command[0], nullptr, nullptr,
+                                  FALSE, CREATE_DEFAULT_ERROR_MODE | NORMAL_PRIORITY_CLASS,
+                                  nullptr, nullptr, &startup, &process)))
+        return false;
+    HANDLES(CloseHandle(process.hThread));
+    HANDLES(CloseHandle(process.hProcess));
+    return true;
+}
+
+// The existing archive table matches a dot followed by a configured suffix,
+// including compound suffixes and digit wildcards. Classify only exact ACP
+// suffixes of the original W name, never the projected panel name.
+bool CanUseWideShellAssociation(const std::wstring& name)
+{
+    const auto lastDot = name.find_last_of(L'.');
+    if (lastDot == std::wstring::npos)
+        return true;
+    if (CompareStringOrdinal(name.c_str() + lastDot, -1, L".lnk", -1, TRUE) == CSTR_EQUAL)
+        return false;
+    for (auto dot = name.find(L'.'); dot != std::wstring::npos;
+         dot = name.find(L'.', dot + 1))
+    {
+        std::string suffix;
+        if (Salamander::TryMakeExactAnsiPanelPath(name.substr(dot), suffix))
+        {
+            if (PackerFormatConfig.PackIsArchive(suffix.c_str()))
+                return false;
+        }
+        else if (dot == lastDot)
+            return false; // unknown legacy extension: do not guess the handler
+    }
+    return true;
+}
+} // namespace
+
+extern DWORD ExecuteAssociationTlsIndex;
 
 void CFilesWindow::Execute(int index)
 {
@@ -82,21 +152,102 @@ void CFilesWindow::Execute(int index)
         // those bytes to the association/archive entry point.
         const bool unicodeParent =
             !Salamander::IsExactAnsiName(GetPath(), GetDiskPathW().c_str());
-        if (HasLongDiskPath() || wouldEnterLongDirectory ||
-            unicodeDirectory || unicodeParent)
+        const CFileData* selectedFile =
+            index >= Dirs->Count ? &Files->At(index - Dirs->Count) : nullptr;
+        const bool wideFile = selectedFile &&
+            (HasLongDiskPath() || unicodeParent ||
+             UnicodeDiskNames.IsUnsafeAnsiName(selectedFile->Name) ||
+             GetDiskPathW().size() + static_cast<std::size_t>(selectedFile->NameLen) + 1 >= MAX_PATH);
+        if (wideFile)
         {
-            // Execute's legacy code below copies paths into MAX_PATH buffers.
-            // Keep file association/archive execution refused on long paths.
-            if (index >= Dirs->Count)
+            // Recover the identity from this exact enumerated row, not from
+            // an ACP alias (which may identify a different existing file).
+            std::wstring originalName;
+            const std::wstring directory(GetDiskPathW());
+            Salamander::Utf16DiskPath absolute;
+            Salamander::Utf16FileName component;
+            Salamander::Utf16PathError pathError;
+            if (!UnicodeDiskNames.TryGetRow(selectedFile->Name, originalName) ||
+                !Salamander::Utf16DiskPath::TryCreateAbsolute(
+                    std::u16string(directory.begin(), directory.end()), absolute, pathError) ||
+                !Salamander::Utf16FileName::TryCreate(
+                    std::u16string(originalName.begin(), originalName.end()), component, pathError) ||
+                !absolute.TryAppend(component, absolute, pathError))
             {
-                MessageBoxW(HWindow,
-                            L"Opening files from this Unicode or long directory is not yet "
-                            L"supported by the legacy association/archive handler.",
-                            L"Unicode directory", MB_OK | MB_ICONINFORMATION);
+                MessageBoxW(HWindow, L"The exact Unicode file identity could not be resolved.",
+                            L"Unicode file", MB_OK | MB_ICONWARNING);
                 EndStopRefresh();
                 return;
             }
 
+            // Do not change archive browsing or Salamander's special shortcut
+            // navigation into a generic external application launch.
+            if (!CanUseWideShellAssociation(originalName))
+            {
+                MessageBoxW(HWindow,
+                            L"Opening this Unicode or long archive or shortcut is not yet "
+                            L"supported by its legacy handler.",
+                            L"Unicode file", MB_OK | MB_ICONWARNING);
+                EndStopRefresh();
+                return;
+            }
+
+            const auto& units = absolute.Value();
+            const std::wstring requested(units.begin(), units.end());
+            std::wstring extended;
+            DWORD error = ERROR_SUCCESS;
+            DWORD attributes = INVALID_FILE_ATTRIBUTES;
+            if (Salamander::TryMakeExtendedLengthPath(requested.c_str(), extended, error))
+                attributes = GetFileAttributesW(extended.c_str());
+            if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_DIRECTORY))
+            {
+                MessageBoxW(HWindow, L"The selected Unicode file is no longer accessible.",
+                            L"Unicode file", MB_OK | MB_ICONWARNING);
+                EndStopRefresh();
+                return;
+            }
+
+            if (ExecuteAssociationTlsIndex != TLS_OUT_OF_INDEXES &&
+                TlsGetValue(ExecuteAssociationTlsIndex) != nullptr)
+            {
+                MessageBoxW(HWindow, L"A file association is already being opened.",
+                            L"Open Salamander", MB_OK | MB_ICONWARNING);
+                EndStopRefresh();
+                return;
+            }
+
+            UserWorkedOnThisPath = TRUE;
+            HCURSOR oldCur = SetCursor(LoadCursor(NULL, IDC_WAIT));
+            if (ExecuteAssociationTlsIndex != TLS_OUT_OF_INDEXES)
+                TlsSetValue(ExecuteAssociationTlsIndex, (void*)1);
+            // Preserve the user's choice of an external SalOpen host. Only
+            // fall back in-process when the helper could not be started.
+            bool launched = Configuration.UseSalOpen && StartWideSalOpen(GetListBoxHWND(), requested);
+            if (!launched)
+            {
+                if (InitializeOle())
+                {
+                    CShellExecuteWnd shellWindow;
+                    HWND owner = shellWindow.Create(GetListBoxHWND(), "SEW: wide association");
+                    launched = Salamander::InvokeWideShellDefault(owner, requested.c_str());
+                }
+            }
+            if (ExecuteAssociationTlsIndex != TLS_OUT_OF_INDEXES)
+                TlsSetValue(ExecuteAssociationTlsIndex, nullptr);
+            SetCursor(oldCur);
+
+            // The old history schema is ANSI. Never persist a lossy alias.
+            std::string historyName;
+            if (launched && Salamander::TryMakeExactAnsiPanelPath(requested, historyName) &&
+                historyName.size() < MAX_PATH)
+                MainWindow->FileHistory->AddFile(fhitOpen, 0, historyName.c_str());
+            EndStopRefresh();
+            return;
+        }
+
+        if (HasLongDiskPath() || wouldEnterLongDirectory ||
+            unicodeDirectory || unicodeParent)
+        {
             const CFileData& dir = Dirs->At(index);
             const bool up = index == 0 && strcmp(dir.Name, "..") == 0;
             std::wstring requested(GetDiskPathW());
@@ -156,19 +307,6 @@ void CFilesWindow::Execute(int index)
 
         if (index >= Dirs->Count) // file
         {
-            // Even under MAX_PATH an ACP best-fit alias can point to a
-            // different file. Do not enter the legacy association/archive
-            // handler without an exact, unique W-backed identity.
-            const CFileData& selectedFile = Files->At(index - Dirs->Count);
-            if (UnicodeDiskNames.IsUnsafeAnsiName(selectedFile.Name))
-            {
-                MessageBoxW(HWindow,
-                            L"This Unicode filename cannot be opened safely by "
-                            L"the legacy ANSI association/archive handler.",
-                            L"Unicode file", MB_OK | MB_ICONWARNING);
-                EndStopRefresh();
-                return;
-            }
             if (CheckPath(FALSE) != ERROR_SUCCESS) // current path is not accessible
             {
                 RefreshDirectory(); // refresh panel (e.g., asks for disk or changes path)
