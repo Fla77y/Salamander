@@ -70,6 +70,7 @@ manage.cmd --build-clean
 manage.cmd --build-delta --test
 manage.cmd --update --build --test-all --setup
 manage.cmd --build-clean --test-all
+manage.cmd --test-privileged
 manage.cmd --build-delta --setup
 ```
 
@@ -81,7 +82,7 @@ manage.cmd --build-delta --setup
 - `--build-clean` removes the two dedicated x64 build-output directories
   before building both configurations and recompiles HTML Help. It does not
   remove the Git workspace or the separately staged distribution packages.
-- `--test-all` executes the automated native and GUI tests, including the
+- `--test` and `--test-all` run the standard-token regression scope without requiring elevation when the configured test fixtures are accessible. `--test-all` executes the automated standard native and GUI tests, including the
   original Ctrl+F search, Unicode and long paths, Focus File and View. GUI
   runs use Release and Debug x64 and require an unlocked Windows desktop
   with other Salamander instances closed. Use `--test-gui-legacy-find` for
@@ -89,6 +90,18 @@ manage.cmd --build-delta --setup
   in the GUI driver. The EFS, near-limit Legacy Find and Recycle Restore
   scenarios can be run separately as documented in the
   [Legacy Find migration record](docs/maintenance/Legacy-Find-UTF16-Migration.md).
+- `--test-privileged` is a mandatory separate release gate, not implicitly
+  selected by `--test-all`. Run it in a developer shell with a token permitting
+  distinct owner SID assignment and with assigned `SeSecurityPrivilege`
+  (normally an elevated administrator shell). It retains the original
+  owner/group and actual audit-SACL preservation regressions. Standard runs
+  still test distinct group, owner/group integrity, denied audit access and
+  ordinary publication/collision integrity. No privilege is assigned and no
+  security policy is changed. Existing fixture/volume/desktop prerequisites
+  still apply. The two test scopes must both pass on the same clean source
+  revision; the standard PASS alone does not certify the separate gate.
+  The explicit combined invocation `--test-all --test-privileged` is supported
+  when the token is suitable, but does not replace a standard-token run.
 - `--update` requires a clean checkout and uses a fast-forward update on
   the current branch. A failure in build or testing stops the combined
   command before packaging.
