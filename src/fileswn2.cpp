@@ -86,10 +86,14 @@ bool StartWideSalOpen(HWND owner, const std::wstring& fullPath)
     STARTUPINFOW startup = {};
     startup.cb = sizeof(startup);
     PROCESS_INFORMATION process = {};
-    if (!HANDLES_Q(CreateProcessW(executable.c_str(), &command[0], nullptr, nullptr,
-                                  FALSE, CREATE_DEFAULT_ERROR_MODE | NORMAL_PRIORITY_CLASS,
-                                  nullptr, nullptr, &startup, &process)))
+    // The legacy C__Handles::CreateProcess wrapper is TCHAR-based.
+    // Register the handles explicitly rather than narrow the command line.
+    if (!::CreateProcessW(executable.c_str(), &command[0], nullptr, nullptr,
+                          FALSE, CREATE_DEFAULT_ERROR_MODE | NORMAL_PRIORITY_CLASS,
+                          nullptr, nullptr, &startup, &process))
         return false;
+    HANDLES_ADD(__htProcess, __hoCreateProcess, process.hProcess);
+    HANDLES_ADD(__htThread, __hoCreateProcess, process.hThread);
     HANDLES(CloseHandle(process.hThread));
     HANDLES(CloseHandle(process.hProcess));
     return true;
