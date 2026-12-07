@@ -32,7 +32,7 @@ $sessionRepo = $PSScriptRoot
 $sessionDriverRelative = 'tools/release/tests/Test-SalamanderGui-LongPaths.ps1'
 $sessionDriver = Join-Path $sessionRepo $sessionDriverRelative
 $sessionDriverRoot = Split-Path -Parent $sessionDriver
-$sessionExpectedBlob = 'e8b83f5c899d9969ab9aeba712cf0311535fe438'
+$sessionExpectedBlob = '71e555937862d1ffdc764b6721fb0cc41122102e'
 
 function Replace-SessionLiteral([string]$Text,[string]$Old,[string]$New) {
     # Get-SessionDriver normalizes the source to LF. Multiline literals in
@@ -397,7 +397,7 @@ if ($sessionCli.Count -eq 2 -and $sessionCli[0] -eq '--internal-worker') {
                 'VerifyRecycleRestore','ShortUnicodeTransferOnly','ShortUnicodeTransferCollisionOnly','ShortUnicodeBestFitOnly',
                 'ShortUnicodeCollisionOnly','ShortUnicodeRowIdentityOnly','ShortUnicodeMultiSelectOnly',
                 'ShortUnicodeDirectoryRenameOnly','ShortUnicodeUnsafeOperationsOnly','UnicodeFindOnly',
-                'ZipHostEncryption','ZipHostSevenZip','ZipHostMutation','SevenZipHostCase','RenamerHostCase')) {
+                'ZipHostEncryption','ZipHostSevenZip','ZipHostMutation','SevenZipHostCase','RenamerHostCase','UnicodeOpenCase')) {
                 throw "Unsupported worker parameter $key"
             }
         }
@@ -439,7 +439,7 @@ $sessionSingles=[ordered]@{
     '--test-gui-max-path'='MaximumPathOnly'
     '--test-gui'=''
 }
-$sessionGroups=@('--test-gui-zip-host','--test-gui-zip-mutation','--test-gui-7zip-host','--test-gui-7zip-resolved-recovery','--test-gui-renamer','--test-recycle-restore')
+$sessionGroups=@('--test-gui-unicode-open','--test-gui-zip-host','--test-gui-zip-mutation','--test-gui-7zip-host','--test-gui-7zip-resolved-recovery','--test-gui-renamer','--test-recycle-restore')
 $sessionBlocked=[ordered]@{
     '--test-gui-archive-recovery'='Dedicated recovery startup mode must run in a separate process; use manage.cmd --test-gui-archive-recovery'
     '--test-gui-large-unicode-copy'='Instrumented copy startup and independent checkpoints'
@@ -769,6 +769,9 @@ foreach ($mode in $sessionModes) {
             if ($sessionSingles[$option]) { $params[$sessionSingles[$option]]=$true }
             Add-SessionCase $mode "$mode $option" $params
         }
+    }
+    if ($sessionSet.Contains('--test-gui-unicode-open')) {
+        foreach ($case in @(Get-ValidatedCases UnicodeOpenCase)) { Add-SessionCase $mode "$mode --test-gui-unicode-open $case" @{UnicodeOpenCase=$case} }
     }
     if ($sessionSet.Contains('--test-gui-zip-host')) {
         foreach ($case in @('None','ZipCrypto')) { Add-SessionCase $mode "$mode ZIP Deflate $case" @{ZipHostEncryption=$case} }

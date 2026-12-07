@@ -43,6 +43,7 @@ param(
     [switch]$CrossVolumeRecursiveMove,
     [switch]$ShortUnicodeTransferCollisionOnly,
     [switch]$ShortUnicodeBestFitOnly,
+    [ValidateSet('UnicodeName','BestFit','LongParent')][string]$UnicodeOpenCase,
     [switch]$ShortUnicodeCollisionOnly,
     [switch]$ShortUnicodeRowIdentityOnly,
     [switch]$ShortUnicodeMultiSelectOnly,
@@ -181,7 +182,7 @@ if ($ZipHostEncryption -and (-not $ZipHostSevenZip -or $IsolatedConfiguration -o
 . (Join-Path $PSScriptRoot '..\Gui-WaitTiming.ps1')
 $timingRoot = Join-Path (Join-Path $PSScriptRoot '..\..\..') '.Build\logs\gui-timings'
 $timingLabels = foreach ($key in @($PSBoundParameters.Keys | Sort-Object)) {
-    if ($key -in @('SevenZipHostCase','ZipHostEncryption','ZipHostMutation','RenamerHostCase','LegacyFindScenario','LargeUnicodeCopyCase','CrossVolumeAdsCase')) {
+    if ($key -in @('SevenZipHostCase','ZipHostEncryption','ZipHostMutation','RenamerHostCase','LegacyFindScenario','LargeUnicodeCopyCase','CrossVolumeAdsCase','UnicodeOpenCase')) {
         "$key=$($PSBoundParameters[$key])"
     }
     elseif ($key -ne 'KeepFixture' -and $PSBoundParameters[$key] -is [switch] -and $PSBoundParameters[$key]) { $key }
@@ -4782,7 +4783,7 @@ try {
         [IO.File]::WriteAllBytes((Join-Path $source $asciiName), $payload)
     }
     if (-not $RenamerHostCase -and -not $ZipHostEncryption -and -not $BaselineOnly -and -not $ShortOperationsOnly -and -not $LegacyFindScenario -and
-        -not $ShortUnicodeBestFitOnly -and -not $CrossVolumeAdsCase -and -not $CrossVolumeRecursiveRefusal -and -not $CrossVolumeRecursiveMove) {
+        -not $ShortUnicodeBestFitOnly -and -not $UnicodeOpenCase -and -not $CrossVolumeAdsCase -and -not $CrossVolumeRecursiveRefusal -and -not $CrossVolumeRecursiveMove) {
         # Independent Unicode-only fixture with a short total path.
         $unicodeShortFile = Join-Path $source $utfName
         [IO.File]::WriteAllBytes($unicodeShortFile, $payload)
@@ -4852,7 +4853,7 @@ try {
     if (-not $RenamerHostCase -and -not $ZipHostEncryption -and -not $BaselineOnly -and -not $ShortUnicodeOnly -and
         -not $PluginLoadSmokeOnly -and
         -not $ShortUnicodeCollisionOnly -and -not $ShortUnicodeRowIdentityOnly -and
-        -not $ShortUnicodeBestFitOnly -and -not $ShortUnicodeRenameOnly -and
+        -not $ShortUnicodeBestFitOnly -and -not $UnicodeOpenCase -and -not $ShortUnicodeRenameOnly -and
         -not $ShortUnicodeTransferOnly -and -not $ShortUnicodeTransferCollisionOnly -and
         -not $ShortUnicodeMultiSelectOnly -and
         -not $ShortUnicodeDirectoryRenameOnly -and
@@ -5136,6 +5137,132 @@ try {
     if (-not $testIsAdmin -and $windowTitle -match '\(Administrator\)') {
         throw 'Salamander is elevated but the GUI-test PowerShell is not. Keyboard input can be blocked by Windows UIPI. Run both at the same integrity level, preferably both unelevated.'
     }
+    if ($UnicodeOpenCase) {
+        # The file association is the subject, not a media decoder. A unique
+        # test-only extension avoids replacing any real user's association.
+        $id = [guid]::NewGuid().ToString('N')
+        $extension = '.salopen' + $id.Substring(0, 12)
+        $progId = 'OpenSal.Test.Open.' + $id
+        $extensionKey = 'Software\Classes\' + $extension
+        $programKey = 'Software\Classes\' + $progId
+        $probe = Join-Path $root 'open-probe.ps1'
+        $marker = Join-Path $root 'open-result.json'
+        $controlDir = Join-Path $root 'open-control'
+        $caseDir = Join-Path $root 'open-case'
+        [void][IO.Directory]::CreateDirectory($controlDir)
+        [void][IO.Directory]::CreateDirectory($caseDir)
+        if ($UnicodeOpenCase -eq 'LongParent') {
+            while ($caseDir.Length -lt 300) {
+                $caseDir = Join-Path $caseDir ('depth-' + ('x' * 55))
+                [void][IO.Directory]::CreateDirectory($caseDir)
+            }
+        }
+        $control = Join-Path $controlDir ('control' + $extension)
+        $leaf = switch ($UnicodeOpenCase) {
+            'UnicodeName' { 'Open ' + [char]0xFF02 + 'sample' + [char]0xFF02 + [char]0xFF1A + ' file' + $extension }
+            'BestFit' { 'open_' + [char]0xFF21 + $extension }
+            'LongParent' { 'open-long' + $extension }
+        }
+        $target = Join-Path $caseDir $leaf
+        [IO.File]::WriteAllBytes($control, [byte[]]@(17))
+        [IO.File]::WriteAllBytes($target, [byte[]]@(34))
+        $decoy = $null
+        if ($UnicodeOpenCase -eq 'BestFit') {
+            $decoy = Join-Path $caseDir ('open_A' + $extension)
+            [IO.File]::WriteAllBytes($decoy, [byte[]]@(51))
+        }
+        Assert-True ($control.Length -lt 260) 'ASCII association control is below MAX_PATH'
+        if ($UnicodeOpenCase -eq 'LongParent') {
+            Assert-True ($caseDir.Length -gt 260) 'Association parent exceeds MAX_PATH'
+        }
+        else {
+            Assert-True ($target.Length -lt 260) 'Unicode association target is below MAX_PATH'
+        }
+        # The independent handler records the received string and actual
+        # file bytes. A process launch alone cannot satisfy the assertion.
+        @'
+param([Parameter(Mandatory)][string]$Target)
+$ErrorActionPreference = 'Stop'
+$marker = Join-Path $PSScriptRoot 'open-result.json'
+$record = [pscustomobject]@{
+    Path = $Target
+    Bytes = [Convert]::ToHexString([IO.File]::ReadAllBytes($Target))
+}
+$temporary = $marker + '.tmp'
+[IO.File]::WriteAllText($temporary, ($record | ConvertTo-Json -Compress))
+[IO.File]::Move($temporary, $marker)
+'@ | Set-Content -LiteralPath $probe -Encoding utf8
+
+        function Assert-PanelOpenProbe {
+            param([string]$ExpectedPath, [string]$ExpectedBytes)
+            Go-ToPath ([IO.Path]::GetDirectoryName($ExpectedPath))
+            Restore-FilePanelFocus -ExpectedPath ([IO.Path]::GetDirectoryName($ExpectedPath))
+            Send-Keys '{END}'
+            if (-not [string]::Equals((Read-FocusedFilename), [IO.Path]::GetFileName($ExpectedPath), [StringComparison]::Ordinal)) {
+                # Best-fit fixture has exactly two regular files. Never open
+                # a row unless its full UTF-16 identity was verified.
+                Send-Keys '{UP}'
+            }
+            Assert-True ([string]::Equals((Read-FocusedFullname), $ExpectedPath, [StringComparison]::Ordinal)) 'Exact disposable file selected before association open'
+            Assert-True (-not [IO.File]::Exists($marker)) 'No stale association result'
+            Send-Keys '{ENTER}'
+            Wait-Until {
+                $dialog = Get-TestDialog
+                if ($dialog -match 'This Unicode filename cannot be opened safely|Opening files from this Unicode or long directory is not yet') {
+                    throw "Product refused the selected association: $dialog"
+                }
+                return [IO.File]::Exists($marker)
+            } 'Association handler received the selected file' -TimeoutSecondsOverride 20
+            $record = [IO.File]::ReadAllText($marker) | ConvertFrom-Json
+            Assert-True ([string]::Equals($record.Path, $ExpectedPath, [StringComparison]::Ordinal)) 'Association received the exact UTF-16 path'
+            Assert-True ($record.Bytes -ceq $ExpectedBytes) 'Association received bytes of the exact selected file'
+            [IO.File]::Delete($marker)
+        }
+
+        $extensionCreated = $false
+        $programCreated = $false
+        try {
+            foreach ($keyName in @($extension, $progId)) {
+                $existing = [Microsoft.Win32.Registry]::ClassesRoot.OpenSubKey($keyName)
+                if ($null -ne $existing) {
+                    $existing.Dispose()
+                    throw 'Unexpected collision with an existing file association; no registry change made.'
+                }
+            }
+            $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($extensionKey)
+            $extensionCreated = $true
+            try { $key.SetValue('', $progId) } finally { $key.Dispose() }
+            $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($programKey)
+            $programCreated = $true
+            try { $key.SetValue('', 'Open Salamander association test') } finally { $key.Dispose() }
+            $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($programKey + '\shell\open\command')
+            try {
+                $key.SetValue('', ('"{0}" -NoProfile -NonInteractive -WindowStyle Hidden -File "{1}" "%1"' -f
+                    (Join-Path $PSHOME 'pwsh.exe'), $probe))
+            }
+            finally { $key.Dispose() }
+            Assert-PanelOpenProbe -ExpectedPath $control -ExpectedBytes '11'
+            Write-Host 'PASS: ASCII association control'
+            Assert-PanelOpenProbe -ExpectedPath $target -ExpectedBytes '22'
+            if ($null -ne $decoy) {
+                Assert-True ([Convert]::ToHexString([IO.File]::ReadAllBytes($decoy)) -ceq '33') 'ASCII best-fit decoy remains unchanged'
+            }
+            Assert-True ([Convert]::ToHexString([IO.File]::ReadAllBytes($target)) -ceq '22') 'Selected source remains unchanged'
+        }
+        finally {
+            # Never touch .mp4, UserChoice or any existing ProgID.
+            try {
+                if ($extensionCreated) { [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree($extensionKey) }
+            }
+            finally {
+                if ($programCreated) { [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree($programKey) }
+            }
+        }
+        $passed = $true
+        Write-Host "PASS: exact panel association opening ($UnicodeOpenCase)."
+        return
+    }
+
     if ($LegacyFindScenario) {
         . (Join-Path $PSScriptRoot 'LegacyFind-GuiCases.ps1')
         Test-LegacyFindGui -Scenario $LegacyFindScenario

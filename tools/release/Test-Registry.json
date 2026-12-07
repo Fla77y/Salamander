@@ -863,6 +863,7 @@
     "--test-gui-saved-unicode-start-on-idle",
     "--test-gui-unicode-transfer-collision",
     "--test-gui-bestfit",
+    "--test-gui-unicode-open",
     "--test-gui-name-collisions",
     "--test-gui-unsafe-unicode-operations",
     "--test-gui-unicode-find",
