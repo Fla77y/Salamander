@@ -3,6 +3,9 @@
 // CommentsTranslationProject: TRANSLATED
 
 #include "precomp.h"
+#ifdef _DEBUG
+#include "common/debug_recycle_trace.h"
+#endif
 
 #include "cfgdlg.h"
 #include "menu.h"
@@ -516,6 +519,10 @@ CFilesWindow::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
             if (setWait)
                 oldCur = SetCursor(LoadCursor(NULL, IDC_WAIT));
             DWORD err = CheckPath(FALSE, NULL, ERROR_SUCCESS, !SnooperSuspended && !StopRefresh);
+#ifdef _DEBUG
+    Salamander::TraceRecyclePanel("suspend-refresh-check", HWindow, strlen(GetPath()), GetDiskPathW().size(),
+                                 err, static_cast<DWORD>(uMsg));
+#endif
             if (err == ERROR_SUCCESS)
             {
                 if (GetMonitorChanges()) // the snooper might have removed it from the list
@@ -525,6 +532,10 @@ CFilesWindow::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
             {
                 if (err == ERROR_USER_TERMINATED)
                 {
+#ifdef _DEBUG
+    Salamander::TraceRecyclePanel("suspend-refresh-rescue", HWindow, strlen(GetPath()), GetDiskPathW().size(),
+                                 err, static_cast<DWORD>(uMsg));
+#endif
                     DetachDirectory(this);
                     ChangeToRescuePathOrFixedDrive(HWindow);
                 }
@@ -680,6 +691,10 @@ CFilesWindow::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
                         LastRefreshTime = MyTimeCounter++;
                         HANDLES(LeaveCriticalSection(&TimeCounterSection));
 
+#ifdef _DEBUG
+    Salamander::TraceRecyclePanel("refresh-dispatch", HWindow, strlen(GetPath()), GetDiskPathW().size(),
+                                 static_cast<DWORD>(uMsg), static_cast<DWORD>(isInactiveRefresh));
+#endif
                         RefreshDirectory(probablyUselessRefresh, FALSE, isInactiveRefresh);
 
                         if (isInactiveRefresh)
