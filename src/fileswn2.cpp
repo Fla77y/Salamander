@@ -3,6 +3,9 @@
 // CommentsTranslationProject: TRANSLATED
 
 #include "precomp.h"
+#ifdef _DEBUG
+#include "common/debug_recycle_trace.h"
+#endif
 
 #include "cfgdlg.h"
 #include "mainwnd.h"
@@ -936,6 +939,10 @@ BOOL CFilesWindow::ChangeToRescuePathOrFixedDrive(HWND parent, BOOL* noChange, B
     BOOL noChangeUsed = FALSE;
     char ifPathIsInaccessibleGoTo[MAX_PATH];
     GetIfPathIsInaccessibleGoTo(ifPathIsInaccessibleGoTo);
+#ifdef _DEBUG
+    Salamander::TraceRecyclePanel("rescue-enter", HWindow, strlen(GetPath()), GetDiskPathW().size(),
+                                 static_cast<DWORD>(tryCloseReason), static_cast<DWORD>(strlen(ifPathIsInaccessibleGoTo)), true);
+#endif
     if (ifPathIsInaccessibleGoTo[0] == '\\' && ifPathIsInaccessibleGoTo[1] == '\\' ||
         ifPathIsInaccessibleGoTo[0] != 0 && ifPathIsInaccessibleGoTo[1] == ':')
     {
@@ -962,6 +969,10 @@ BOOL CFilesWindow::ChangeToRescuePathOrFixedDrive(HWND parent, BOOL* noChange, B
     {
         if (!CriticalShutdown)
         {
+#ifdef _DEBUG
+    Salamander::TraceRecyclePanel("rescue-invalid-config", HWindow, strlen(GetPath()), GetDiskPathW().size(),
+                                 static_cast<DWORD>(strlen(ifPathIsInaccessibleGoTo)), 0);
+#endif
             SalMessageBox(parent, LoadStr(IDS_INVALIDESCAPEPATH), LoadStr(IDS_ERRORCHANGINGDIR),
                           MB_OK | MB_ICONEXCLAMATION);
             OpenCfgToChangeIfPathIsInaccessibleGoTo = TRUE;
@@ -1946,6 +1957,10 @@ BOOL CFilesWindow::ChangeLongPathToDisk(HWND parent, const char* path, int sugge
     if (path == NULL)
         return FALSE;
 
+#ifdef _DEBUG
+    Salamander::TraceRecyclePanel("change-long-enter", HWindow, strlen(GetPath()), GetDiskPathW().size(),
+                                 static_cast<DWORD>(isRefresh), static_cast<DWORD>(path == GetPath()));
+#endif
     const std::string legacyPath(path); // The current panel can replace its path during callbacks.
     std::wstring directory, extended;
     DWORD error = ERROR_SUCCESS;
@@ -2019,6 +2034,10 @@ BOOL CFilesWindow::ChangeLongPathToDisk(HWND parent, const char* path, int sugge
 
     const BOOL listed = CommonRefresh(parent, suggestedTopIndex,
                                      suggestedFocusName, refreshListBox, TRUE, isRefresh);
+#ifdef _DEBUG
+    Salamander::TraceRecyclePanel("change-long-listed", HWindow, strlen(GetPath()), GetDiskPathW().size(),
+                                 static_cast<DWORD>(listed), static_cast<DWORD>(isRefresh));
+#endif
     if (listed)
     {
         if (failReason != NULL)
