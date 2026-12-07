@@ -731,13 +731,13 @@
       "Path": "tools/tests/archive_mutation_owner_group.cpp",
       "Kind": "Automatic",
       "Owner": "tools/Manage-Salamander.ps1",
-      "Reason": "Distinct archive owner and primary group, replacement identity and collision protection, including a separate child without SeSecurityPrivilege."
+      "Reason": "Standard: distinct primary group, replacement identity and collision protection; separate --test-privileged gate runs all original owner/group cases including a child without SeSecurityPrivilege."
     },
     {
       "Path": "tools/release/tests/Invoke-ArchiveOwnerGroupWithoutAudit.ps1",
       "Kind": "Helper",
       "Owner": "tools/Manage-Salamander.ps1",
-      "Reason": "Runs the freshly compiled owner/group regression again in an isolated child without SeSecurityPrivilege; included in its existing test result."
+      "Reason": "Runs the freshly compiled archive test in an isolated child without SeSecurityPrivilege: group-only, full owner/group, or standard audit-access denial and publication."
     },
     {
       "Path": "tools/tests/archive_mutation_label.cpp",
@@ -761,7 +761,7 @@
       "Path": "tools/tests/archive_mutation_audit_sacl.cpp",
       "Kind": "Automatic",
       "Owner": "tools/Manage-Salamander.ps1",
-      "Reason": "Audit ACE preservation on replacement and backup collision; requires assigned SeSecurityPrivilege and persistent ACLs, otherwise BLOCKED with nonzero exit."
+      "Reason": "Standard: actual audit access denial without SeSecurityPrivilege and publication/collision integrity. Separate --test-privileged gate retains exact audit ACE preservation, requiring assigned SeSecurityPrivilege and persistent ACLs."
     },
     {
       "Path": "tools/tests/archive_rollback.cpp",
@@ -880,6 +880,13 @@
     "--test-legacy-find-near-limit"
   ],
   "ScopeExclusions": [
+    {
+      "Name": "Privileged archive security acceptance",
+      "Option": "--test-privileged",
+      "Reason": "Mandatory separate release gate: original distinct owner/group and actual audit ACE preservation tests; requires a suitable token. Standard suite does not certify these privileged assertions.",
+      "PerVariant": false,
+      "Kind": "Gate"
+    },
     {
       "Name": "Manual GUI acceptance",
       "Option": "--test-gui-manual",
