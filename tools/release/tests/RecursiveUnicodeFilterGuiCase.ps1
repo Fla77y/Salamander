@@ -141,3 +141,29 @@ function Test-RecursiveUnicodeDirectoryTimeGui {
     }
 }
 
+
+# Separate regression for the ordinary directory flags used by the legacy worker.
+function Test-RecursiveUnicodeDirectoryAttributesGui {
+    param([object]$Fixture, [string]$Source)
+    $mask = [IO.FileAttributes]::Hidden -bor [IO.FileAttributes]::System -bor [IO.FileAttributes]::Archive
+    $flags = [ordered]@{}
+    $flags[''] = [IO.FileAttributes]::Archive
+    $flags[$Fixture.Dirs[0]] = [IO.FileAttributes]::Hidden
+    $flags[$Fixture.Dirs[1]] = [IO.FileAttributes]::System
+    $flags['empty'] = [IO.FileAttributes]::Hidden -bor [IO.FileAttributes]::System
+    $flags['filtered'] = [IO.FileAttributes]0
+    foreach ($entry in $flags.GetEnumerator()) {
+        $path = if ($entry.Key -eq '') { $Fixture.Root } else { Join-Path $Fixture.Root $entry.Key }
+        $value = if ([int]$entry.Value -eq 0) { [IO.FileAttributes]::Normal } else { $entry.Value }
+        [IO.File]::SetAttributes($path, $value)
+        Assert-True (([IO.File]::GetAttributes($path) -band $mask) -eq $entry.Value) "Seed distinct directory flags: $($entry.Key)"
+    }
+    Test-RecursiveUnicodeFilterGui -Fixture $Fixture -Mode 'KeepEmpty' -Source $Source
+    $copyRoot = Join-Path $Fixture.Target $Fixture.Name
+    foreach ($entry in $flags.GetEnumerator()) {
+        $original = if ($entry.Key -eq '') { $Fixture.Root } else { Join-Path $Fixture.Root $entry.Key }
+        $copied = if ($entry.Key -eq '') { $copyRoot } else { Join-Path $copyRoot $entry.Key }
+        Assert-True (([IO.File]::GetAttributes($original) -band $mask) -eq $entry.Value) "Source directory flags unchanged: $($entry.Key)"
+        Assert-True (([IO.File]::GetAttributes($copied) -band $mask) -eq $entry.Value) "Copied exact directory flags: $($entry.Key)"
+    }
+}

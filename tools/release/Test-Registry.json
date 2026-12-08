@@ -452,6 +452,12 @@
       "Reason": ""
     },
     {
+      "Path": "tools/tests/unicode_tree_directory_attributes.cpp",
+      "Kind": "Automatic",
+      "Owner": "tools/Manage-Salamander.ps1",
+      "Reason": ""
+    },
+    {
       "Path": "tools/tests/unicode_tree_directory_time.cpp",
       "Kind": "Automatic",
       "Owner": "tools/Manage-Salamander.ps1",
