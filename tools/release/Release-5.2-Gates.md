@@ -108,10 +108,12 @@ The original PictView/PVW32 engine is **not fully replaced feature-for-feature**
 
 ## 3. Mandatory clean Windows 11 x64 release test
 
-The automated installer smoke verifies the installed Release inventory and
-requires uninstall to leave only an unchanged test document added after
-installation. The clean-VM gate also covers shortcuts, application startup,
-configuration upgrade, and rollback.
+The automated installer smoke requires an unused per-user Release registration
+before setup and checks that the registered path matches its test directory.
+It verifies the installed Release inventory and then checks that uninstall
+removes the registration and leaves only an unchanged test document. The
+clean-VM gate also covers shortcuts, application startup, configuration upgrade,
+and rollback.
 
 **25 November 2026 — owner-reported functional PASS:** following the rebuild/setup on `1b803c7d87f1d786ee210f93213ecf41df62a02a`, the owner reported that all tests in a clean VM succeeded. This refers to the requested portable startup, installer, Plugin Manager Test All, RAR4/RAR5 open/extract, PictView, F1 and uninstall checks. The earlier missing UnRAR DLL error was not reported again. Exact tested artifact hashes, VM OS build, separate snapshot evidence, per-case logs/screenshots and uninstall cleanup details were not supplied. The final artifact gates, upgrade/rollback, and release approval remain open. See PKG-03/04 and J-20261125-35.
 

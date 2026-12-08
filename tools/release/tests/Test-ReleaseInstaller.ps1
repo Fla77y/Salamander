@@ -39,6 +39,13 @@ if (-not [string]::IsNullOrWhiteSpace($PortableDirectory)) {
     & (Join-Path $PSScriptRoot 'Test-PortableManifest.ps1') -ExtractedDirectory $PortableDirectory -RequireReleasePayload
 }
 
+# Inno identifies the per-user registration by AppId, independently of /DIR.
+# The configured Release AppId must be unused in this disposable account.
+$uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{B977E157-51E1-4138-86F5-0A42853AA44B}_is1'
+if (Test-Path -LiteralPath $uninstallKey) {
+    throw 'The test account already has an Open Salamander Release installation. Use a disposable account without that registration.'
+}
+
 # Keep all paths under a new, test-owned root; never attempt to uninstall a
 # developer's installed Salamander or reuse an existing installation folder.
 $root = Join-Path ([IO.Path]::GetTempPath()) ('OpenSal-SetupSmoke-' + [Guid]::NewGuid().ToString('N'))
@@ -74,6 +81,14 @@ try {
                           '/NOICONS', ('/DIR="' + $target + '"'),
                           ('/LOG="' + $installLog + '"'))
     Invoke-BoundedSetup -Executable $installer -Arguments $installArguments -Description 'Release Setup'
+
+    $registeredLocation = Get-ItemPropertyValue -LiteralPath $uninstallKey -Name InstallLocation -ErrorAction Stop
+    if (-not ($registeredLocation -is [string]) -or [string]::IsNullOrWhiteSpace($registeredLocation) -or
+        -not [IO.Path]::IsPathFullyQualified($registeredLocation) -or
+        -not [string]::Equals([IO.Path]::GetFullPath($registeredLocation).TrimEnd('\'), $target,
+                             [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Release Setup registered a different installation directory.'
+    }
 
     foreach ($required in @('salamand.exe',
                              'help\english\salamand.chm',
@@ -115,8 +130,10 @@ try {
     $deadline = [DateTime]::UtcNow.AddSeconds(15)
     do {
         $remaining = @(Get-ReleaseUninstallRemainder @uninstallCheck)
-        if ($remaining.Count -eq 0) { break }
+        $stillRegistered = Test-Path -LiteralPath $uninstallKey
+        if ($remaining.Count -eq 0 -and -not $stillRegistered) { break }
         if ([DateTime]::UtcNow -ge $deadline) {
+            if ($stillRegistered) { throw 'Release uninstaller left its Add/Remove Programs entry.' }
             throw ('Release uninstaller left installed entries: ' + ($remaining -join ', '))
         }
         Start-Sleep -Milliseconds 200

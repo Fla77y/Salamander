@@ -94,6 +94,18 @@ if (-not $installerSmokeSource.Contains('$uninstallAttempted') -or
 if (-not $installerSmokeSource.Contains('Get-ReleaseUninstallRemainder @uninstallCheck')) {
     throw 'Release installer smoke must check the complete post-uninstall directory and preserved user data.'
 }
+$setupSource = Get-Content -LiteralPath (Join-Path $toolsDir 'OpenSalamander.iss') -Raw
+$releaseAppId = [regex]::Match($setupSource,
+    '(?s)#else\s+#define EditionName "Open Salamander Release"\s+#define ApplicationId "\{(\{[0-9A-Fa-f-]{36}\})"')
+if (-not $releaseAppId.Success -or $setupSource -notmatch '(?m)^PrivilegesRequired=lowest\s*$' -or
+    -not $installerSmokeSource.Contains(($releaseAppId.Groups[1].Value + '_is1')) -or
+    -not $installerSmokeSource.Contains('Get-ItemPropertyValue -LiteralPath $uninstallKey -Name InstallLocation') -or
+    $installerSmokeSource.IndexOf('if (Test-Path -LiteralPath $uninstallKey)', [StringComparison]::Ordinal) -lt 0 -or
+    $installerSmokeSource.IndexOf('if (Test-Path -LiteralPath $uninstallKey)', [StringComparison]::Ordinal) -gt
+        $installerSmokeSource.IndexOf('Invoke-BoundedSetup -Executable $installer', [StringComparison]::Ordinal) -or
+    -not $installerSmokeSource.Contains('Release uninstaller left its Add/Remove Programs entry.')) {
+    throw 'Release installer smoke must protect existing registrations and verify its own entry lifecycle.'
+}
 $scriptFiles = @(
     (Join-Path $toolsDir 'Package-Helpers.ps1'),
     (Join-Path $toolsDir 'Update-Build-Test-Package.ps1'),
