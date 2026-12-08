@@ -506,6 +506,24 @@ void SaveCopy(HWND hwnd, const WindowState& state) noexcept
     }
 }
 
+// The original renderer corrected non-square pixels on file sources by
+// scaling the vertical display axis, leaving source coordinates intact.
+UINT DisplayHeight(const WindowState& state) noexcept
+{
+    const auto& image = state.image;
+    if (!state.hasFileSource || !image.height || !image.source.dpiX || !image.source.dpiY)
+        return image.height;
+
+    const auto corrected = static_cast<std::uint64_t>(image.height) *
+                           image.source.dpiX / image.source.dpiY;
+    constexpr std::uint64_t maxHeight = static_cast<std::uint64_t>(INT_MAX) *
+                                        kZoomScale / kMaximumZoom;
+    // Keep even the highest supported zoom representable in GDI.
+    if (corrected > maxHeight)
+        return image.height;
+    return static_cast<UINT>((std::max)(std::uint64_t{1}, corrected));
+}
+
 // Calculate the scaled image in signed GDI pixel extents. Do not lose a
 // one-pixel dimension when shrinking an unusually narrow image.
 bool ImageExtent(const WindowState& state, int cw, int ch,
@@ -513,10 +531,11 @@ bool ImageExtent(const WindowState& state, int cw, int ch,
 {
     if (cw <= 0 || ch <= 0 || !state.image.width || !state.image.height)
         return false;
+    const UINT displayHeight = DisplayHeight(state);
     if (state.layout == ZoomLayout::Fit)
     {
         RECT target{};
-        if (!FitImage(state.image.width, state.image.height,
+        if (!FitImage(state.image.width, displayHeight,
                       RECT{0, 0, cw, ch}, target, false))
             return false;
         width = target.right - target.left;
@@ -529,14 +548,14 @@ bool ImageExtent(const WindowState& state, int cw, int ch,
     {
         w = (std::min)(static_cast<std::uint64_t>(cw),
                        static_cast<std::uint64_t>(state.image.width));
-        h = (std::max)(std::uint64_t{1}, w * state.image.height / state.image.width);
+        h = (std::max)(std::uint64_t{1}, w * displayHeight / state.image.width);
     }
     else
     {
         w = (std::max)(std::uint64_t{1},
              static_cast<std::uint64_t>(state.image.width) * state.zoom / kZoomScale);
         h = (std::max)(std::uint64_t{1},
-             static_cast<std::uint64_t>(state.image.height) * state.zoom / kZoomScale);
+             static_cast<std::uint64_t>(displayHeight) * state.zoom / kZoomScale);
     }
     if (w > INT_MAX || h > INT_MAX)
         return false;
@@ -766,7 +785,7 @@ void UpdateLayout(HWND hwnd, WindowState& state) noexcept
     if (state.layout == ZoomLayout::Width && !vertical && h > client.bottom)
     {
         RECT target{};
-        if (!FitImage(state.image.width, state.image.height, client, target, false))
+        if (!FitImage(state.image.width, DisplayHeight(state), client, target, false))
             return;
         w = target.right - target.left;
         h = target.bottom - target.top;
@@ -1378,12 +1397,15 @@ void FinishRegionDrag(HWND hwnd, WindowState& state, POINT point) noexcept
     if (state.pageWidth <= 0 || state.pageHeight <= 0)
         return;
 
-    // Fit the selected region, using original-pixel coordinates, then
-    // center the region in the actual post-scrollbar viewport.
+    // Fit the selected region in display units, then center the original
+    // pixels in the actual post-scrollbar viewport.
+    const auto regionHeight = (std::max)(std::int64_t{1},
+        static_cast<std::int64_t>(region.bottom - region.top) * DisplayHeight(state) /
+        state.image.height);
     const std::int64_t zoomX = static_cast<std::int64_t>(state.pageWidth) * kZoomScale /
                                (region.right - region.left);
     const std::int64_t zoomY = static_cast<std::int64_t>(state.pageHeight) * kZoomScale /
-                               (region.bottom - region.top);
+                               regionHeight;
     state.layout = ZoomLayout::Percent;
     state.zoom = static_cast<int>(std::clamp((std::min)(zoomX, zoomY),
         static_cast<std::int64_t>(kMinimumZoom), static_cast<std::int64_t>(kMaximumZoom)));
@@ -1973,7 +1995,7 @@ void DrawImage(WindowState& state, HWND hwnd, HDC dc)
                     ? (height - state.drawHeight) / 2 : -state.scrollY);
         destination = {x, y, x + state.drawWidth, y + state.drawHeight};
     }
-    else if (!FitImage(state.image.width, state.image.height, client, destination, false))
+    else if (!FitImage(state.image.width, DisplayHeight(state), client, destination, false))
         return;
 
     PaintOpaqueBgraAt(dc, destination, state.image.width,

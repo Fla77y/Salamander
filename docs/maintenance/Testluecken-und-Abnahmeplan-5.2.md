@@ -2599,6 +2599,8 @@ J-20261204-17 / AUD-FIND-0003: Besitzende Ignore-Snapshots je Suchwurzel und syn
 
 ### [ ] WIC-05 – Bildbearbeitung, Export, Zwischenablage (**P1**, TEILBELEGT)
 
+**08.12.2026 – Pixelproportionen beim Anzeigen (AUD-PLUGIN-PICTVIEW-0007, WIC-05/06; IMPLEMENTED_UNVERIFIED).** Zwei echte BMP-Fensterfälle mit und ohne unterschiedliche DPI-Achsen prüfen die belegten Ausgabepixel bei Originalgröße, Breitenanpassung, Maximalzoom, Einpassen und Vierteldrehung. Der vorhandene `--test-pictview-window`-Selektor und `--test-all` erfassen die Desktopprüfung x86/x64. Der GUI-Session-Runner weist diesen eigenständigen Fenster-Runner weiterhin als BLOCKED aus. Keine MSVC-/Desktop-/RED/GREEN-Ausführung.
+
 **08.12.2026 – DPI beim Export (AUD-PLUGIN-PICTVIEW-0007, WIC-05/06; IMPLEMENTED_UNVERIFIED).** Additive native Regression mit 120 × 300 DPI in echten PNG-, BMP-, JPEG- und TIFF-Exportdateien unter Unicode-Namen, unabhängiger Metadatenabfrage und Negativkontrolle für eine unvollständige DPI-Angabe. Der vorhandene `--test-pictview`-Selektor und `--test-all` erfassen das Writer-Programm x86/x64. Gegenlauf auf Windows samt RED/GREEN und Menünachweis ausstehend.
 
 **25.11.2026 – PictView Opt-in GREEN auf `1d278190`:** `--test-pictview-window` 16/16 native x86/x64 PASS, 13 WIC-Endungen, Fenster-/Lock-, Transformations-, Schreib-, Clipboardverträge, 63,756 s (`manage-20261125-140551-021-c13787.log`); `--test-pictview-host` 6/6 BMP/PNG/JPEG/GIF/TIFF/ICO F3 PASS, 10,433 s (`manage-20261125-140655-228-adfaba.log`). Kein Nachweis vollständiger historischer Codec-/Funktionsparität.

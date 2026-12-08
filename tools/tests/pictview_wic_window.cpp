@@ -37,7 +37,7 @@ void OnClose(HWND window)
         ++closed;
 }
 
-bool CreateBmpFixture(std::string& path)
+bool CreateBmpFixture(std::string& path, bool asymmetricResolution = false)
 {
     char temp[MAX_PATH + 1] = {};
     if (!GetTempPathA(MAX_PATH + 1, temp))
@@ -48,14 +48,21 @@ bool CreateBmpFixture(std::string& path)
     DeleteFileA(temporary);
     path = std::string(temporary) + ".bmp";
 
-    constexpr std::array<unsigned char, 62> data = {
+    std::array<unsigned char, 62> data = {
     0x42, 0x4D, 62, 0, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0, // BITMAPFILEHEADER
     40, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 1, 0, 24, 0, // BITMAPINFOHEADER
     0, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 255, 0, 255, 0, 0, 0 // red and green BGR; 2-byte row padding
 };
-    static_assert(data.size() == 62);
+    if (asymmetricResolution)
+    {
+        // Independent BMP header values, in pixels per metre: 300 x 150 DPI.
+        data[38] = 0x23;
+        data[39] = 0x2E;
+        data[42] = 0x12;
+        data[43] = 0x17;
+    }
     HANDLE file = CreateFileA(path.c_str(), GENERIC_WRITE, 0, nullptr,
                               CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE)
@@ -141,6 +148,112 @@ bool ReadViewerCorner(HWND hwnd, HDC dc, COLORREF expected)
                              PRF_CLIENT, SMTO_BLOCK | SMTO_ABORTIFHUNG, 1000, &result))
         return false;
     return GetPixel(dc, 0, 0) == expected;
+}
+
+bool ExpectPaintedExtent(HWND window, HDC dc, LONG width, LONG height)
+{
+    RECT client{};
+    DWORD_PTR result = 0;
+    if (!GetClientRect(window, &client) || client.right < 10 || client.bottom < 10 ||
+        client.right > 1024 || client.bottom > 1024 ||
+        !SendMessageTimeoutW(window, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(dc),
+            PRF_CLIENT, SMTO_BLOCK | SMTO_ABORTIFHUNG, 1000, &result))
+        return false;
+    const LONG left = (client.right - width) / 2;
+    const LONG top = (client.bottom - height) / 2;
+    for (LONG y = top - 2; y < top + height + 2; ++y)
+        for (LONG x = left - 2; x < left + width + 2; ++x)
+        {
+            const COLORREF pixel = GetPixel(dc, x, y);
+            const bool inside = x >= left && x < left + width && y >= top && y < top + height;
+            if (pixel == CLR_INVALID || inside == (pixel == RGB(10, 20, 30)))
+                return false;
+        }
+    return true;
+}
+
+pictview::wic::NativeViewerInputPolicy AspectTestPolicy() noexcept
+{
+    using Command = pictview::wic::NativeViewerCommand;
+    pictview::wic::NativeViewerInputPolicy policy{};
+    policy.mapCommand = [](UINT id) noexcept {
+        if (id == 1001) return Command::Fit;
+        if (id == 1002) return Command::RotateRight;
+        if (id == 1003) return Command::Width;
+        if (id == 1004) return Command::ZoomMax;
+        return Command::None;
+    };
+    return policy;
+}
+
+bool TestImageDisplayResolution(bool asymmetric)
+{
+    std::string path;
+    if (!CreateBmpFixture(path, asymmetric))
+        return false;
+    HANDLE ready = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    if (!ready)
+    {
+        DeleteFileA(path.c_str());
+        return false;
+    }
+    opened.store(nullptr);
+    closed.store(0);
+    changedAppearance.store(false);
+    BOOL created = FALSE;
+    unsigned viewerResult = UINT_MAX;
+    std::thread viewer([&] {
+        viewerResult = pictview::wic::RunNativeViewer(path.c_str(), GetModuleHandleW(nullptr),
+            CW_USEDEFAULT, CW_USEDEFAULT, 640, 480, SW_SHOWNOACTIVATE, FALSE,
+            FALSE, nullptr, nullptr, ready, &created, OnOpen, OnClose, false,
+            ReadTestColors, kTestColorChange, pictview::wic::NativeViewerZoom::Original,
+            {}, AspectTestPolicy);
+    });
+    const bool started = WaitForSingleObject(ready, 15000) == WAIT_OBJECT_0 && created;
+    const HWND window = opened.load();
+    HDC screen = GetDC(nullptr);
+    HDC dc = screen ? CreateCompatibleDC(screen) : nullptr;
+    HBITMAP bitmap = dc ? CreateCompatibleBitmap(screen, 1024, 1024) : nullptr;
+    HGDIOBJ original = bitmap ? SelectObject(dc, bitmap) : nullptr;
+    if (screen)
+        ReleaseDC(nullptr, screen);
+
+    DWORD_PTR result = 0;
+    bool ok = started && window && IsWindow(window) && original && original != HGDI_ERROR;
+    if (ok)
+    {
+        constexpr UINT sendFlags = SMTO_BLOCK | SMTO_ABORTIFHUNG;
+        const auto command = [&](WPARAM id) {
+            return SendMessageTimeoutW(window, WM_COMMAND, id, 0, sendFlags, 1000, &result) != 0;
+        };
+        // The 2 x 1 raster is displayed as 2 x 2 only with non-square pixels.
+        const LONG originalHeight = asymmetric ? 2 : 1;
+        const bool originalSize = ExpectPaintedExtent(window, dc, 2, originalHeight);
+        const bool width = command(1003) && ExpectPaintedExtent(window, dc, 2, originalHeight);
+        const bool zoom = command(1004) && ExpectPaintedExtent(window, dc, 32, originalHeight * 16);
+        const bool fit = command(1001) && ExpectPaintedExtent(window, dc, 2, originalHeight);
+        // After rotation the axes swap, so the 1 x 2 raster contracts instead.
+        const bool rotated = command(1002) &&
+                             ExpectPaintedExtent(window, dc, 1, asymmetric ? 1 : 2);
+        ok = originalSize && width && zoom && fit && rotated;
+    }
+    if (window && IsWindow(window))
+        PostMessageW(window, WM_CLOSE, 0, 0);
+    if (WaitForSingleObject(viewer.native_handle(), 15000) != WAIT_OBJECT_0)
+    {
+        std::fputs("FAIL: aspect-ratio viewer thread did not terminate\n", stderr);
+        std::exit(1);
+    }
+    viewer.join();
+    if (original && original != HGDI_ERROR)
+        SelectObject(dc, original);
+    if (bitmap)
+        DeleteObject(bitmap);
+    if (dc)
+        DeleteDC(dc);
+    CloseHandle(ready);
+    const bool removed = DeleteFileA(path.c_str()) != FALSE;
+    return ok && viewerResult == 0 && closed.load() == 1 && removed;
 }
 
 bool TestViewerAppearance(HWND hwnd, HDC dc)
@@ -359,5 +472,11 @@ int main()
     if (pass)
         std::puts("PASS: WIC viewer HWND, input, close and Salamander lock contract");
     const bool gifPass = TestGifPlayback();
-    return pass && gifPass ? 0 : 1;
+    const bool squarePass = TestImageDisplayResolution(false);
+    const bool aspectPass = TestImageDisplayResolution(true);
+    std::puts(aspectPass ? "PASS: viewer respects non-square pixel resolution and rotation"
+                         : "FAIL: viewer pixel extent with non-square resolution");
+    std::puts(squarePass ? "PASS: viewer retains square pixel geometry without resolution"
+                         : "FAIL: viewer pixel extent without resolution");
+    return pass && gifPass && squarePass && aspectPass ? 0 : 1;
 }

@@ -41,6 +41,9 @@ by PVW32 may have no WIC codec and must not be advertised as working.
   mirror the current in-memory frame, Ctrl+C copies a composited bitmap,
   Ctrl+Shift+S exports a new image; Ctrl+V loads an uncompressed 24/32-bit
   Windows DIB from the clipboard as an unsaved in-memory image; Escape/close exits.
+  File-backed pictures with non-square pixels use the original DPI-based
+  vertical correction in the display layout. Selection coordinates stay in
+  source pixels. The native HWND regression covers both DPI cases and rotation.
 - `pictview.cpp`: `InitViewer` no longer calls `LoadPictViewDll` or
   `PVSetParam`; the existing viewer entry point delegates to
   `RunNativeViewer`. The old PVW32 renderer is **not reached by the
