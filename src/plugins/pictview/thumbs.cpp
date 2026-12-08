@@ -821,7 +821,6 @@ BOOL CPluginInterfaceForThumbLoader::LoadThumbnail(LPCTSTR filename, int thumbWi
                                                    CSalamanderThumbnailMakerAbstract* thumbMaker,
                                                    BOOL fastThumbnail)
 {
-    (void)fastThumbnail;
     if (!filename || !thumbMaker || thumbWidth <= 0 || thumbHeight <= 0 ||
         thumbMaker->GetCancelProcessing())
         return FALSE;
@@ -837,14 +836,23 @@ BOOL CPluginInterfaceForThumbLoader::LoadThumbnail(LPCTSTR filename, int thumbWi
     BOOL handled = FALSE;
     do
     {
+        DWORD maxMegapixels;
+        bool ignoreEmbedded;
+        GetWicThumbnailOptions(maxMegapixels, ignoreEmbedded);
+        bool embedded = false;
         pictview::wic::DecodedImage image;
-        if (FAILED(pictview::wic::DecodeFirstFrame(path.c_str(), image)) ||
+        if (FAILED(pictview::wic::DecodeThumbnail(path.c_str(), maxMegapixels,
+                                                  fastThumbnail && !ignoreEmbedded,
+                                                  image, embedded)) ||
             image.width > INT_MAX || image.height > INT_MAX ||
             thumbMaker->GetCancelProcessing())
             break;
 
+        const DWORD flags = embedded && image.width < static_cast<UINT>(thumbWidth) &&
+                            image.height < static_cast<UINT>(thumbHeight) ?
+                            SSTHUMB_ONLY_PREVIEW : 0;
         if (!thumbMaker->SetParameters(static_cast<int>(image.width),
-                                      static_cast<int>(image.height), 0))
+                                      static_cast<int>(image.height), flags))
         {
             handled = TRUE;
             break;

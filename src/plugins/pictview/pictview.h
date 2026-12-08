@@ -494,6 +494,9 @@ void TrailZeros(LPTSTR buff);
 
 extern SGlobals G;
 
+// Snapshot the committed thumbnail settings for the background icon thread.
+void GetWicThumbnailOptions(DWORD& maxMegapixels, bool& ignoreEmbedded) noexcept;
+
 extern MENU_TEMPLATE_ITEM PopupMenuTemplate[];
 
 extern CWindowQueue ViewerWindowQueue; // list of all viewer windows

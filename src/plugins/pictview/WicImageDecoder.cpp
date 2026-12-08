@@ -21,7 +21,8 @@ namespace
 constexpr std::uint64_t kBytesPerPixel = 4;
 constexpr std::uint64_t kMaximumDecodedBytes = 256ULL * 1024 * 1024;
 
-HRESULT Decode(const wchar_t* path, UINT frameIndex, DecodedImage& image, UINT* frameCount)
+HRESULT Decode(const wchar_t* path, UINT frameIndex, DecodedImage& image, UINT* frameCount,
+               std::uint64_t maxPixels, bool preferEmbedded, bool* embedded)
 {
     Microsoft::WRL::ComPtr<IWICImagingFactory> factory;
     HRESULT hr = CoCreateInstance(CLSID_WICImagingFactory, nullptr,
@@ -49,13 +50,28 @@ HRESULT Decode(const wchar_t* path, UINT frameIndex, DecodedImage& image, UINT* 
     if (FAILED(hr))
         return hr;
 
+    Microsoft::WRL::ComPtr<IWICBitmapSource> thumbnail;
+    if (preferEmbedded)
+    {
+        if (FAILED(frame->GetThumbnail(thumbnail.GetAddressOf())))
+        {
+            thumbnail.Reset();
+            if (FAILED(decoder->GetThumbnail(thumbnail.GetAddressOf())))
+                thumbnail.Reset();
+        }
+    }
+    IWICBitmapSource* source = thumbnail ? thumbnail.Get() : frame.Get();
+
     UINT width = 0;
     UINT height = 0;
-    hr = frame->GetSize(&width, &height);
+    hr = source->GetSize(&width, &height);
     if (FAILED(hr))
         return hr;
     if (width == 0 || height == 0)
         return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+
+    if (static_cast<std::uint64_t>(width) * height > maxPixels)
+        return HRESULT_FROM_WIN32(ERROR_FILE_TOO_LARGE);
 
     // WIC CopyPixels uses UINT for both stride and byte count. Calculate
     // with 64 bits first; do not trust image dimensions or file metadata.
@@ -73,7 +89,7 @@ HRESULT Decode(const wchar_t* path, UINT frameIndex, DecodedImage& image, UINT* 
         return hr;
 
     // BGRA (not PBGRA) preserves straight alpha for later viewer operations.
-    hr = converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppBGRA,
+    hr = converter->Initialize(source, GUID_WICPixelFormat32bppBGRA,
                                WICBitmapDitherTypeNone, nullptr, 0.0,
                                WICBitmapPaletteTypeCustom);
     if (FAILED(hr))
@@ -93,6 +109,8 @@ HRESULT Decode(const wchar_t* path, UINT frameIndex, DecodedImage& image, UINT* 
     image = std::move(decoded);
     if (frameCount)
         *frameCount = count;
+    if (embedded)
+        *embedded = thumbnail.Get() != nullptr;
     return S_OK;
 }
 } // namespace
@@ -108,7 +126,8 @@ HRESULT DecodeFrame(const wchar_t* path, UINT frameIndex, DecodedImage& output,
 
     try
     {
-        return Decode(path, frameIndex, output, frameCount);
+        return Decode(path, frameIndex, output, frameCount,
+                      (std::numeric_limits<std::uint64_t>::max)(), false, nullptr);
     }
     catch (const std::bad_alloc&)
     {
@@ -125,5 +144,27 @@ HRESULT DecodeFrame(const wchar_t* path, UINT frameIndex, DecodedImage& output,
 HRESULT DecodeFirstFrame(const wchar_t* path, DecodedImage& output) noexcept
 {
     return DecodeFrame(path, 0, output);
+}
+
+HRESULT DecodeThumbnail(const wchar_t* path, DWORD maxMegapixels, bool preferEmbedded,
+                        DecodedImage& output, bool& embedded) noexcept
+{
+    output = {};
+    embedded = false;
+    if (path == nullptr || *path == L'\0')
+        return E_INVALIDARG;
+    try
+    {
+        const auto maxPixels = static_cast<std::uint64_t>(maxMegapixels) * 1024 * 1024;
+        return Decode(path, 0, output, nullptr, maxPixels, preferEmbedded, &embedded);
+    }
+    catch (const std::bad_alloc&)
+    {
+        return E_OUTOFMEMORY;
+    }
+    catch (...)
+    {
+        return E_FAIL;
+    }
 }
 } // namespace pictview::wic

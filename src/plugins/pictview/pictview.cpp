@@ -23,6 +23,7 @@
 #include "WicNativeViewer.h"
 #include "WicImageDecoder.h"
 #include "../shared/spl_unicode.h"
+#include <atomic>
 #include <new>
 #include <string>
 
@@ -79,6 +80,28 @@ int ConfigVersion = 0;
 #define CURRENT_CONFIG_VERSION 22
 
 SGlobals G; // initialized in InitViewer
+
+namespace
+{
+// Keep the persisted/dialog fields in G unchanged. Publish both settings
+// together so the icon thread never races with configuration editing.
+constexpr std::uint64_t kIgnoreEmbeddedThumbnail = 1ULL << 32;
+std::atomic<std::uint64_t> thumbnailOptions{PV_MAX_IMG_SIZE_TO_THUMBNAIL};
+
+void PublishWicThumbnailOptions() noexcept
+{
+    thumbnailOptions.store(static_cast<std::uint64_t>(G.MaxThumbImgSize) |
+                               (G.IgnoreThumbnails ? kIgnoreEmbeddedThumbnail : 0ULL),
+                           std::memory_order_relaxed);
+}
+}
+
+void GetWicThumbnailOptions(DWORD& maxMegapixels, bool& ignoreEmbedded) noexcept
+{
+    const auto options = thumbnailOptions.load(std::memory_order_relaxed);
+    maxMegapixels = static_cast<DWORD>(options);
+    ignoreEmbedded = (options & kIgnoreEmbeddedThumbnail) != 0;
+}
 TDirectArray<DWORD> ExifHighlights(20, 10);
 BOOL ExifGroupHighlights = FALSE;
 
@@ -822,6 +845,7 @@ void CPluginInterface::LoadConfiguration(HWND parent, HKEY regKey, CSalamanderRe
     {
         ConfigVersion = 0;
     }
+    PublishWicThumbnailOptions();
 }
 
 void CPluginInterface::SaveConfiguration(HWND parent, HKEY regKey, CSalamanderRegistryAbstract* registry)
@@ -946,6 +970,7 @@ void OnConfiguration(HWND hParent)
 
     if (CConfigDialog(hParent).Execute() == IDOK)
     {
+        PublishWicThumbnailOptions();
         ViewerWindowQueue.BroadcastMessage(WM_USER_VIEWERCFGCHNG, 0, 0);
         if (ignoreThumbnails != G.IgnoreThumbnails || maxThumbImgSize != G.MaxThumbImgSize)
         { // if the panel contains thumbnails, a refresh is needed
@@ -1281,6 +1306,7 @@ BOOL InitViewer(HWND hParentWnd)
     G.AutoRotate = TRUE;
     //G.PipetteInHex = FALSE;
     G.MaxThumbImgSize = PV_MAX_IMG_SIZE_TO_THUMBNAIL;
+    PublishWicThumbnailOptions();
     G.WindowPos = WINDOW_POS_SAME;
     G.ToolbarVisible = TRUE;
     G.StatusbarVisible = TRUE;

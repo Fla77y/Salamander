@@ -27,6 +27,14 @@ struct DecodedImage
 // from untrusted images (independent of the compressed file size).
 HRESULT DecodeFirstFrame(const wchar_t* path, DecodedImage& output) noexcept;
 
+// Thumbnail-only policy: prefer an embedded thumbnail in the fast pass,
+// otherwise decode the first frame. The configured limit is in units of
+// 1024*1024 pixels of the selected source, checked before pixel allocation.
+// Zero disallows all images. The viewer's general decode limit is unchanged.
+// embedded is true only on successful decode of an embedded thumbnail.
+HRESULT DecodeThumbnail(const wchar_t* path, DWORD maxMegapixels, bool preferEmbedded,
+                        DecodedImage& output, bool& embedded) noexcept;
+
 // Decode a selected frame with the same ownership, size and failure guarantees.
 // 'frameCount' receives the total count on success; nullptr is accepted.
 HRESULT DecodeFrame(const wchar_t* path, UINT frameIndex, DecodedImage& output,
