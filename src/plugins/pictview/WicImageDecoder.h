@@ -46,6 +46,10 @@ HRESULT DecodeThumbnail(const wchar_t* path, DWORD maxMegapixels, bool preferEmb
 // Decode a selected frame with the same ownership, size and failure guarantees.
 // 'frameCount' receives the total count on success; nullptr is accepted.
 // The optional viewer policy applies stored orientation to JPEG and TIFF frames.
+// GIF frames use the logical canvas, including prior subrectangles and disposal.
+// For a multiframe GIF, frameDelayMs receives its delay in milliseconds (100
+// for zero/missing delay); for other formats and failure it receives zero.
 HRESULT DecodeFrame(const wchar_t* path, UINT frameIndex, DecodedImage& output,
-                    UINT* frameCount = nullptr, bool autoRotate = false) noexcept;
+                    UINT* frameCount = nullptr, bool autoRotate = false,
+                    UINT* frameDelayMs = nullptr) noexcept;
 } // namespace pictview::wic

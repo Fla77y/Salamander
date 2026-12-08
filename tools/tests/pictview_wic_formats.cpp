@@ -336,6 +336,67 @@ bool TestAnimatedGifFrameNavigation(TestFixture& fixture)
            TestInvalidFrameDoesNotReturnPixels(path, 2);
 }
 
+// Four independent GIF subrectangles on a 3x2 logical canvas. Includes
+// transparent pixels, restore-to-previous and restore-to-background disposal.
+bool TestGifCanvasComposition(TestFixture& fixture)
+{
+    constexpr std::array<unsigned char, 136> gif = {
+        0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x03, 0x00, 0x02, 0x00, 0xF2, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0xFF, 0x00, 0x00, 0x00, 0xFF, 0x00, 0x00, 0x00,
+        0xFF, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x21, 0xF9, 0x04, 0x05, 0x08, 0x00, 0x00, 0x00, 0x2C, 0x00, 0x00,
+        0x00, 0x00, 0x03, 0x00, 0x02, 0x00, 0x00, 0x03, 0x07, 0x18, 0x18, 0x18,
+        0x18, 0x18, 0x18, 0x09, 0x00, 0x21, 0xF9, 0x04, 0x0D, 0x0C, 0x00, 0x00,
+        0x00, 0x2C, 0x01, 0x00, 0x00, 0x00, 0x02, 0x00, 0x01, 0x00, 0x00, 0x03,
+        0x03, 0x28, 0x08, 0x09, 0x00, 0x21, 0xF9, 0x04, 0x09, 0x0A, 0x00, 0x00,
+        0x00, 0x2C, 0x02, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x03,
+        0x02, 0x38, 0x09, 0x00, 0x21, 0xF9, 0x04, 0x05, 0x0A, 0x00, 0x00, 0x00,
+        0x2C, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x03, 0x02,
+        0x48, 0x09, 0x00, 0x3B,
+    };
+    const auto path = fixture.root + L"\\partial-frames.gif";
+    fixture.files.push_back(path);
+    if (FAILED(WriteBytes(path, gif.data(), gif.size())))
+        return false;
+    using Pixel = std::array<std::uint8_t, 4>;
+    constexpr Pixel red = {0, 0, 255, 255};
+    constexpr Pixel green = {0, 255, 0, 255};
+    constexpr Pixel blue = {255, 0, 0, 255};
+    constexpr Pixel yellow = {0, 255, 255, 255};
+    constexpr Pixel clear = {0, 0, 0, 0};
+    const std::array<std::array<Pixel, 6>, 4> expected = {{
+        {red, red, red, red, red, red},
+        {red, green, red, red, red, red},
+        {red, red, red, red, red, blue},
+        {red, red, red, yellow, red, clear}
+    }};
+    constexpr std::array<UINT, 4> delays = {80, 120, 100, 100};
+
+    // Seek non-sequentially to ensure the output is independent of the
+    // preceding call and always represents the full logical canvas.
+    for (UINT index : {3U, 1U, 0U, 2U})
+    {
+        pictview::wic::DecodedImage image;
+        UINT count = 0, delay = 0;
+        const HRESULT hr = pictview::wic::DecodeFrame(path.c_str(), index, image, &count, false, &delay);
+        if (FAILED(hr) || count != 4 || delay != delays[index] ||
+            image.width != 3 || image.height != 2 || image.stride != 12 || image.bgra.size() != 24)
+            return false;
+        for (std::size_t p = 0; p < expected[index].size(); ++p)
+            if (!std::equal(expected[index][p].begin(), expected[index][p].end(), image.bgra.data() + p * 4))
+                return false;
+    }
+    pictview::wic::DecodedImage invalid;
+    UINT count = 42, delay = 42;
+    if (SUCCEEDED(pictview::wic::DecodeFrame(path.c_str(), 4, invalid, &count, false, &delay)) ||
+        count != 0 || delay != 0 || !invalid.bgra.empty())
+        return false;
+
+    std::vector<unsigned char> after;
+    return ReadFixtureBytes(path, after) && after.size() == gif.size() &&
+           std::equal(after.begin(), after.end(), gif.begin());
+}
+
 bool TestFormat(TestFixture& fixture, const FormatCase& format)
 {
     // Arrange
@@ -426,6 +487,13 @@ bool RunTests()
             success = false;
     if (!TestAnimatedGifFrameNavigation(fixture))
         success = false;
+    if (!TestGifCanvasComposition(fixture))
+    {
+        std::fputs("FAIL: GIF canvas composition, disposal or delay\n", stderr);
+        success = false;
+    }
+    else
+        std::puts("PASS: GIF logical canvas, transparency, disposal and frame delay");
     if (!TestDecodeFailuresAreAtomic(fixture))
         success = false;
     if (!TestLongPath(fixture))

@@ -11,6 +11,7 @@
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "mscms.lib")
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <limits>
@@ -138,9 +139,170 @@ bool TryCreateColorTransform(IWICImagingFactory& factory, IWICBitmapFrameDecode&
     return true;
 }
 
+// GIF uses a logical canvas and frame-local subrectangles. The transparent
+// canvas exposes the viewer's background instead of inventing opaque pixels.
+bool ReadGifUnsigned(IWICMetadataQueryReader& reader, const wchar_t* name, UINT& result) noexcept
+{
+    PROPVARIANT value{};
+    const HRESULT hr = reader.GetMetadataByName(name, &value);
+    const bool valid = SUCCEEDED(hr) &&
+                       (value.vt == VT_UI1 || value.vt == VT_UI2 || value.vt == VT_UI4);
+    if (valid)
+        result = value.vt == VT_UI1 ? value.bVal :
+                 value.vt == VT_UI2 ? value.uiVal : value.ulVal;
+    PropVariantClear(&value);
+    return valid;
+}
+
+HRESULT DecodeGifCanvas(IWICImagingFactory& factory, IWICBitmapDecoder& decoder,
+                        UINT target, std::uint64_t maxPixels, DecodedImage& output,
+                        ThumbnailCancel cancel, void* context, UINT* delayMs)
+{
+    using Microsoft::WRL::ComPtr;
+    constexpr HRESULT cancellation = HRESULT_FROM_WIN32(ERROR_CANCELLED);
+    const auto cancelled = [&](UINT rows = 0) noexcept {
+        return cancel && cancel(context, rows);
+    };
+    if (cancelled())
+        return cancellation;
+
+    ComPtr<IWICMetadataQueryReader> screen;
+    HRESULT hr = decoder.GetMetadataQueryReader(screen.GetAddressOf());
+    if (FAILED(hr))
+        return hr;
+    UINT width = 0, height = 0;
+    if (!ReadGifUnsigned(*screen.Get(), L"/logscrdesc/Width", width) ||
+        !ReadGifUnsigned(*screen.Get(), L"/logscrdesc/Height", height) ||
+        width == 0 || height == 0 || width > 65535 || height > 65535)
+        return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+
+    const auto pixels = static_cast<std::uint64_t>(width) * height;
+    if (pixels > maxPixels || pixels > kMaximumDecodedBytes / kBytesPerPixel)
+        return HRESULT_FROM_WIN32(ERROR_FILE_TOO_LARGE);
+
+    // Reconstruct arbitrary target frames from their prefix, with a bound on
+    // both frame count and total pixel work for untrusted input.
+    constexpr UINT kMaximumPrefixFrames = 4096;
+    constexpr auto kMaximumPrefixPixels = (kMaximumDecodedBytes / kBytesPerPixel) * 16;
+    if (target >= kMaximumPrefixFrames)
+        return HRESULT_FROM_WIN32(ERROR_FILE_TOO_LARGE);
+    std::uint64_t processed = 0;
+    DecodedImage canvas;
+    canvas.width = width;
+    canvas.height = height;
+    canvas.stride = static_cast<UINT>(width * kBytesPerPixel);
+    canvas.bgra.resize(static_cast<std::size_t>(pixels * kBytesPerPixel), 0);
+    UINT targetDelay = 0;
+
+    for (UINT index = 0; index <= target; ++index)
+    {
+        if (cancelled())
+            return cancellation;
+        ComPtr<IWICBitmapFrameDecode> frame;
+        hr = decoder.GetFrame(index, frame.GetAddressOf());
+        if (FAILED(hr))
+            return hr;
+        ComPtr<IWICMetadataQueryReader> metadata;
+        hr = frame->GetMetadataQueryReader(metadata.GetAddressOf());
+        if (FAILED(hr))
+            return hr;
+        UINT left = 0, top = 0, w = 0, h = 0;
+        if (!ReadGifUnsigned(*metadata.Get(), L"/imgdesc/Left", left) ||
+            !ReadGifUnsigned(*metadata.Get(), L"/imgdesc/Top", top) ||
+            !ReadGifUnsigned(*metadata.Get(), L"/imgdesc/Width", w) ||
+            !ReadGifUnsigned(*metadata.Get(), L"/imgdesc/Height", h) ||
+            w == 0 || h == 0 || left >= width || top >= height ||
+            w > width - left || h > height - top)
+            return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+        UINT decodedWidth = 0, decodedHeight = 0;
+        hr = frame->GetSize(&decodedWidth, &decodedHeight);
+        if (FAILED(hr))
+            return hr;
+        if (decodedWidth != w || decodedHeight != h)
+            return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+
+        const auto framePixels = static_cast<std::uint64_t>(w) * h;
+        if (framePixels > kMaximumPrefixPixels - processed)
+            return HRESULT_FROM_WIN32(ERROR_FILE_TOO_LARGE);
+        processed += framePixels;
+
+        UINT disposal = 0;
+        ReadGifUnsigned(*metadata.Get(), L"/grctlext/Disposal", disposal);
+        if (index == target)
+        {
+            UINT delay = 0;
+            ReadGifUnsigned(*metadata.Get(), L"/grctlext/Delay", delay);
+            // Metadata is in hundredths of a second; zero/missing delay
+            // receives a bounded default instead of a busy animation loop.
+            targetDelay = delay == 0 || delay > 65535 ? 100 : delay * 10;
+        }
+
+        if (cancelled())
+            return cancellation;
+        ComPtr<IWICFormatConverter> converter;
+        hr = factory.CreateFormatConverter(converter.GetAddressOf());
+        if (FAILED(hr))
+            return hr;
+        hr = converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppBGRA,
+                                   WICBitmapDitherTypeNone, nullptr, 0.0,
+                                   WICBitmapPaletteTypeCustom);
+        if (FAILED(hr))
+            return hr;
+        if (cancelled())
+            return cancellation;
+
+        const UINT stride = static_cast<UINT>(w * kBytesPerPixel);
+        constexpr UINT kRowsPerStrip = 16;
+        std::vector<std::uint8_t> strip(static_cast<std::size_t>(stride) *
+                                        (std::min)(h, kRowsPerStrip));
+        for (UINT start = 0; start < h;)
+        {
+            const UINT rows = (std::min)(h - start, kRowsPerStrip);
+            WICRect rect{0, static_cast<INT>(start), static_cast<INT>(w), static_cast<INT>(rows)};
+            hr = converter->CopyPixels(&rect, stride, stride * rows, strip.data());
+            if (FAILED(hr))
+                return hr;
+            for (UINT row = 0; row < rows; ++row)
+            {
+                auto* destination = canvas.bgra.data() +
+                    static_cast<std::size_t>(top + start + row) * canvas.stride +
+                    static_cast<std::size_t>(left) * kBytesPerPixel;
+                const auto* source = strip.data() + static_cast<std::size_t>(row) * stride;
+
+                // For an intermediate frame, only its post-disposal state
+                // matters. Restore-to-previous (3) is a no-op on the prior
+                // canvas; restore-to-background (2) clears its rectangle.
+                // Still decode every strip to detect corrupt intermediate data.
+                if (index != target && disposal == 3)
+                    continue;
+                if (index != target && disposal == 2)
+                {
+                    std::fill_n(destination, stride, std::uint8_t{0});
+                    continue;
+                }
+
+                for (UINT col = 0; col < w; ++col)
+                {
+                    const auto offset = static_cast<std::size_t>(col) * kBytesPerPixel;
+                    if (source[offset + 3] != 0)
+                        std::copy_n(source + offset, 4, destination + offset);
+                }
+            }
+            start += rows;
+            if (index == target && cancelled(start))
+                return cancellation;
+        }
+    }
+
+    output = std::move(canvas);
+    if (delayMs)
+        *delayMs = targetDelay;
+    return S_OK;
+}
+
 HRESULT Decode(const wchar_t* path, UINT frameIndex, DecodedImage& image, UINT* frameCount,
                std::uint64_t maxPixels, bool preferEmbedded, bool* embedded,
-               ThumbnailCancel cancel, void* context, bool autoRotate)
+               ThumbnailCancel cancel, void* context, bool autoRotate, UINT* frameDelayMs)
 {
     const auto cancelled = [&](UINT rows = 0) noexcept {
         return cancel && cancel(context, rows);
@@ -197,6 +359,16 @@ HRESULT Decode(const wchar_t* path, UINT frameIndex, DecodedImage& image, UINT* 
     }
     if (cancelled())
         return cancellation;
+    GUID container{};
+    if (!thumbnail && SUCCEEDED(decoder->GetContainerFormat(&container)) &&
+        container == GUID_ContainerFormatGif)
+    {
+        hr = DecodeGifCanvas(*factory.Get(), *decoder.Get(), frameIndex, maxPixels,
+                             image, cancel, context, count > 1 ? frameDelayMs : nullptr);
+        if (SUCCEEDED(hr) && frameCount)
+            *frameCount = count;
+        return hr;
+    }
     IWICBitmapSource* source = thumbnail ? thumbnail.Get() : frame.Get();
 
     UINT width = 0;
@@ -316,11 +488,13 @@ HRESULT Decode(const wchar_t* path, UINT frameIndex, DecodedImage& image, UINT* 
 } // namespace
 
 HRESULT DecodeFrame(const wchar_t* path, UINT frameIndex, DecodedImage& output,
-                    UINT* frameCount, bool autoRotate) noexcept
+                    UINT* frameCount, bool autoRotate, UINT* frameDelayMs) noexcept
 {
     output = {};
     if (frameCount)
         *frameCount = 0;
+    if (frameDelayMs)
+        *frameDelayMs = 0;
     if (path == nullptr || *path == L'\0')
         return E_INVALIDARG;
 
@@ -328,7 +502,7 @@ HRESULT DecodeFrame(const wchar_t* path, UINT frameIndex, DecodedImage& output,
     {
         return Decode(path, frameIndex, output, frameCount,
                       (std::numeric_limits<std::uint64_t>::max)(), false, nullptr,
-                      nullptr, nullptr, autoRotate);
+                      nullptr, nullptr, autoRotate, frameDelayMs);
     }
     catch (const std::bad_alloc&)
     {
@@ -359,7 +533,7 @@ HRESULT DecodeThumbnail(const wchar_t* path, DWORD maxMegapixels, bool preferEmb
     {
         const auto maxPixels = static_cast<std::uint64_t>(maxMegapixels) * 1024 * 1024;
         return Decode(path, 0, output, nullptr, maxPixels, preferEmbedded, &embedded,
-                      cancel, context, false);
+                      cancel, context, false, nullptr);
     }
     catch (const std::bad_alloc&)
     {
