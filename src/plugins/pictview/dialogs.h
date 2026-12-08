@@ -401,14 +401,18 @@ enum CUnitsEnum
 
 class CPrintDlg;
 
+struct WicPrintData;
+
 class CPrintParams
 {
 public:
     // CAST1: the caller of CPrintDlg is responsible for filling it
-    LPPVImageInfo pPVII;
-    LPPVHandle PVHandle;
+    LPPVImageInfo pPVII = nullptr;
+    LPPVHandle PVHandle = nullptr;
+    // Borrowed only for a WIC print invocation, not between dialogs.
+    const WicPrintData* WicData = nullptr;
     // selected area in image coordinates
-    const RECT* ImageCage; // if NULL, no selection exists
+    const RECT* ImageCage = nullptr; // if NULL, no selection exists
 
     // CAST2: can set default values via the Clear() method
     // parameters chosen in the print dialog
@@ -423,7 +427,7 @@ public:
     BOOL bFit;         // stretch the image across the available area
     BOOL bKeepAspect;  // used only when bFit is TRUE
     CUnitsEnum Units;  // units used by all editboxes
-    BOOL bMirrorHor, bMirrorVert;
+    BOOL bMirrorHor = FALSE, bMirrorVert = FALSE;
 
 public:
     CPrintParams()
@@ -456,7 +460,7 @@ class CPrintDlg : public CCommonDialog
 protected:
     //    CPrintParams *PrintParams;    // for communication with the outside world
     CPrintParams Params; // for temporary internal use
-    CPreviewWnd* Preview;
+    CPreviewWnd* Preview = nullptr;
 
     // printer settings
     HANDLE HDevMode;
@@ -479,6 +483,10 @@ public:
     BOOL GetPrinterInfo(DWORD index, void* value, DWORD& size);
 
     void UpdateImageParams(CPrintParams* printParams);
+    static void PrintWic(HWND owner, const wchar_t* title,
+                         const pictview::wic::DecodedImage& image,
+                         const RECT& selection, void** context) noexcept;
+    static void ReleaseWicContext(void* context) noexcept;
 
 protected:
     virtual INT_PTR DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam);

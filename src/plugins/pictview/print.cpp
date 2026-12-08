@@ -3,6 +3,10 @@
 
 #include "precomp.h"
 #include <math.h>
+#include <cmath>
+#include "WicImageDecoder.h"
+#include "WicBitmapPresenter.h"
+#include "WicImageTransforms.h"
 
 #include "lib\\pvw32dll.h"
 #include "renderer.h"
@@ -13,6 +17,199 @@
 #include "lang\lang.rh"
 
 #define PREVIEW_MARGIN 8 // page offset from the preview edge in points
+
+// WIC print invocation owns its composited paper pixels and optional exact
+// selected region. The original image is borrowed and never mutated.
+struct WicPrintData
+{
+    const pictview::wic::DecodedImage* image = nullptr;
+    pictview::wic::DecodedImage selected;
+    std::vector<std::uint8_t> fullOpaque, selectedOpaque;
+
+    const pictview::wic::DecodedImage& Image(bool selection) const noexcept
+    {
+        return selection && selected.width ? selected : *image;
+    }
+    const std::vector<std::uint8_t>& Pixels(bool selection) const noexcept
+    {
+        return selection && selected.width ? selectedOpaque : fullOpaque;
+    }
+};
+
+namespace
+{
+struct WicPrintGeometry
+{
+    double left = 0, top = 0, width = 0, height = 0;
+    bool flipX = false, flipY = false;
+};
+
+// Shared geometry for preview and spool output. The original dialog uses
+// points, while the actual printable area and printer DPI are device units.
+// Aspect is physical (DPI can differ on the two axes).
+bool GetWicPrintGeometry(const CPrintParams& params, HDC printer,
+                         WicPrintGeometry& result) noexcept
+{
+    if (!params.WicData || !printer)
+        return false;
+    const auto& image = params.WicData->Image(params.bSelection != FALSE);
+    const int pageW = GetDeviceCaps(printer, HORZRES), pageH = GetDeviceCaps(printer, VERTRES);
+    const int dpiX = GetDeviceCaps(printer, LOGPIXELSX), dpiY = GetDeviceCaps(printer, LOGPIXELSY);
+    if (!image.width || !image.height || pageW <= 0 || pageH <= 0 || dpiX <= 0 || dpiY <= 0)
+        return false;
+    const double originalW = static_cast<double>(image.width) * dpiX /
+                             (image.source.dpiX ? image.source.dpiX : static_cast<UINT>(dpiX));
+    const double originalH = static_cast<double>(image.height) * dpiY /
+                             (image.source.dpiY ? image.source.dpiY : static_cast<UINT>(dpiY));
+    WicPrintGeometry g;
+    if (params.bFit)
+    {
+        g.width = pageW;
+        g.height = pageH;
+        if (params.bKeepAspect)
+        {
+            const double scale = (std::min)(pageW / originalW, pageH / originalH);
+            g.width = originalW * scale;
+            g.height = originalH * scale;
+        }
+    }
+    else
+    {
+        g.width = std::fabs(params.Width) * dpiX / 72.0;
+        g.height = std::fabs(params.Height) * dpiY / 72.0;
+    }
+    // Preserve the original sign-based mirror controls (the WIC viewer
+    // has already applied its image transformations to the source pixels).
+    g.flipX = (params.bMirrorHor != FALSE) != (params.Width < 0);
+    g.flipY = (params.bMirrorVert != FALSE) != (params.Height < 0);
+    if (!params.bFit || params.bKeepAspect)
+    {
+        g.left = params.bCenter ? (pageW - g.width) / 2 : params.Left * dpiX / 72.0;
+        g.top = params.bCenter ? (pageH - g.height) / 2 : params.Top * dpiY / 72.0;
+    }
+    // Keep all GDI destination values and their differences within signed
+    // int, and reject non-finite numeric input before any narrowing cast.
+    constexpr double limit = INT_MAX / 4.0;
+    if (!std::isfinite(g.width) || !std::isfinite(g.height) ||
+        !std::isfinite(g.left) || !std::isfinite(g.top) ||
+        g.width < 1 || g.height < 1 || g.width > limit || g.height > limit ||
+        std::fabs(g.left) > limit || std::fabs(g.top) > limit)
+        return false;
+    result = g;
+    return true;
+}
+
+bool DrawWicPrintPixels(HDC dc, const RECT& destination, const CPrintParams& params,
+                        bool flipX, bool flipY) noexcept
+{
+    if (!dc || !params.WicData || destination.right <= destination.left ||
+        destination.bottom <= destination.top)
+        return false;
+    const auto& image = params.WicData->Image(params.bSelection != FALSE);
+    const auto& pixels = params.WicData->Pixels(params.bSelection != FALSE);
+    if (!image.width || !image.height || image.width > INT_MAX || image.height > INT_MAX ||
+        image.stride != static_cast<std::uint64_t>(image.width) * 4 ||
+        pixels.size() != static_cast<std::uint64_t>(image.stride) * image.height)
+        return false;
+    RECT clip{}, visible{};
+    const int clipType = GetClipBox(dc, &clip);
+    if (clipType == ERROR)
+        return false;
+    if (clipType == NULLREGION || !IntersectRect(&visible, &clip, &destination))
+        return true; // an explicitly positioned image can be entirely off paper
+    BITMAPINFO info{};
+    info.bmiHeader.biSize = sizeof(info.bmiHeader);
+    info.bmiHeader.biWidth = static_cast<LONG>(image.width);
+    info.bmiHeader.biHeight = -static_cast<LONG>(image.height);
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    const int width = destination.right - destination.left;
+    const int height = destination.bottom - destination.top;
+    const int previous = SetStretchBltMode(dc, HALFTONE);
+    if (!previous)
+        return false;
+    SetLastError(ERROR_SUCCESS);
+    const int drawn = StretchDIBits(dc, flipX ? destination.right : destination.left,
+        flipY ? destination.bottom : destination.top, flipX ? -width : width,
+        flipY ? -height : height, 0, 0, static_cast<int>(image.width),
+        static_cast<int>(image.height), pixels.data(), &info, DIB_RGB_COLORS, SRCCOPY);
+    const DWORD error = GetLastError();
+    SetStretchBltMode(dc, previous);
+    SetLastError(error);
+    return drawn != GDI_ERROR && drawn != 0;
+}
+
+void WicPrintError(HWND owner, DWORD error) noexcept
+{
+    if (!IsWindow(owner))
+        return;
+    char detail[512]{}, message[1024]{};
+    if (error)
+        SalamanderGeneral->GetErrorText(error, detail, SizeOf(detail));
+    else
+        _snprintf_s(detail, _TRUNCATE, "%s%s", LoadStr(IDS_UNKNOWN_ERROR), LoadStr(IDS_CHECK_EVENTLOG));
+    _snprintf_s(message, _TRUNCATE, LoadStr(IDS_PRINTING_FAILED), detail);
+    SalamanderGeneral->SalMessageBox(owner, message, LoadStr(IDS_ERRORTITLE), MB_ICONSTOP | MB_OK);
+}
+
+// Use the original preview control and paper/printable-area outlines,
+// but draw the already-decoded image directly into the clipped HDC. The
+// preview never allocates a bitmap sized to an arbitrary user-entered scale.
+void PaintWicPrintPreview(HDC dc, const RECT& client, HDC printer,
+                          const CPrintParams& params) noexcept
+{
+    FillRect(dc, &client, reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1));
+    if (!printer || client.right <= 2 * PREVIEW_MARGIN || client.bottom <= 2 * PREVIEW_MARGIN)
+        return;
+    const int physicalW = GetDeviceCaps(printer, PHYSICALWIDTH), physicalH = GetDeviceCaps(printer, PHYSICALHEIGHT);
+    const int dpiX = GetDeviceCaps(printer, LOGPIXELSX), dpiY = GetDeviceCaps(printer, LOGPIXELSY);
+    const int offsetX = GetDeviceCaps(printer, PHYSICALOFFSETX), offsetY = GetDeviceCaps(printer, PHYSICALOFFSETY);
+    const int pageW = GetDeviceCaps(printer, HORZRES), pageH = GetDeviceCaps(printer, VERTRES);
+    if (physicalW <= 0 || physicalH <= 0 || dpiX <= 0 || dpiY <= 0 || pageW <= 0 || pageH <= 0 ||
+        offsetX < 0 || offsetY < 0 || static_cast<std::int64_t>(offsetX) + pageW > physicalW ||
+        static_cast<std::int64_t>(offsetY) + pageH > physicalH)
+        return;
+    const double paperW = static_cast<double>(physicalW) / dpiX;
+    const double paperH = static_cast<double>(physicalH) / dpiY;
+    const double scale = (std::min)((client.right - 2 * PREVIEW_MARGIN) / paperW,
+                                   (client.bottom - 2 * PREVIEW_MARGIN) / paperH);
+    const double sx = scale / dpiX, sy = scale / dpiY;
+    const double x = (client.right - paperW * scale) / 2;
+    const double y = (client.bottom - paperH * scale) / 2;
+    const auto rectangle = [](double l, double t, double w, double h, RECT& out) {
+        constexpr double limit = INT_MAX / 2.0;
+        if (!std::isfinite(l) || !std::isfinite(t) || !std::isfinite(w) || !std::isfinite(h) ||
+            std::fabs(l) > limit || std::fabs(t) > limit || w <= 0 || h <= 0 || w > limit || h > limit ||
+            std::fabs(l + w) > limit || std::fabs(t + h) > limit)
+            return false;
+        out = {static_cast<LONG>(l), static_cast<LONG>(t), static_cast<LONG>(l + w), static_cast<LONG>(t + h)};
+        return out.right > out.left && out.bottom > out.top;
+    };
+    RECT paper{}, page{};
+    if (!rectangle(x, y, physicalW * sx, physicalH * sy, paper) ||
+        !rectangle(x + offsetX * sx, y + offsetY * sy, pageW * sx, pageH * sy, page))
+        return;
+    FillRect(dc, &paper, reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1));
+    FrameRect(dc, &paper, reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+    DrawFocusRect(dc, &page);
+    WicPrintGeometry g;
+    RECT destination{};
+    if (!GetWicPrintGeometry(params, printer, g) ||
+        !rectangle(x + (offsetX + g.left) * sx, y + (offsetY + g.top) * sy,
+                   g.width * sx, g.height * sy, destination))
+        return;
+    const int saved = SaveDC(dc);
+    if (saved)
+    {
+        if (IntersectClipRect(dc, page.left, page.top, page.right, page.bottom) != ERROR)
+            DrawWicPrintPixels(dc, destination, params, g.flipX, g.flipY);
+        RestoreDC(dc, saved);
+    }
+    if (params.bBoundingBox)
+        DrawFocusRect(dc, &destination);
+}
+}
 
 typedef struct _prevWriteInfo
 {
@@ -150,6 +347,15 @@ void CPreviewWnd::Paint(HDC hDC)
     {
         hDC = GetDC(HWindow);
         releaseDC = TRUE;
+    }
+
+    if (pPrintDlg->Params.WicData)
+    {
+        if (hDC)
+            PaintWicPrintPreview(hDC, clientRect, pPrintDlg->HPrinterDC, pPrintDlg->Params);
+        if (releaseDC && hDC)
+            ReleaseDC(HWindow, hDC);
+        return;
     }
 
     // draw through a cache created/destroyed on each paint (we are in no hurry)
@@ -403,6 +609,15 @@ void CPrintDlg::ReleasePrinterHandles()
 
 void CPrintDlg::Validate(CTransferInfo& ti)
 {
+    if (Params.WicData)
+    {
+        WicPrintGeometry geometry;
+        if (!GetWicPrintGeometry(Params, HPrinterDC, geometry))
+        {
+            WicPrintError(HWindow, ERROR_INVALID_PARAMETER);
+            ti.ErrorOn(IDC_PRINT_WIDTH);
+        }
+    }
 }
 
 int UnitsIDs[] = {IDS_UNIT_INCHES, IDS_UNIT_CM, IDS_UNIT_MM, IDS_UNIT_POINTS, IDS_UNIT_PICAS, -1}; // must end with the terminator -1
@@ -410,10 +625,11 @@ CUnitsEnum Units[] = {untInches, untCM, untMM, untPoints, untPicas};
 
 void SetNumber(HWND hWnd, double value)
 {
-    TCHAR text[16];
+    TCHAR text[64];
     LPTSTR s;
 
-    _stprintf(text, _T("%1.4f"), value);
+    if (!std::isfinite(value) || _sntprintf_s(text, _TRUNCATE, _T("%1.4f"), value) < 0)
+        text[0] = 0;
     s = (LPTSTR)_tcschr(text, '.');
     if (s)
     {
@@ -551,9 +767,10 @@ void CPrintDlg::OnPrintSetup()
     if (PrintDlg(&pd))
     {
         // save new printer parameters
-        if (HPrinterDC != NULL)
+        if (HPrinterDC != pd.hDC)
         {
-            DeleteDC(HPrinterDC);
+            if (HPrinterDC)
+                DeleteDC(HPrinterDC);
             HPrinterDC = pd.hDC;
         }
         if (HDevMode != pd.hDevMode)
@@ -582,11 +799,20 @@ void CPrintDlg::OnPrintSetup()
             G.pDevNames = (DEVNAMES*)malloc(size);
             if (G.pDevNames)
             {
-                G.DevNamesSize = size;
-                memcpy(G.pDevNames, GlobalLock(pd.hDevNames), size);
-                _sntprintf_s(printerName, _TRUNCATE, _T("%s, %s"), (char*)G.pDevNames + G.pDevNames->wDeviceOffset,
-                             (char*)G.pDevNames + G.pDevNames->wOutputOffset);
-                GlobalUnlock(pd.hDevNames);
+                const void* locked = GlobalLock(pd.hDevNames);
+                if (locked)
+                {
+                    G.DevNamesSize = size;
+                    memcpy(G.pDevNames, locked, size);
+                    _sntprintf_s(printerName, _TRUNCATE, _T("%s, %s"), (LPTSTR)G.pDevNames + G.pDevNames->wDeviceOffset,
+                                 (LPTSTR)G.pDevNames + G.pDevNames->wOutputOffset);
+                    GlobalUnlock(pd.hDevNames);
+                }
+                else
+                {
+                    free(G.pDevNames);
+                    G.pDevNames = NULL;
+                }
             }
         }
         if (G.pDevMode)
@@ -602,9 +828,18 @@ void CPrintDlg::OnPrintSetup()
             G.pDevMode = (DEVMODE*)malloc(size);
             if (G.pDevMode)
             {
-                G.DevModeSize = size;
-                memcpy(G.pDevMode, GlobalLock(pd.hDevMode), size);
-                GlobalUnlock(pd.hDevMode);
+                const void* locked = GlobalLock(pd.hDevMode);
+                if (locked)
+                {
+                    G.DevModeSize = size;
+                    memcpy(G.pDevMode, locked, size);
+                    GlobalUnlock(pd.hDevMode);
+                }
+                else
+                {
+                    free(G.pDevMode);
+                    G.pDevMode = NULL;
+                }
             }
         }
         LeaveCriticalSection(&G.CS);
@@ -613,7 +848,7 @@ void CPrintDlg::OnPrintSetup()
     {
         CalcImgSize(&origImgWidth, &origImgHeight);
 
-        Preview->Paint(NULL);
+        if (Preview) Preview->Paint(NULL);
     }
 }
 
@@ -627,24 +862,31 @@ BOOL CPrintDlg::MyGetDefaultPrinter()
     EnterCriticalSection(&G.CS);
     if (G.pDevNames && G.pDevMode)
     {
-        HDC hDC;
-
-        pd.hDevNames = GlobalAlloc(GMEM_MOVEABLE, G.DevNamesSize);
-        if (pd.hDevNames)
+        const auto copy = [](const void* source, SIZE_T size) -> HGLOBAL {
+            if (!size)
+                return nullptr;
+            HGLOBAL handle = GlobalAlloc(GMEM_MOVEABLE, size);
+            if (!handle)
+                return nullptr;
+            void* locked = GlobalLock(handle);
+            if (!locked)
+            {
+                GlobalFree(handle);
+                return nullptr;
+            }
+            memcpy(locked, source, size);
+            GlobalUnlock(handle);
+            return handle;
+        };
+        pd.hDevNames = copy(G.pDevNames, G.DevNamesSize);
+        pd.hDevMode = copy(G.pDevMode, G.DevModeSize);
+        HDC hDC = nullptr;
+        if (pd.hDevNames && pd.hDevMode)
         {
-            memcpy(GlobalLock(pd.hDevNames), G.pDevNames, G.DevNamesSize);
             _sntprintf_s(printerName, _TRUNCATE, _T("%s, %s"), (LPTSTR)G.pDevNames + G.pDevNames->wDeviceOffset,
                          (LPTSTR)G.pDevNames + G.pDevNames->wOutputOffset);
-            GlobalUnlock(pd.hDevNames);
+            hDC = CreateDC(NULL, (LPTSTR)G.pDevNames + G.pDevNames->wDeviceOffset, NULL, G.pDevMode);
         }
-        pd.hDevMode = GlobalAlloc(GMEM_MOVEABLE, G.DevModeSize);
-        if (pd.hDevMode)
-        {
-            memcpy(GlobalLock(pd.hDevMode), G.pDevMode, G.DevModeSize);
-            GlobalUnlock(pd.hDevMode);
-            pd.Flags &= ~PD_RETURNDEFAULT;
-        }
-        hDC = CreateDC(NULL, (LPTSTR)G.pDevNames + G.pDevNames->wDeviceOffset, NULL, G.pDevMode);
         if (hDC)
         {
             ReleasePrinterHandles();
@@ -654,6 +896,8 @@ BOOL CPrintDlg::MyGetDefaultPrinter()
             LeaveCriticalSection(&G.CS);
             return TRUE;
         }
+        if (pd.hDevMode) GlobalFree(pd.hDevMode);
+        if (pd.hDevNames) GlobalFree(pd.hDevNames);
         LeaveCriticalSection(&G.CS);
         // FIXME: Quick and dirty error reporting
         SalamanderGeneral->SalMessageBox(Parent, "Could not create device context for the printer", LoadStr(IDS_ERRORTITLE),
@@ -672,9 +916,10 @@ BOOL CPrintDlg::MyGetDefaultPrinter()
 
             GetPrinter(hPrinter, 2, NULL, 0, &bufSize);
             p2 = (PRINTER_INFO_2*)malloc(bufSize);
-            if (p2 && GetPrinter(hPrinter, 2, (LPBYTE)p2, bufSize, &bufSize))
+            if (p2 && GetPrinter(hPrinter, 2, (LPBYTE)p2, bufSize, &bufSize) &&
+                p2->pDevMode && p2->pDriverName && p2->pPrinterName && p2->pPortName)
             {
-                SIZE_T sizeDevMode = sizeof(*p2->pDevMode) + p2->pDevMode->dmDriverExtra;
+                SIZE_T sizeDevMode = static_cast<SIZE_T>(p2->pDevMode->dmSize) + p2->pDevMode->dmDriverExtra;
                 G.pDevMode = (DEVMODE*)malloc(sizeDevMode);
                 if (G.pDevMode)
                 {
@@ -732,9 +977,12 @@ BOOL CPrintDlg::MyGetDefaultPrinter()
         {
             DEVNAMES* pDevNames = (DEVNAMES*)GlobalLock(HDevNames);
 
-            _sntprintf_s(printerName, _TRUNCATE, _T("%s, %s"), (LPTSTR)pDevNames + pDevNames->wDeviceOffset,
-                         (LPTSTR)pDevNames + pDevNames->wOutputOffset);
-            GlobalUnlock(HDevNames);
+            if (pDevNames)
+            {
+                _sntprintf_s(printerName, _TRUNCATE, _T("%s, %s"), (LPTSTR)pDevNames + pDevNames->wDeviceOffset,
+                             (LPTSTR)pDevNames + pDevNames->wOutputOffset);
+                GlobalUnlock(HDevNames);
+            }
         }
 
         return TRUE;
@@ -940,6 +1188,15 @@ BOOL CPrintDlg::GetPrinterInfo(DWORD index, void* value, DWORD& size)
 // Input: in inches; output: in points;
 void CPrintDlg::CalcImgSize(double* pImgWidth, double* pImgHeight)
 {
+    if (Params.WicData)
+    {
+        const auto& image = Params.WicData->Image(Params.bSelection != FALSE);
+        const double x = image.source.dpiX ? image.source.dpiX : (std::max)(1, GetDeviceCaps(HPrinterDC, LOGPIXELSX));
+        const double y = image.source.dpiY ? image.source.dpiY : (std::max)(1, GetDeviceCaps(HPrinterDC, LOGPIXELSY));
+        *pImgWidth = image.width * 72.0 / x;
+        *pImgHeight = image.height * 72.0 / y;
+        return;
+    }
     int horDPI, verDPI;
     int width = Params.pPVII->Width;
     int height = Params.pPVII->Height;
@@ -974,7 +1231,10 @@ void CPrintDlg::UpdateImageParams(CPrintParams* printParams)
 {
     Params.pPVII = printParams->pPVII;
     Params.PVHandle = printParams->PVHandle;
+    Params.WicData = printParams->WicData;
     Params.ImageCage = printParams->ImageCage;
+    if (!Params.ImageCage)
+        Params.bSelection = FALSE;
     Params.bMirrorHor = printParams->bMirrorHor;
     Params.bMirrorVert = printParams->bMirrorVert;
 }
@@ -1003,15 +1263,16 @@ double CPrintDlg::GetNumber(HWND hEdit)
         val /= 20;
         break;
     }
-    return val;
+    return std::isfinite(val) ? val : 0;
 } /* CPrintDlg::GetNumber */
 
 void CPrintDlg::SetScale()
 {
-    TCHAR text[16];
+    TCHAR text[64];
     LPTSTR s;
 
-    _stprintf(text, _T("%1.2f"), Params.Scale);
+    if (!std::isfinite(Params.Scale) || _sntprintf_s(text, _TRUNCATE, _T("%1.2f"), Params.Scale) < 0)
+        text[0] = 0;
     s = (LPTSTR)_tcschr(text, '.');
     if (s)
     {
@@ -1049,7 +1310,10 @@ INT_PTR CPrintDlg::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
         SetWindowLong(hChild, GWL_EXSTYLE, style);
         SetWindowPos(hChild, 0, 0, 0, 100, 100, SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_FRAMECHANGED);
 
-        if ((Preview = new CPreviewWnd(HWindow, IDC_PRINT_PREVIEW, this)) == NULL)
+        Preview = nullptr;
+        try { Preview = new CPreviewWnd(HWindow, IDC_PRINT_PREVIEW, this); }
+        catch (...) {}
+        if (!Preview)
             TRACE_E("Low memory");
         CalcImgSize(&origImgWidth, &origImgHeight);
         Params.Scale = 100;
@@ -1111,7 +1375,7 @@ INT_PTR CPrintDlg::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
                 break;
             }
             }
-            Preview->Paint(NULL);
+            if (Preview) Preview->Paint(NULL);
             break;
         case CBN_SELCHANGE:
             Params.Units = (CUnitsEnum)SendMessage((HWND)lParam, CB_GETITEMDATA, SendMessage((HWND)lParam, CB_GETCURSEL, 0, 0), 0);
@@ -1123,11 +1387,11 @@ INT_PTR CPrintDlg::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
         {
         case IDC_PRINT_BOX:
             Params.bBoundingBox = IsDlgButtonChecked(HWindow, IDC_PRINT_BOX) == BST_CHECKED;
-            Preview->Paint(NULL);
+            if (Preview) Preview->Paint(NULL);
             break;
         case IDC_PRINT_CENTER:
             Params.bCenter = IsDlgButtonChecked(HWindow, IDC_PRINT_CENTER) == BST_CHECKED;
-            Preview->Paint(NULL);
+            if (Preview) Preview->Paint(NULL);
             break;
         case IDC_PRINT_FIT:
             Params.bFit = IsDlgButtonChecked(HWindow, IDC_PRINT_FIT) == BST_CHECKED;
@@ -1140,7 +1404,7 @@ INT_PTR CPrintDlg::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
             {
                 FillUnits();
             }
-            Preview->Paint(NULL);
+            if (Preview) Preview->Paint(NULL);
             break;
         case IDC_PRINT_ASPECT:
             Params.bKeepAspect = IsDlgButtonChecked(HWindow, IDC_PRINT_ASPECT) == BST_CHECKED;
@@ -1150,7 +1414,7 @@ INT_PTR CPrintDlg::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
                 Params.Height = origImgHeight * Params.Scale / 100;
                 FillUnits(); // reset width & height
             }
-            Preview->Paint(NULL);
+            if (Preview) Preview->Paint(NULL);
             break;
         case IDC_PRINT_SELECTION:
             Params.bSelection = IsDlgButtonChecked(HWindow, IDC_PRINT_SELECTION) == BST_CHECKED;
@@ -1159,7 +1423,7 @@ INT_PTR CPrintDlg::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
             Params.Height = origImgHeight * Params.Scale / 100;
             FillUnits(); // reset width & height
             SetAspect();
-            Preview->Paint(NULL);
+            if (Preview) Preview->Paint(NULL);
             break;
         case IDC_PRINT_SETUP:
             OnPrintSetup();
@@ -1171,5 +1435,124 @@ INT_PTR CPrintDlg::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
     }
     }
 
+    if (uMsg == WM_DESTROY)
+        Preview = nullptr;
     return CCommonDialog::DialogProc(uMsg, wParam, lParam);
 } /* CPrintDlg::DialogProc */
+
+void CPrintDlg::ReleaseWicContext(void* context) noexcept
+{
+    delete static_cast<CPrintDlg*>(context);
+}
+
+void CPrintDlg::PrintWic(HWND owner, const wchar_t* title,
+                         const pictview::wic::DecodedImage& image,
+                         const RECT& selection, void** context) noexcept
+{
+    if (!context || !IsWindow(owner))
+        return;
+    try
+    {
+        WicPrintData data;
+        data.image = &image;
+        if (FAILED(pictview::wic::PrepareOpaqueBgra(image, data.fullOpaque)))
+        {
+            WicPrintError(owner, ERROR_NOT_ENOUGH_MEMORY);
+            return;
+        }
+        RECT inclusive{};
+        CPrintParams params;
+        params.WicData = &data;
+        if (!IsRectEmpty(&selection))
+        {
+            if (FAILED(pictview::wic::CopyImageRegion(image, selection, data.selected)) ||
+                FAILED(pictview::wic::PrepareOpaqueBgra(data.selected, data.selectedOpaque)))
+            {
+                WicPrintError(owner, ERROR_NOT_ENOUGH_MEMORY);
+                return;
+            }
+            // The composited selection is all the print path retains.
+            std::vector<std::uint8_t>().swap(data.selected.bgra);
+            inclusive = {selection.left, selection.top, selection.right - 1, selection.bottom - 1};
+            params.ImageCage = &inclusive;
+        }
+        CPrintDlg* dialog = static_cast<CPrintDlg*>(*context);
+        if (!dialog)
+        {
+            dialog = new CPrintDlg(owner, &params);
+            *context = dialog;
+        }
+        else
+            dialog->UpdateImageParams(&params);
+        struct Detach
+        {
+            CPrintDlg* dialog;
+            ~Detach() { dialog->Params.WicData = nullptr; dialog->Params.ImageCage = nullptr; }
+        } detach{dialog};
+        if (!dialog->HPrinterDC && !dialog->MyGetDefaultPrinter())
+            return;
+        if (!IsWindow(owner) || dialog->Execute() != IDOK || !IsWindow(owner))
+            return;
+        WicPrintGeometry geometry;
+        HDC printer = dialog->HPrinterDC;
+        if (!GetWicPrintGeometry(dialog->Params, printer, geometry))
+        {
+            WicPrintError(owner, ERROR_INVALID_PARAMETER);
+            return;
+        }
+        const LONG left = static_cast<LONG>(geometry.left), top = static_cast<LONG>(geometry.top);
+        const RECT destination{left, top, left + static_cast<LONG>(geometry.width),
+                                top + static_cast<LONG>(geometry.height)};
+        DOCINFOW doc{};
+        doc.cbSize = sizeof(doc);
+        doc.lpszDocName = title && *title ? title : L"PictView";
+        SetLastError(ERROR_SUCCESS);
+        if (StartDocW(printer, &doc) <= 0)
+        {
+            WicPrintError(owner, GetLastError());
+            return;
+        }
+        // Never publish a successful partial spool job: abort on a failed
+        // page start, draw, page end or document end. The dialog owns the DC.
+        DWORD error = ERROR_SUCCESS;
+        bool success = false;
+        if (StartPage(printer) > 0)
+        {
+            const int saved = SaveDC(printer);
+            if (saved)
+            {
+                if (IntersectClipRect(printer, 0, 0, GetDeviceCaps(printer, HORZRES),
+                                      GetDeviceCaps(printer, VERTRES)) != ERROR &&
+                    DrawWicPrintPixels(printer, destination, dialog->Params,
+                                       geometry.flipX, geometry.flipY))
+                    success = true;
+                else
+                    error = GetLastError();
+                RestoreDC(printer, saved);
+            }
+            else
+                error = GetLastError();
+            if (success && EndPage(printer) <= 0)
+            {
+                success = false;
+                error = GetLastError();
+            }
+        }
+        else
+            error = GetLastError();
+        if (success && EndDoc(printer) <= 0)
+        {
+            success = false;
+            error = GetLastError();
+        }
+        if (!success)
+        {
+            AbortDoc(printer);
+            WicPrintError(owner, error);
+        }
+    }
+    catch (...)
+    {
+        WicPrintError(owner, ERROR_NOT_ENOUGH_MEMORY);
+    }
+}

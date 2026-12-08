@@ -220,7 +220,7 @@ pictview::wic::NativeViewerInputPolicy ReadWicInputPolicy() noexcept
             IDS_CLIPBOARD_TITLE, FormatWicColorCount,
             IDC_PIPETA, TIP_WINDOW_CLASSNAME, (options & kPipetteHex) != 0, FormatWicPipette,
             ShowWicHistogram, WM_USER_SETTINGCHANGE, ChooseWicZoom, ChooseWicPage,
-            ShowWicProperties, ShowWicExif};
+            ShowWicProperties, ShowWicExif, CPrintDlg::PrintWic, CPrintDlg::ReleaseWicContext};
 }
 
 void PublishWicOptions() noexcept

@@ -70,6 +70,10 @@ struct WindowState
     ViewerTool tool = ViewerTool::Hand;
     HWND pipetteWindow = nullptr;
     HWND histogramWindow = nullptr; // borrowed during the modal histogram
+    // Released only after the viewer's nested modal loop has unwound.
+    void* printContext = nullptr;
+    void (*releasePrintContext)(void*) noexcept = nullptr;
+    ~WindowState() { if (printContext && releasePrintContext) releasePrintContext(printContext); }
     char pipetteText[512]{}; // borrowed by the original tooltip window
     RECT selection{}; // half-open, in original image pixels
     bool regionDragging = false;
@@ -1547,6 +1551,31 @@ void ShowProperties(HWND hwnd, WindowState& state) noexcept
         ArmAnimation(hwnd, state);
 }
 
+// Reuse the original print dialog, holding the current pixels stable for
+// its preview, printer setup and spool submission. Printer settings belong
+// to this viewer until its thread unwinds (not to an HWND destroy callback).
+void PrintCurrentImage(HWND hwnd, WindowState& state) noexcept
+{
+    if (!state.readInputPolicy || state.fileDialogActive || !state.image.width)
+        return;
+    const auto policy = state.readInputPolicy();
+    if (!policy.printImage || !policy.releasePrintContext)
+        return;
+    if (state.printContext && state.releasePrintContext != policy.releasePrintContext)
+        return;
+    state.releasePrintContext = policy.releasePrintContext;
+    state.fileDialogActive = true;
+    HidePipette(state);
+    if (state.draggingImage)
+        EndImageDrag(hwnd, state);
+    DisarmAnimation(hwnd, state);
+    policy.printImage(hwnd, state.hasFileSource ? state.path.c_str() : state.caption.c_str(),
+                      state.image, state.selection, &state.printContext);
+    state.fileDialogActive = false;
+    if (IsWindow(hwnd))
+        ArmAnimation(hwnd, state);
+}
+
 // The EXIF dialog reads only the original exact source path. Clipboard
 // images and formats not supported by the historical parser have no entry.
 void ShowExif(HWND hwnd, WindowState& state) noexcept
@@ -2276,6 +2305,12 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                                 L"PictView", MB_OK | MB_ICONWARNING);
                 return 0;
             case 'P':
+                if (GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_SHIFT) >= 0)
+                {
+                    if ((lParam & (1L << 30)) == 0)
+                        PrintCurrentImage(hwnd, *state);
+                    return 0;
+                }
                 if (GetKeyState(VK_CONTROL) >= 0 && GetKeyState(VK_SHIFT) >= 0 &&
                     state->readInputPolicy)
                 {

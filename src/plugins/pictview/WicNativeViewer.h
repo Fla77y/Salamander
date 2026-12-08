@@ -77,6 +77,9 @@ struct NativeViewerInputPolicy
     void (*showProperties)(HWND owner, const DecodedImage& image, UINT page,
                            UINT pageCount, bool animated, bool fileSource) noexcept = nullptr;
     void (*showExif)(HWND owner, const wchar_t* path, bool tiffLike) noexcept = nullptr;
+    void (*printImage)(HWND owner, const wchar_t* title, const DecodedImage& image,
+                       const RECT& selection, void** context) noexcept = nullptr;
+    void (*releasePrintContext)(void* context) noexcept = nullptr;
 };
 using ViewerInputPolicyProvider = NativeViewerInputPolicy (*)() noexcept;
 
