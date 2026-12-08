@@ -123,7 +123,8 @@ pictview::wic::NativeViewerInputPolicy ReadWicInputPolicy() noexcept
             (options & kShowFullPath) != 0,
             DLLInstance, HLanguage, IDC_HAND1, IDC_HAND2, IDC_ZOOMIN, IDC_ZOOMOUT,
             IDS_OPENFILTER,
-            static_cast<pictview::wic::NativeViewerZoom>((options >> kInitialZoomShift) & 3ULL)};
+            static_cast<pictview::wic::NativeViewerZoom>((options >> kInitialZoomShift) & 3ULL),
+            IDC_SELECT};
 }
 
 void PublishWicOptions() noexcept
