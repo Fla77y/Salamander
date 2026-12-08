@@ -120,6 +120,7 @@ HRESULT CopyImageRegion(const DecodedImage& source, const RECT& region,
         next.width = static_cast<UINT>(region.right - region.left);
         next.height = static_cast<UINT>(region.bottom - region.top);
         next.stride = next.width * 4;
+        next.sourceColors = source.sourceColors;
         next.bgra.resize(static_cast<std::size_t>(next.stride) * next.height);
         for (UINT y = 0; y < next.height; ++y)
         {
