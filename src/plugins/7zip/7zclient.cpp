@@ -343,11 +343,15 @@ BOOL C7zClient::ListOpenedLegacyArchive(IInArchive* inArchive, UINT32 numItems, 
         archiveName = fileName;
     for (i = 0; i < numItems; i++)
     {
-        if (!AddFileDir(inArchive, i, dir, pluginData, &reportTooLongPathErr, archiveName, requireComplete || extended) &&
-            (requireComplete || extended))
+        bool skippedLongPath = false;
+        if (!AddFileDir(inArchive, i, dir, pluginData, &reportTooLongPathErr,
+                        archiveName, requireComplete || extended, skippedLongPath) &&
+            (!skippedLongPath || requireComplete || extended))
         {
-            // Never authorize deletion of the source archive on the basis of
-            // an incomplete enumeration. Release all accepted plugin data first.
+            // Retain the historical partial view only for the explicit
+            // legacy long-path rejection. Engine/metadata/ownership errors
+            // must not be reported as a successful (possibly empty) listing.
+            // Never authorize deletion from an incomplete enumeration.
             if (dir != NULL)
                 dir->Clear(pluginData);
             return FALSE;
@@ -1036,8 +1040,10 @@ BOOL C7zClient::FillItemData(IInArchive* archive, UINT32 index, C7zClient::CItem
 
 BOOL C7zClient::AddFileDir(IInArchive* archive, UINT32 idx,
                            CSalamanderDirectoryAbstract* dir, CPluginDataInterface*& pluginData,
-                           BOOL* reportTooLongPathErr, const char* archiveName, BOOL requireComplete)
+                           BOOL* reportTooLongPathErr, const char* archiveName, BOOL requireComplete,
+                           bool& skippedLongPath)
 {
+    skippedLongPath = false;
     BOOL ret = FALSE;
     LPTSTR p = NULL;
     CFileData fd = {};
@@ -1045,31 +1051,39 @@ BOOL C7zClient::AddFileDir(IInArchive* archive, UINT32 idx,
 
     try
     {
-        NWindows::NCOM::CPropVariant propVariant;
-        // Read and own the original UTF-16 identity before any ACP conversion.
-        // Never reinterpret another VARIANT type as a BSTR.
-        if (archive->GetProperty(idx, kpidPath, &propVariant) != S_OK ||
-            (propVariant.vt != VT_BSTR && propVariant.vt != VT_EMPTY))
-            return Error(IDS_ERROR);
+        // Validate every structural engine property before allocating or
+        // publishing the row. Fresh variants prevent stale union values.
+        using Property = Salamander::ArchiveMutationProperty;
+        Salamander::ArchiveMutationMetadata metadata;
+        if (!Salamander::ReadArchiveListingMetadata<NWindows::NCOM::CPropVariant>(
+                [&](Property property, NWindows::NCOM::CPropVariant& value) -> HRESULT
+                {
+                    switch (property)
+                    {
+                    case Property::Path: return archive->GetProperty(idx, kpidPath, &value);
+                    case Property::ModificationTime: return archive->GetProperty(idx, kpidMTime, &value);
+                    case Property::Attributes: return archive->GetProperty(idx, kpidAttrib, &value);
+                    case Property::Directory: return archive->GetProperty(idx, kpidIsDir, &value);
+                    case Property::Size: return archive->GetProperty(idx, kpidSize, &value);
+                    }
+                    return E_INVALIDARG;
+                }, requireComplete != FALSE, metadata))
+            return SysError(IDS_ERROR, ERROR_INVALID_DATA);
 
-        UString originalPath;
-        if (propVariant.vt == VT_BSTR && propVariant.bstrVal != NULL)
-        {
-            // Neither the old SDK nor Win32 paths can address an embedded NUL.
-            if (wcslen(propVariant.bstrVal) != SysStringLen(propVariant.bstrVal))
-                return Error(IDS_ERROR);
-            originalPath.SetFromBstr(propVariant.bstrVal);
-        }
-
+        UString originalPath(metadata.Path.c_str());
         CSysString path = GetAnsiString(originalPath);
         if (originalPath.IsEmpty())
         {
-            // Preserve the established unnamed-stream fallback.
-            assert(!idx);
+            // Preserve the first unnamed-stream fallback but never map
+            // multiple unnamed records to one legacy panel identity.
+            if (idx != 0)
+                return SysError(IDS_ERROR, ERROR_INVALID_DATA);
             path = archiveName;
             int dot = path.ReverseFind('.');
             if (dot >= 0)
                 path.Delete(dot, path.Len() - dot);
+            if (path.IsEmpty())
+                return SysError(IDS_ERROR, ERROR_INVALID_DATA);
             originalPath = GetUnicodeString(path);
         }
         const UString roundTrip = GetUnicodeString(path);
@@ -1121,16 +1135,11 @@ BOOL C7zClient::AddFileDir(IInArchive* archive, UINT32 idx,
         itemData->LegacyPathExact = legacyPathExact;
         fd.PluginData = (DWORD_PTR)itemData;
 
-        // Modification Time
-        archive->GetProperty(idx, kpidMTime, &propVariant);
-        fd.LastWrite = propVariant.filetime;
-
+        // Structural metadata has already been checked and copied.
+        fd.LastWrite = metadata.LastWrite;
         fd.DosName = NULL;
-
-        // attributes
-        archive->GetProperty(idx, kpidAttrib, &propVariant);
         fd.IsLink = 0;
-        fd.Attr = propVariant.ulVal;
+        fd.Attr = metadata.Attributes;
 
         if (fd.Attr & FILE_ATTRIBUTE_UNIX_EXTENSION)
         {
@@ -1149,9 +1158,7 @@ BOOL C7zClient::AddFileDir(IInArchive* archive, UINT32 idx,
         fd.Hidden = (fd.Attr & FILE_ATTRIBUTE_HIDDEN) ? 1 : 0;
         fd.IsOffline = 0;
 
-        // is dir
-        archive->GetProperty(idx, kpidIsDir, &propVariant);
-        if (VARIANT_BOOLToBool(propVariant.boolVal))
+        if (metadata.IsDirectory)
         {
             fd.Size = CQuadWord(0, 0);
             fd.Attr |= FILE_ATTRIBUTE_DIRECTORY;
@@ -1163,8 +1170,9 @@ BOOL C7zClient::AddFileDir(IInArchive* archive, UINT32 idx,
             if (dir && !dir->AddDir(filePath, fd, pluginData))
             {
                 // dir->Clear(pluginData);  // Petr: no reason to throw the rest away
-                if (_tcslen(filePath) > MAX_PATH - 5) // Petr: too-long-path test copied from Salamander
+                if (_tcslen(filePath) > MAX_PATH - 5) // historical legacy path-limit heuristic
                 {
+                    skippedLongPath = !requireComplete;
                     if (*reportTooLongPathErr)
                     {
                         Error(IDS_ERRADDDIR_TOOLONG);
@@ -1178,9 +1186,7 @@ BOOL C7zClient::AddFileDir(IInArchive* archive, UINT32 idx,
         }
         else
         {
-            // file length
-            archive->GetProperty(idx, kpidSize, &propVariant);
-            ::ConvertPropVariantToUInt64(propVariant, fd.Size.Value);
+            fd.Size.Value = metadata.Size;
             // Which is better? Checking *.lnk/pif/url extensions, Unix flags, or both? We do both.
             fd.IsLink |= SalamanderGeneral->IsFileLink(fd.Ext);
 
@@ -1188,8 +1194,9 @@ BOOL C7zClient::AddFileDir(IInArchive* archive, UINT32 idx,
             if (dir && !dir->AddFile(filePath, fd, pluginData))
             {
                 // dir->Clear(pluginData);  // Petr: no reason to throw the rest away
-                if (_tcslen(filePath) > MAX_PATH - 5) // Petr: too-long-path test copied from Salamander
+                if (_tcslen(filePath) > MAX_PATH - 5) // historical legacy path-limit heuristic
                 {
+                    skippedLongPath = !requireComplete;
                     if (*reportTooLongPathErr)
                     {
                         Error(IDS_ERRADDFILE_TOOLONG);
@@ -1205,6 +1212,7 @@ BOOL C7zClient::AddFileDir(IInArchive* archive, UINT32 idx,
     }
     catch (const std::bad_alloc&)
     {
+        skippedLongPath = false;
         ret = Error(IDS_INSUFFICIENT_MEMORY);
     }
     catch (int e)
@@ -1214,7 +1222,16 @@ BOOL C7zClient::AddFileDir(IInArchive* archive, UINT32 idx,
         // exception code as success or transfer ownership on that path.
         ret = FALSE;
         if (e != FALSE)
+        {
+            skippedLongPath = false;
             SysError(IDS_ERROR, ERROR_NO_UNICODE_TRANSLATION);
+        }
+    }
+    catch (...)
+    {
+        ret = FALSE;
+        skippedLongPath = false;
+        SysError(IDS_ERROR, ERROR_INVALID_DATA);
     }
 
     // Ownership transfers only on a successful AddFile/AddDir. The same

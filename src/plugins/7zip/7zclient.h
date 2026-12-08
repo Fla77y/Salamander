@@ -139,7 +139,8 @@ protected:
     BOOL FillItemData(IInArchive* archive, UINT32 index, C7zClient::CItemData* itemData);
     BOOL AddFileDir(IInArchive* archive, UINT32 idx,
                     CSalamanderDirectoryAbstract* dir, CPluginDataInterface*& pluginData,
-                    BOOL* reportTooLongPathErr, const char* archiveName, BOOL requireComplete);
+                    BOOL* reportTooLongPathErr, const char* archiveName, BOOL requireComplete,
+                    bool& skippedLongPath);
 
     int GetArchiveItemList(IInArchive* archive, TIndirectArray<CArchiveItem>** archiveItems, UINT32* numItems);
 

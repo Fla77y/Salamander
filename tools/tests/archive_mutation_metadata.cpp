@@ -51,6 +51,17 @@ struct Fixture
                 return Status[index];
             }, result);
     }
+
+    bool ReadListing(bool complete, Metadata& result) const
+    {
+        return Salamander::ReadArchiveListingMetadata<PROPVARIANT>(
+            [&](Property property, PROPVARIANT& value)
+            {
+                const auto index = static_cast<std::size_t>(property);
+                value = Values[index];
+                return Status[index];
+            }, complete, result);
+    }
 };
 
 void RequireRejected(const Fixture& fixture)
@@ -132,6 +143,51 @@ int main()
         smallSizeFixture.Values[4].ulVal = 65537;
         Require(smallSizeFixture.Read(result) && result.Size == 65537, "UI4 size rejected");
         std::puts("PASS: archive mutation property types, HRESULTs, UTF-16 identity and atomic metadata output.");
+
+        // New legacy listing contract: genuinely absent optional properties
+        // retain their established display; errors never publish a partial row.
+        Require(valid.ReadListing(true, result) && result.Path == valid.Name &&
+                result.Size == 0x100000001ull && !result.IsDirectory,
+                "complete legacy listing changed valid metadata");
+        Require(missingFileSize.ReadListing(false, result) && result.Size == 0,
+                "view-only absent size fallback changed");
+        Require(!missingFileSize.ReadListing(true, result),
+                "complete legacy listing accepted absent file size");
+        Fixture implicitStreamFile;
+        implicitStreamFile.Values[0].vt = VT_EMPTY;
+        implicitStreamFile.Values[3].vt = VT_EMPTY;
+        implicitStreamFile.Values[4].vt = VT_EMPTY;
+        Require(implicitStreamFile.ReadListing(false, result) && !result.IsDirectory &&
+                result.Path.empty() && result.Size == 0,
+                "view-only single-stream archive lost implicit file defaults");
+        Require(!implicitStreamFile.ReadListing(true, result),
+                "complete listing accepted missing directory and file size properties");
+        directory.Status[4] = E_NOTIMPL;
+        Require(directory.ReadListing(true, result) && result.IsDirectory && result.Size == 0,
+                "directory listing unexpectedly requires a size query");
+        for (std::size_t index = 0; index != valid.Status.size(); ++index)
+        {
+            for (const HRESULT status : {E_FAIL, S_FALSE})
+            {
+                Fixture invalid;
+                invalid.Status[index] = status;
+                Metadata sentinel;
+                sentinel.Path = L"untouched";
+                sentinel.Size = 97;
+                Require(!invalid.ReadListing(false, sentinel) &&
+                        sentinel.Path == L"untouched" && sentinel.Size == 97,
+                        "legacy listing published metadata after engine failure");
+            }
+            Fixture wrongType;
+            wrongType.Values[index].vt = VT_I4;
+            Require(!wrongType.ReadListing(false, result),
+                    "legacy listing accepted invalid property type");
+        }
+        Require(!invalidPath.ReadListing(false, result),
+                "legacy listing accepted an embedded NUL identity");
+        Require(!invalidBool.ReadListing(false, result),
+                "legacy listing accepted a noncanonical BOOL");
+        std::puts("PASS: legacy listing metadata, absent-size policy and atomic failure.");
         return 0;
     }
     catch (const std::exception& error)

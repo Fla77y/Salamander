@@ -88,4 +88,42 @@ bool ReadArchiveMutationMetadata(Read read, ArchiveMutationMetadata& result)
     result = std::move(candidate);
     return true;
 }
+// The legacy listing has two documented differences from mutation:
+// directory size is not queried, and view-only listing preserves the implicit
+// file/zero-size defaults for genuinely absent properties (e.g. gzip/bzip2/xz).
+// An HRESULT failure or
+// wrong property type is never an absent optional value. Complete listings
+// (used for extraction/deletion authorization) require the file size.
+template<class Variant, class Read>
+bool ReadArchiveListingMetadata(Read read, bool requireComplete,
+                                ArchiveMutationMetadata& result)
+{
+    bool isDirectory = false;
+    return ReadArchiveMutationMetadata<Variant>(
+        [&](ArchiveMutationProperty property, Variant& value) -> HRESULT
+        {
+            if (property == ArchiveMutationProperty::Size && isDirectory)
+                return S_OK; // fresh VT_EMPTY; no directory-size engine call
+
+            const HRESULT hr = read(property, value);
+            if (hr != S_OK)
+                return hr;
+            if (property == ArchiveMutationProperty::Directory)
+            {
+                if (!requireComplete && value.vt == VT_EMPTY)
+                {
+                    value.vt = VT_BOOL;
+                    value.boolVal = VARIANT_FALSE;
+                }
+                isDirectory = value.vt == VT_BOOL && value.boolVal == VARIANT_TRUE;
+            }
+            if (property == ArchiveMutationProperty::Size &&
+                !requireComplete && value.vt == VT_EMPTY)
+            {
+                value.vt = VT_UI8;
+                value.uhVal.QuadPart = 0;
+            }
+            return S_OK;
+        }, result);
+}
 } // namespace Salamander
