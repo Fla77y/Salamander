@@ -625,10 +625,8 @@ BOOL PackList(CFilesWindow* panel, const char* archiveFileName, CSalamanderDirec
 
     // build the command line
     char cmdLine[PACK_CMDLINE_MAXLEN];
-    sprintf(cmdLine, "\"%s\" %s ", SpawnExe, SPAWN_EXE_PARAMS);
-    int cmdIndex = (int)strlen(cmdLine);
     if (!PackExpandCmdLine(archiveFileName, NULL, NULL, NULL, browseTable->ListCommand,
-                           cmdLine + cmdIndex, PACK_CMDLINE_MAXLEN - cmdIndex, NULL))
+                           cmdLine, PACK_CMDLINE_MAXLEN, NULL))
         return (*PackErrorHandlerPtr)(NULL, IDS_PACKERR_CMDLNERR);
 
     char cmdForErrors[MAX_PATH]; // path and name of executed exe if an error occurs
@@ -659,8 +657,16 @@ BOOL PackList(CFilesWindow* panel, const char* archiveFileName, CSalamanderDirec
     else
         cmdForErrors[0] = 0;
 
-    // check whether the command line is too long
-    if (!browseTable->SupportLongNames && strlen(cmdLine) >= 128)
+    // Build the wrapper in UTF-16 before allocating inherited handles.
+    std::wstring application, fullCommand, directory;
+    const DWORD prepareError = PreparePackSpawnCommand(cmdLine, currentDir,
+                                                       application, fullCommand, directory);
+    if (prepareError != ERROR_SUCCESS)
+        return (*PackErrorHandlerPtr)(NULL, IDS_PACKERR_PROCESS, SpawnExe,
+                                      GetErrorText(prepareError));
+
+    // Retain the old DOS command limit (including the helper and its switch).
+    if (!browseTable->SupportLongNames && !PackSpawnFitsDosLimit(fullCommand))
         return (*PackErrorHandlerPtr)(NULL, IDS_PACKERR_CMDLNLEN, cmdLine);
 
     // we must inherit handles
@@ -692,17 +698,17 @@ BOOL PackList(CFilesWindow* panel, const char* archiveFileName, CSalamanderDirec
 
     // create structures for the new process
     PROCESS_INFORMATION pi;
-    STARTUPINFO si;
-    memset(&si, 0, sizeof(STARTUPINFO));
-    si.cb = sizeof(STARTUPINFO);
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
     si.dwFlags = STARTF_USESHOWWINDOW | STARTF_USESTDHANDLES;
     si.wShowWindow = SW_HIDE;
     si.hStdInput = NULL;
     si.hStdOutput = StdOutWr;
     si.hStdError = StdErrWr;
     // and start it ...
-    if (!HANDLES(CreateProcess(NULL, cmdLine, NULL, NULL, TRUE, CREATE_NEW_CONSOLE | CREATE_DEFAULT_ERROR_MODE | NORMAL_PRIORITY_CLASS,
-                               NULL, currentDir, &si, &pi)))
+    if (!HANDLES(CreateProcessW(application.c_str(), fullCommand.data(), NULL, NULL, TRUE,
+                                CREATE_NEW_CONSOLE | CREATE_DEFAULT_ERROR_MODE | NORMAL_PRIORITY_CLASS,
+                                NULL, directory.c_str(), &si, &pi)))
     {
         // if this failed, we have a bad path to salspawn
         DWORD err = GetLastError();
