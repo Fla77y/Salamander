@@ -5,7 +5,10 @@
 #include "../../src/plugins/pictview/WicImageDecoder.h"
 
 #include <windows.h>
+#include <wincodec.h>
+#include <wrl/client.h>
 #include <array>
+#include <cmath>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -41,6 +44,71 @@ bool ReadSmallFile(const std::wstring& path, std::vector<std::uint8_t>& bytes)
     }
     const bool closeOk = CloseHandle(handle) != FALSE;
     return sizeOk && readOk && closeOk;
+}
+
+// Read the file's metadata independently of Salamander's decoder.
+bool ReadResolution(const std::wstring& path, double& x, double& y)
+{
+    using Microsoft::WRL::ComPtr;
+    ComPtr<IWICImagingFactory> factory;
+    ComPtr<IWICBitmapDecoder> decoder;
+    ComPtr<IWICBitmapFrameDecode> frame;
+    return SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory, nullptr,
+                    CLSCTX_INPROC_SERVER, IID_PPV_ARGS(factory.GetAddressOf()))) &&
+        SUCCEEDED(factory->CreateDecoderFromFilename(path.c_str(), nullptr,
+                    GENERIC_READ, WICDecodeMetadataCacheOnLoad, decoder.GetAddressOf())) &&
+        SUCCEEDED(decoder->GetFrame(0, frame.GetAddressOf())) &&
+        SUCCEEDED(frame->GetResolution(&x, &y));
+}
+
+bool TestWicExportResolution(const std::wstring& directory)
+{
+    using namespace pictview::wic;
+    const struct { const wchar_t* extension; ImageFileFormat format; } formats[] = {
+        {L"png", ImageFileFormat::Png}, {L"bmp", ImageFileFormat::Bmp},
+        {L"jpg", ImageFileFormat::Jpeg}, {L"tif", ImageFileFormat::Tiff}
+    };
+    DecodedImage source;
+    source.width = 2;
+    source.height = 1;
+    source.stride = 8;
+    source.bgra = {0, 0, 255, 255, 0, 255, 0, 255};
+    source.source.dpiX = 120;
+    source.source.dpiY = 300;
+
+    bool ok = true;
+    for (const auto& test : formats)
+    {
+        const auto path = directory + L"\\DPI-\u6771\u4eac." + test.extension;
+        const HRESULT saved = SaveNewImage(path.c_str(), source, test.format);
+        double x = 0, y = 0;
+        // Metric-based formats quantize to integer pixels per metre.
+        const bool matches = SUCCEEDED(saved) && ReadResolution(path, x, y) &&
+            std::abs(x - 120.0) < 0.1 && std::abs(y - 300.0) < 0.1;
+        if (!matches)
+            std::fprintf(stderr, "%ls: expected 120 x 300 DPI, got %g x %g\n", test.extension, x, y);
+        ok &= Check(matches, "WIC export preserves both physical resolution axes");
+        if (SUCCEEDED(saved))
+            ok &= Check(DeleteFileW(path.c_str()) != FALSE, "remove resolution test export");
+    }
+
+    const auto baseline = directory + L"\\dpi-unknown.png";
+    const auto partial = directory + L"\\dpi-partial.png";
+    source.source.dpiY = 0;
+    const HRESULT partialSaved = SaveNewImage(partial.c_str(), source, ImageFileFormat::Png);
+    source.source.dpiX = 0;
+    const HRESULT baselineSaved = SaveNewImage(baseline.c_str(), source, ImageFileFormat::Png);
+    double baselineX = 0, baselineY = 0, partialX = 0, partialY = 0;
+    ok &= Check(SUCCEEDED(baselineSaved) && SUCCEEDED(partialSaved) &&
+                ReadResolution(baseline, baselineX, baselineY) &&
+                ReadResolution(partial, partialX, partialY) &&
+                partialX == baselineX && partialY == baselineY,
+                "incomplete resolution uses the existing codec default");
+    if (SUCCEEDED(baselineSaved))
+        ok &= Check(DeleteFileW(baseline.c_str()) != FALSE, "remove default resolution test export");
+    if (SUCCEEDED(partialSaved))
+        ok &= Check(DeleteFileW(partial.c_str()) != FALSE, "remove partial resolution test export");
+    return ok;
 }
 
 // BMP/JPEG/TIFF must actually encode pixels, not just return a valid suffix.
@@ -186,6 +254,7 @@ bool Tests()
                 "invalid export leaves no artifact");
 
     ok &= TestAdditionalWicExportFormats(unique);
+    ok &= TestWicExportResolution(unique);
 
     DeleteFileW(output.c_str());
     RemoveDirectoryW(unique);

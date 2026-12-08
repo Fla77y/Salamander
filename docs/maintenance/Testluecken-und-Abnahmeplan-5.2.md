@@ -2599,6 +2599,8 @@ J-20261204-17 / AUD-FIND-0003: Besitzende Ignore-Snapshots je Suchwurzel und syn
 
 ### [ ] WIC-05 – Bildbearbeitung, Export, Zwischenablage (**P1**, TEILBELEGT)
 
+**08.12.2026 – DPI beim Export (AUD-PLUGIN-PICTVIEW-0007, WIC-05/06; IMPLEMENTED_UNVERIFIED).** Additive native Regression mit 120 × 300 DPI in echten PNG-, BMP-, JPEG- und TIFF-Exportdateien unter Unicode-Namen, unabhängiger Metadatenabfrage und Negativkontrolle für eine unvollständige DPI-Angabe. Der vorhandene `--test-pictview`-Selektor und `--test-all` erfassen das Writer-Programm x86/x64. Gegenlauf auf Windows samt RED/GREEN und Menünachweis ausstehend.
+
 **25.11.2026 – PictView Opt-in GREEN auf `1d278190`:** `--test-pictview-window` 16/16 native x86/x64 PASS, 13 WIC-Endungen, Fenster-/Lock-, Transformations-, Schreib-, Clipboardverträge, 63,756 s (`manage-20261125-140551-021-c13787.log`); `--test-pictview-host` 6/6 BMP/PNG/JPEG/GIF/TIFF/ICO F3 PASS, 10,433 s (`manage-20261125-140655-228-adfaba.log`). Kein Nachweis vollständiger historischer Codec-/Funktionsparität.
 
 **24.11.2026, `aae7e76c`, `--test-all` 109/0/32, Log `manage-20261124-212327-502-ccc951.log`:** Native Transform-, Writer- und Clipboard-Regressionen x86/x64 PASS, reale Host-Funktionsmatrix offen.

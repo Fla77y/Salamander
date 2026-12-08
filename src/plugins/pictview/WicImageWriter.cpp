@@ -88,6 +88,15 @@ HRESULT EncodeImage(const DecodedImage& image, ImageFileFormat format,
     if (FAILED(hr))
         return hr;
 
+    // The current raster's axes already reflect any orientation/edit.
+    // With no complete DPI pair, keep the encoder's default resolution.
+    if (image.source.dpiX && image.source.dpiY)
+    {
+        hr = frame->SetResolution(image.source.dpiX, image.source.dpiY);
+        if (FAILED(hr))
+            return hr;
+    }
+
     // JPEG and BMP cannot be assumed to retain alpha, so flatten explicitly.
     const bool hasAlpha = format == ImageFileFormat::Png ||
                           format == ImageFileFormat::Tiff;

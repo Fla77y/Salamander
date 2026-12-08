@@ -49,7 +49,10 @@ by PVW32 may have no WIC codec and must not be advertised as working.
   in-memory, straight-alpha BGRA frame; input files are never changed.
 - `WicImageWriter`: independent WIC PNG/BMP/JPEG/TIFF encoder. The Save Copy
   action encodes before creating a destination with CREATE_NEW, protecting
-  existing files; JPEG/BMP alpha is flattened over white. This is not
+  existing files; JPEG/BMP alpha is flattened over white. The encoder receives
+  the current raster's horizontal and vertical DPI when both are available.
+  The existing native writer regression checks both axes in saved files.
+  This is not
   an in-place overwrite/save function.
 - `WicImageClipboard`: validates and creates a top-down CF_DIB bitmap
   for Ctrl+C; Ctrl+V parses supported bottom-up/top-down 24/32-bit BI_RGB
