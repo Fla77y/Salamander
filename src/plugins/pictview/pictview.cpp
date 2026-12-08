@@ -120,7 +120,10 @@ pictview::wic::NativeViewerInputPolicy ReadWicInputPolicy() noexcept
     return {(options & kPageScroll) != 0,
             SalamanderGeneral->GetMouseWheelScrollLines(),
             SalamanderGeneral->GetMouseWheelScrollChars(),
-            (options & kShowFullPath) != 0};
+            (options & kShowFullPath) != 0,
+            DLLInstance, HLanguage, IDC_HAND1, IDC_HAND2, IDC_ZOOMIN, IDC_ZOOMOUT,
+            IDS_OPENFILTER,
+            static_cast<pictview::wic::NativeViewerZoom>((options >> kInitialZoomShift) & 3ULL)};
 }
 
 void PublishWicOptions() noexcept
