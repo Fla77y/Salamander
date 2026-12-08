@@ -6,13 +6,15 @@
     Smoke-test Release x64 Inno Setup installation and uninstallation.
 .DESCRIPTION
     Executes the trusted Release installer on a disposable CI runner, using
-    a GUID-scoped directory under TEMP and no shortcuts. This is a non-GUI
-    integration check, NOT a substitute for clean Windows 11 VM acceptance.
+    a GUID-scoped directory under TEMP. VerifyStartMenuShortcut additionally
+    checks the test account's Release shortcut. The clean Windows 11 VM
+    acceptance still covers application and plugin behavior.
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$InstallerPath,
     [string]$PortableDirectory,
+    [switch]$VerifyStartMenuShortcut,
     [ValidateRange(10, 300)][int]$TimeoutSeconds = 180
 )
 
@@ -46,6 +48,18 @@ if (Test-Path -LiteralPath $uninstallKey) {
     throw 'The test account already has an Open Salamander Release installation. Use a disposable account without that registration.'
 }
 
+$startMenuShortcut = $null
+if ($VerifyStartMenuShortcut) {
+    $programs = [Environment]::GetFolderPath([Environment+SpecialFolder]::Programs)
+    if ([string]::IsNullOrWhiteSpace($programs)) {
+        throw 'Current test account has no Start menu Programs directory.'
+    }
+    $startMenuShortcut = Join-Path $programs 'Open Salamander Release x64.lnk'
+    if (Test-Path -LiteralPath $startMenuShortcut) {
+        throw 'Current test account already has an Open Salamander Release Start menu shortcut.'
+    }
+}
+
 # Keep all paths under a new, test-owned root; never attempt to uninstall a
 # developer's installed Salamander or reuse an existing installation folder.
 $root = Join-Path ([IO.Path]::GetTempPath()) ('OpenSal-SetupSmoke-' + [Guid]::NewGuid().ToString('N'))
@@ -74,12 +88,37 @@ function Invoke-BoundedSetup {
     }
 }
 
+function Assert-ReleaseStartMenuShortcut {
+    param([string]$Path, [string]$InstallDirectory)
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+    if ($item.PSIsContainer -or $item.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) {
+        throw 'The installed Start menu shortcut is not a regular file.'
+    }
+    $shell = New-Object -ComObject WScript.Shell
+    $shortcut = $null
+    try {
+        $shortcut = $shell.CreateShortcut($item.FullName)
+        $expectedExe = Join-Path $InstallDirectory 'salamand.exe'
+        if (-not [string]::Equals($shortcut.TargetPath, $expectedExe, [StringComparison]::OrdinalIgnoreCase) -or
+            -not [string]::Equals($shortcut.WorkingDirectory.TrimEnd('\'), $InstallDirectory,
+                                 [StringComparison]::OrdinalIgnoreCase) -or
+            -not [string]::IsNullOrEmpty($shortcut.Arguments)) {
+            throw 'Release Start menu shortcut does not launch the test-owned application from its install directory.'
+        }
+    }
+    finally {
+        if ($null -ne $shortcut) { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($shortcut) }
+        [void][Runtime.InteropServices.Marshal]::ReleaseComObject($shell)
+    }
+}
+
 $uninstallAttempted = $false
 try {
     $installLog = Join-Path $root 'setup.log'
     $installArguments = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART',
-                          '/NOICONS', ('/DIR="' + $target + '"'),
+                          '/TASKS="!desktopicon"', ('/DIR="' + $target + '"'),
                           ('/LOG="' + $installLog + '"'))
+    if (-not $VerifyStartMenuShortcut) { $installArguments += '/NOICONS' }
     Invoke-BoundedSetup -Executable $installer -Arguments $installArguments -Description 'Release Setup'
 
     $registeredLocation = Get-ItemPropertyValue -LiteralPath $uninstallKey -Name InstallLocation -ErrorAction Stop
@@ -108,6 +147,9 @@ try {
         & (Join-Path $PSScriptRoot 'Test-InstalledPayload.ps1') `
             -PortableDirectory $PortableDirectory -InstalledDirectory $target
     }
+    if ($VerifyStartMenuShortcut) {
+        Assert-ReleaseStartMenuShortcut -Path $startMenuShortcut -InstallDirectory $target
+    }
 
     $uninstallers = @(Get-ChildItem -LiteralPath $target -File -Filter 'unins*.exe')
     if ($uninstallers.Count -ne 1) {
@@ -131,9 +173,11 @@ try {
     do {
         $remaining = @(Get-ReleaseUninstallRemainder @uninstallCheck)
         $stillRegistered = Test-Path -LiteralPath $uninstallKey
-        if ($remaining.Count -eq 0 -and -not $stillRegistered) { break }
+        $shortcutRemains = $VerifyStartMenuShortcut -and (Test-Path -LiteralPath $startMenuShortcut)
+        if ($remaining.Count -eq 0 -and -not $stillRegistered -and -not $shortcutRemains) { break }
         if ([DateTime]::UtcNow -ge $deadline) {
             if ($stillRegistered) { throw 'Release uninstaller left its Add/Remove Programs entry.' }
+            if ($shortcutRemains) { throw 'Release uninstaller left its Start menu shortcut.' }
             throw ('Release uninstaller left installed entries: ' + ($remaining -join ', '))
         }
         Start-Sleep -Milliseconds 200

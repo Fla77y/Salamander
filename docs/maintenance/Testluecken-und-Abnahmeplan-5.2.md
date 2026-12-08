@@ -2346,6 +2346,8 @@ Neue DLL-Paketierung und Erststartkorrektur siehe PKG-02. Clean-VM-Test mit korr
 
 ### [ ] PKG-04 – Saubere VM: Installer, Deinstallation, Upgrade (**P0**, TEILBELEGT)
 
+**08.12.2026 – Automatischer Startmenü-Link-Gegenlauf (AUD-PKG-0001; IMPLEMENTED_UNVERIFIED).** Der Release-Workflow aktiviert `-VerifyStartMenuShortcut`. Die neue Probe prüft im eigenen Testkonto Ziel und Arbeitsverzeichnis des Links, eine leere Argumentliste und das Entfernen des Links. Das Paket-Gate verlangt diese Abdeckung im Workflow und die Übereinstimmung mit der Installerquelle. Windows-, CI- und Clean-VM-Nachweise ausstehend.
+
 **08.12.2026 – Lebenszyklus der Inno-Registrierung (AUD-PKG-0001; IMPLEMENTED_UNVERIFIED).** Der Release-Installer-Smoke prüft vorab, dass im Testkonto keine Release-Registrierung existiert. Nach Setup muss der registrierte Installationspfad exakt dem Testordner entsprechen. Nach der Deinstallation werden Registrierungs- und Dateiinventar gemeinsam geprüft. Die vorhandene Paketregression verknüpft den Smoke mit Release-AppId und per-user Modus der Installerquelle. Windows-Gegenläufe ausstehend.
 
 **08.12.2026 – Automatisiertes Restinventar bei der Deinstallation (AUD-PKG-0001; IMPLEMENTED_UNVERIFIED).** Der Release-Workflow ruft weiterhin den Installer-Smoke auf. Nach der Deinstallation verlangt er ein leeres Anwendungsinventar neben einer nach dem Setup erzeugten Testdatei mit unverändertem SHA-256. Synthetische Positiv-/Negativfälle im registrierten Paket-Gate prüfen verbliebene SPL- und Inno-Dateien unabhängig von der Host-EXE sowie den Schutz der Testdatei. Reale Installer-, Shortcut-, Upgrade- und Clean-VM-Prüfung ausstehend.

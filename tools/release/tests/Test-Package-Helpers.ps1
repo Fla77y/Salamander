@@ -106,6 +106,13 @@ if (-not $releaseAppId.Success -or $setupSource -notmatch '(?m)^PrivilegesRequir
     -not $installerSmokeSource.Contains('Release uninstaller left its Add/Remove Programs entry.')) {
     throw 'Release installer smoke must protect existing registrations and verify its own entry lifecycle.'
 }
+if (-not $releaseWorkflow.Contains('-VerifyStartMenuShortcut') -or
+    -not $setupSource.Contains('"{autoprograms}\{#EditionName} {#Architecture}"; Filename: "{app}\salamand.exe"; WorkingDir: "{app}"') -or
+    -not $installerSmokeSource.Contains('$shortcut.TargetPath') -or
+    -not $installerSmokeSource.Contains('$shortcut.WorkingDirectory') -or
+    -not $installerSmokeSource.Contains('Release uninstaller left its Start menu shortcut.')) {
+    throw 'Release artifact smoke must confirm the Start menu shortcut target, working directory and removal.'
+}
 $scriptFiles = @(
     (Join-Path $toolsDir 'Package-Helpers.ps1'),
     (Join-Path $toolsDir 'Update-Build-Test-Package.ps1'),
