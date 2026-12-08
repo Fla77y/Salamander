@@ -629,10 +629,36 @@ if ($LASTEXITCODE -ne 1) {
 
 . (Join-Path $toolsDir 'Package-Helpers.ps1')
 
+$tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
+function Remove-PackageTestFixture {
+    param([Parameter(Mandatory)][string]$Path)
+
+    if (-not (Test-Path -LiteralPath $Path)) { return }
+    $fixture = Get-Item -LiteralPath $Path -Force
+    if ($fixture -isnot [IO.DirectoryInfo] -or
+        $fixture.Parent.FullName.TrimEnd('\') -ne $tempRoot.TrimEnd('\') -or
+        $fixture.Name -cnotmatch '^OpenSal-(BuildSource|ArtifactInventory|Package-Tests)-[0-9a-f]{32}$' -or
+        $fixture.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) {
+        throw "Refusing to remove unexpected package test directory: $Path"
+    }
+    $entries = @(Get-ChildItem -LiteralPath $fixture.FullName -Recurse -Force)
+    if (@($entries | Where-Object { $_.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint) }).Count -ne 0) {
+        throw "Refusing to remove a package test fixture containing reparse points: $Path"
+    }
+    foreach ($entry in $entries) {
+        # Git writes its loose objects read-only on Windows.
+        if ($entry -is [IO.FileInfo] -and $entry.IsReadOnly) { $entry.IsReadOnly = $false }
+    }
+    # The PowerShell provider can report ERROR_DIR_NOT_EMPTY while
+    # removing a fixture even when the reported child is empty.
+    [IO.Directory]::Delete($fixture.FullName, $true)
+    if (Test-Path -LiteralPath $Path) { throw "Package test fixture was not removed: $Path" }
+    Write-Host 'PASS: package test fixture removed.'
+}
 
 # AUD-PKG-0002: verify the actual reuse gate using a separate synthetic Git
 # checkout and the declared build payload, without compiling or packaging.
-$sourceFixture = Join-Path ([IO.Path]::GetTempPath()) ('OpenSal-BuildSource-' + [Guid]::NewGuid().ToString('N'))
+$sourceFixture = Join-Path $tempRoot ('OpenSal-BuildSource-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $sourceFixture -ErrorAction Stop | Out-Null
 try {
     $fixtureRepo = Join-Path $sourceFixture 'repo'
@@ -729,11 +755,11 @@ try {
     Assert-FixtureReuseRejected -Source $initial -Expected 'No reusable'
     Write-Host 'PASS: package build reuse requires a matching clean full-build source record and unchanged declared payload.'
 }
-finally { Remove-Item -LiteralPath $sourceFixture -Recurse -Force }
+finally { Remove-PackageTestFixture -Path $sourceFixture }
 
 # AUD-PKG-0003: use the actual production inventory with a reused dist
 # directory, without invoking the installer or touching a real distribution.
-$inventoryRoot = Join-Path ([IO.Path]::GetTempPath()) ('OpenSal-ArtifactInventory-' + [Guid]::NewGuid().ToString('N'))
+$inventoryRoot = Join-Path $tempRoot ('OpenSal-ArtifactInventory-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $inventoryRoot -ErrorAction Stop | Out-Null
 try {
     $archives = @('OpenSalamander-Debug-x64.7z', 'OpenSalamander-Release-x64.7z')
@@ -794,7 +820,7 @@ try {
     Write-Host 'PASS: current distribution inventory excludes stale installers and unrelated artifacts; missing outputs fail closed.'
 }
 finally {
-    Remove-Item -LiteralPath $inventoryRoot -Recurse -Force -ErrorAction Stop
+    Remove-PackageTestFixture -Path $inventoryRoot
 }
 
 # Prevent CHM builds that display their default page but fail F1 context lookup.
@@ -813,7 +839,6 @@ Assert-Throws {
     & (Join-Path $toolsDir 'tests\Test-ReleaseInstaller.ps1') -InstallerPath $missingInstaller
 } 'Installer smoke must fail closed for a nonexistent setup executable'
 
-$tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
 $root = Join-Path $tempRoot ('OpenSal-Package-Tests-' + [guid]::NewGuid().ToString('N'))
 $stage = Join-Path $root 'stage'
 New-Item -ItemType Directory -Path (Join-Path $stage 'help\english') -Force | Out-Null
@@ -1087,20 +1112,7 @@ exit /b 0
     Write-Host 'PASS: source parses; required help/runtime checks, release safety and SHA256 manifest work.'
 }
 finally {
-    if (Test-Path -LiteralPath $root) {
-        $fixture = Get-Item -LiteralPath $root -Force
-        if ($fixture -isnot [IO.DirectoryInfo] -or
-            $fixture.Parent.FullName.TrimEnd('\') -ne $tempRoot.TrimEnd('\') -or
-            $fixture.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) {
-            throw "Refusing to remove unexpected package test directory: $root"
-        }
-
-        # The PowerShell provider can report ERROR_DIR_NOT_EMPTY while
-        # removing this fixture even when the reported child is empty.
-        [IO.Directory]::Delete($fixture.FullName, $true)
-        if (Test-Path -LiteralPath $root) { throw "Package test fixture was not removed: $root" }
-        Write-Host 'PASS: package test fixture removed.'
-    }
+    Remove-PackageTestFixture -Path $root
 }
 
 
