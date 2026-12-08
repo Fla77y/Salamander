@@ -106,18 +106,19 @@ New-Item -ItemType Directory -Path $buildRootFull -Force | Out-Null
 New-Item -ItemType Directory -Path $artifactDir -Force | Out-Null
 New-Item -ItemType Directory -Path $stageRoot -Force | Out-Null
 
-$sourceHead = (& git -C $repository rev-parse --verify HEAD).Trim()
-if ($LASTEXITCODE -ne 0) { throw 'Unable to identify packaging source HEAD.' }
-$sourceStatus = @(& git -C $repository status --porcelain --untracked-files=normal)
-if ($LASTEXITCODE -ne 0) { throw 'Unable to identify packaging source status.' }
-Write-Host "Packaging source HEAD: $sourceHead; clean working tree: $($sourceStatus.Count -eq 0); SkipBuild: $SkipBuild"
+$source = Get-PackageBuildSourceState -Repository $repository
+Write-Host "Packaging source HEAD: $($source.Revision); clean working tree: $($source.Clean); SkipBuild: $SkipBuild"
 Write-Host "Release CRT origin: $($crt.Release); MSBuild: $msbuild; dumpbin: $dumpbinExe"
 Write-Host "Visual Studio: $vsDir"
 Write-Host "Build root: $env:OPENSAL_BUILD_DIR"
 Write-Host 'Rebuilding x64 Debug and Release...'
 
-if ($SkipBuild) { Write-Host 'Rebuild übersprungen: vorhandene Builds werden auf Vollständigkeit geprüft.' }
+if ($SkipBuild) {
+    Assert-PackageBuildRecord -BuildRoot $buildRootFull -Source $source
+    Write-Host 'Rebuild übersprungen: Quellstand und deklarierte Build-Payload geprüft.'
+}
 if (-not $SkipBuild) {
+    Clear-PackageBuildRecord -BuildRoot $buildRootFull
     Invoke-SalamanderBuild -Msbuild $msbuild -Solution $solution -Repository $repository `
         -BuildRoot $buildRootFull -Mode $BuildMode -Invoke {
             param($Executable, $Arguments)
@@ -141,9 +142,14 @@ foreach ($configuration in @('Debug', 'Release')) {
     Assert-UnrarRuntime -Directory $variantPaths[$configuration]
 }
 
-Build-CompiledHelp -Repository $repository -HhcExe $hhcExe -OutputDirectories @(
-    $variantPaths.Debug, $variantPaths.Release
-) -Incremental:($SkipBuild -or $BuildMode -eq 'Delta')
+if (-not $SkipBuild) {
+    Build-CompiledHelp -Repository $repository -HhcExe $hhcExe -OutputDirectories @(
+        $variantPaths.Debug, $variantPaths.Release
+    ) -Incremental:($BuildMode -eq 'Delta')
+    Write-PackageBuildRecord -Repository $repository -BuildRoot $buildRootFull -Before $source -Mode $BuildMode
+}
+# The recorded help files are part of the verified payload on SkipBuild;
+# do not regenerate them from a different or subsequently modified checkout.
 
 # From this point onward, a failed run must not leave the previous run's
 # success manifests advertising an inventory that may have been overwritten.

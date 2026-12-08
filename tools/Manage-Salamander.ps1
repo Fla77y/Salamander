@@ -349,6 +349,9 @@ function Build-Variants {
         throw "MSBuild.exe nicht gefunden: $msbuild"
     }
     $solution = Join-Path $repository 'src\vcxproj\salamand.sln'
+    Assert-BuildDirectory -Repository $repository -BuildRoot $buildRoot
+    $buildSource = Get-PackageBuildSourceState -Repository $repository
+    Clear-PackageBuildRecord -BuildRoot $buildRoot
     Invoke-SalamanderBuild -Msbuild $msbuild -Solution $solution -Repository $repository `
         -BuildRoot $buildRoot -Mode $Mode -Invoke {
             param($Executable, $Arguments)
@@ -374,6 +377,7 @@ function Build-Variants {
     Build-CompiledHelp -Repository $repository -HhcExe $hhc -OutputDirectories @(
         (Get-VariantDirectory 'Debug'), (Get-VariantDirectory 'Release')
     ) -Incremental:($Mode -eq 'Delta')
+    Write-PackageBuildRecord -Repository $repository -BuildRoot $buildRoot -Before $buildSource -Mode $Mode
     Write-Host "Build ($Mode) und HTML-Hilfe abgeschlossen."
 }
 
@@ -745,7 +749,14 @@ function Build-Setups {
     $packager = Join-Path $repository 'tools\release\Update-Build-Test-Package.ps1'
     $parameters = @('-NoProfile', '-File', $packager,
                     '-BuildRoot', $buildRoot, '-SkipUpdate')
-    if ($AlreadyBuilt) { $parameters += '-SkipBuild' }
+    if ($AlreadyBuilt) {
+        $source = Get-PackageBuildSourceState -Repository $repository
+        $recordPath = Get-PackageBuildRecordPath -BuildRoot $buildRoot
+        if ($source.Clean -and (Test-Path -LiteralPath $recordPath -PathType Leaf)) {
+            $parameters += '-SkipBuild'
+        }
+        else { Write-Host 'No reusable full build record; packaging will perform a full build.' }
+    }
     Invoke-Native 'pwsh.exe' $parameters
 }
 

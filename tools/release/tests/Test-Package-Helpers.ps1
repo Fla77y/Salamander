@@ -629,6 +629,62 @@ if ($LASTEXITCODE -ne 1) {
 
 . (Join-Path $toolsDir 'Package-Helpers.ps1')
 
+
+# AUD-PKG-0002: verify the actual reuse gate using a separate synthetic Git
+# checkout and the declared build payload, without compiling or packaging.
+$sourceFixture = Join-Path ([IO.Path]::GetTempPath()) ('OpenSal-BuildSource-' + [Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $sourceFixture -ErrorAction Stop | Out-Null
+try {
+    $fixtureRepo = Join-Path $sourceFixture 'repo'
+    $fixtureBuild = Join-Path $sourceFixture 'build'
+    New-Item -ItemType Directory -Path $fixtureRepo, $fixtureBuild | Out-Null
+    & git -C $fixtureRepo init --quiet
+    if ($LASTEXITCODE -ne 0) { throw 'Fixture git init failed.' }
+    & git -C $fixtureRepo -c user.name=Fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false commit --quiet --allow-empty -m 'fixture source'
+    if ($LASTEXITCODE -ne 0) { throw 'Fixture git commit failed.' }
+    $initial = Get-PackageBuildSourceState -Repository $fixtureRepo
+    if (-not $initial.Clean) { throw 'Fixture source is unexpectedly dirty.' }
+    $origins = @((Get-ReleasePayloadEntries | Where-Object Kind -eq 'Build').Origin | Sort-Object -Unique)
+    foreach ($configuration in @('Debug', 'Release')) {
+        foreach ($origin in $origins) {
+            $file = Join-Path $fixtureBuild "salamander\${configuration}_x64\$origin"
+            New-Item -ItemType Directory -Path (Split-Path -Parent $file) -Force | Out-Null
+            [IO.File]::WriteAllText($file, "$configuration/$origin")
+        }
+    }
+    function Assert-FixtureReuseRejected {
+        param($Source, [string]$Expected)
+        $rejected = $false
+        try { Assert-PackageBuildRecord -BuildRoot $fixtureBuild -Source $Source }
+        catch {
+            if ($_.Exception.Message -notlike "*$Expected*") { throw }
+            $rejected = $true
+        }
+        if (-not $rejected) { throw "Reuse gate accepted invalid state: $Expected" }
+    }
+    Assert-FixtureReuseRejected -Source $initial -Expected 'No reusable'
+    Write-PackageBuildRecord -Repository $fixtureRepo -BuildRoot $fixtureBuild -Before $initial -Mode Delta
+    Assert-FixtureReuseRejected -Source $initial -Expected 'No reusable'
+    Write-PackageBuildRecord -Repository $fixtureRepo -BuildRoot $fixtureBuild -Before $initial -Mode Rebuild
+    Assert-PackageBuildRecord -BuildRoot $fixtureBuild -Source $initial
+    $changed = Join-Path $fixtureBuild 'salamander\Release_x64\salamand.exe'
+    $original = [IO.File]::ReadAllBytes($changed)
+    [IO.File]::AppendAllText($changed, 'changed')
+    Assert-FixtureReuseRejected -Source $initial -Expected 'payload changed'
+    [IO.File]::WriteAllBytes($changed, $original)
+    Assert-PackageBuildRecord -BuildRoot $fixtureBuild -Source $initial
+    [IO.File]::WriteAllText((Join-Path $fixtureRepo 'untracked.txt'), 'dirty')
+    Assert-FixtureReuseRejected -Source (Get-PackageBuildSourceState -Repository $fixtureRepo) -Expected 'clean source'
+    Remove-Item -LiteralPath (Join-Path $fixtureRepo 'untracked.txt')
+    & git -C $fixtureRepo -c user.name=Fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false commit --quiet --allow-empty -m 'new source'
+    if ($LASTEXITCODE -ne 0) { throw 'Fixture second git commit failed.' }
+    Assert-FixtureReuseRejected -Source (Get-PackageBuildSourceState -Repository $fixtureRepo) -Expected 'does not match'
+    Clear-PackageBuildRecord -BuildRoot $fixtureBuild
+    Assert-FixtureReuseRejected -Source $initial -Expected 'No reusable'
+    Write-Host 'PASS: package build reuse requires a matching clean full-build source record and unchanged declared payload.'
+}
+finally { Remove-Item -LiteralPath $sourceFixture -Recurse -Force }
+
 # AUD-PKG-0003: use the actual production inventory with a reused dist
 # directory, without invoking the installer or touching a real distribution.
 $inventoryRoot = Join-Path ([IO.Path]::GetTempPath()) ('OpenSal-ArtifactInventory-' + [Guid]::NewGuid().ToString('N'))

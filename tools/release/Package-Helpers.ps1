@@ -2,6 +2,115 @@
 Set-StrictMode -Version Latest
 . (Join-Path $PSScriptRoot 'Production-Binary-Contract.ps1')
 
+
+# A reuse record is local build metadata, never a distribution payload file.
+# Only a completed full build of both variants may publish this record.
+function Get-PackageBuildSourceState {
+    param([Parameter(Mandatory)][string]$Repository)
+    $revision = (& git -C $Repository rev-parse --verify HEAD).Trim()
+    if ($LASTEXITCODE -ne 0 -or $revision -cnotmatch '^[0-9a-f]{40}$') {
+        throw 'Unable to identify build source HEAD.'
+    }
+    $status = @(& git -C $Repository status --porcelain --untracked-files=normal)
+    if ($LASTEXITCODE -ne 0) { throw 'Unable to identify build source status.' }
+    [pscustomobject]@{ Revision = $revision; Clean = ($status.Count -eq 0) }
+}
+
+function Get-PackageBuildRecordPath {
+    param([Parameter(Mandatory)][string]$BuildRoot)
+    $path = Join-Path $BuildRoot 'package-build-source.json'
+    foreach ($candidate in @($BuildRoot, $path)) {
+        if (Test-Path -LiteralPath $candidate) {
+            $item = Get-Item -LiteralPath $candidate -Force
+            if ($item.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint) -or
+                ($candidate -eq $path -and $item.PSIsContainer)) {
+                throw "Unsafe package build record path: $candidate"
+            }
+        }
+    }
+    $path
+}
+
+function Clear-PackageBuildRecord {
+    param([Parameter(Mandatory)][string]$BuildRoot)
+    $path = Get-PackageBuildRecordPath -BuildRoot $BuildRoot
+    if (Test-Path -LiteralPath $path) {
+        Remove-Item -LiteralPath $path -Force -ErrorAction Stop
+    }
+}
+
+function Get-PackageBuildPayloadHashes {
+    param([Parameter(Mandatory)][string]$BuildRoot)
+    # Use the independent, versioned payload contract, not a discovery scan.
+    # Debug-only symbols are not source-proven by this record.
+    $origins = @((Get-ReleasePayloadEntries | Where-Object Kind -eq 'Build').Origin |
+        Sort-Object -Unique)
+    if ($origins.Count -eq 0) { throw 'No declared build payload origins.' }
+    foreach ($configuration in @('Debug', 'Release')) {
+        $variant = Join-Path $BuildRoot "salamander\${configuration}_x64"
+        foreach ($origin in $origins) {
+            $path = Join-Path $variant $origin
+            $item = Get-Item -LiteralPath $path -Force -ErrorAction Stop
+            if ($item.PSIsContainer -or $item.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) {
+                throw "Unsafe declared build payload: $path"
+            }
+            '{0} *{1}/{2}' -f (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash, $configuration, $origin
+        }
+    }
+}
+
+function Write-PackageBuildRecord {
+    param([Parameter(Mandatory)][string]$Repository,
+          [Parameter(Mandatory)][string]$BuildRoot,
+          [Parameter(Mandatory)]$Before,
+          [Parameter(Mandatory)][ValidateSet('Delta', 'Rebuild', 'Clean')][string]$Mode)
+    $after = Get-PackageBuildSourceState -Repository $Repository
+    if ($Before.Revision -cne $after.Revision) {
+        throw 'Source HEAD changed during build; do not package these outputs.'
+    }
+    if ($Mode -eq 'Delta' -or -not $Before.Clean -or -not $after.Clean) {
+        Write-Warning 'No reusable package build record: requires a full build and a clean source checkout before and after.'
+        return
+    }
+    $hashes = @(Get-PackageBuildPayloadHashes -BuildRoot $BuildRoot)
+    $path = Get-PackageBuildRecordPath -BuildRoot $BuildRoot
+    $record = [ordered]@{ Schema = 1; Revision = $after.Revision; Mode = $Mode; Payload = $hashes }
+    $temporary = "$path.$([Guid]::NewGuid().ToString('N')).tmp"
+    try {
+        $record | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $temporary -Encoding utf8 -ErrorAction Stop
+        [IO.File]::Move($temporary, $path)
+    }
+    finally {
+        if (Test-Path -LiteralPath $temporary) { Remove-Item -LiteralPath $temporary -Force }
+    }
+    Write-Host "Recorded full package build source HEAD: $($after.Revision)"
+}
+
+function Assert-PackageBuildRecord {
+    param([Parameter(Mandatory)][string]$BuildRoot,
+          [Parameter(Mandatory)]$Source)
+    if (-not $Source.Clean) { throw 'SkipBuild requires a clean source checkout.' }
+    $path = Get-PackageBuildRecordPath -BuildRoot $BuildRoot
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        throw 'No reusable package build record. Perform a full build without SkipBuild.'
+    }
+    $record = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json -AsHashtable
+    if ($record.Schema -ne 1 -or $record.Mode -cnotin @('Rebuild', 'Clean') -or
+        $record.Revision -cne $Source.Revision -or $record.Payload -isnot [array]) {
+        throw 'Package build source record does not match the current clean checkout. Rebuild before packaging.'
+    }
+    $actual = @(Get-PackageBuildPayloadHashes -BuildRoot $BuildRoot)
+    if ($record.Payload.Count -ne $actual.Count) {
+        throw 'Declared build payload inventory changed after the recorded build.'
+    }
+    for ($i = 0; $i -lt $actual.Count; $i++) {
+        if ($record.Payload[$i] -cne $actual[$i]) {
+            throw "Declared build payload changed after the recorded build: $($actual[$i])"
+        }
+    }
+    Write-Host "Verified reusable build source HEAD: $($record.Revision); declared payload hashes: $($actual.Count)"
+}
+
 # Only files belonging to this invocation's selected configurations and
 # installer mode may enter its internal checksum manifest and final report.
 # Caller invokes this after all selected outputs have been created and verified.
