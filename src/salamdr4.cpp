@@ -1138,16 +1138,21 @@ BOOL CopyHTextToClipboard(HGLOBAL hGlobalText, int textLen, BOOL showEcho, HWND 
 
     DWORD err = ERROR_SUCCESS;
 
-    // A viewer supplies its own window as clipboard owner. A short-lived
-    // clipboard lock by another process must not silently discard Copy.
+    // A short-lived clipboard lock must not silently discard Copy,
+    // including the legacy panel path which passes a NULL owner.
     // Retry acquisition only, never EmptyClipboard or publication.
+#ifdef _DEBUG
+    DWORD acquisitionRetries = 0;
+#endif
     BOOL opened = OpenClipboard(hEchoParent);
     if (!opened)
     {
         err = GetLastError();
-        for (int attempt = 0; hEchoParent != NULL &&
-                              err == ERROR_ACCESS_DENIED && attempt < 20; ++attempt)
+        for (int attempt = 0; err == ERROR_ACCESS_DENIED && attempt < 20; ++attempt)
         {
+#ifdef _DEBUG
+            ++acquisitionRetries;
+#endif
             Sleep(10);
             opened = OpenClipboard(hEchoParent);
             if (opened)
@@ -1198,6 +1203,10 @@ BOOL CopyHTextToClipboard(HGLOBAL hGlobalText, int textLen, BOOL showEcho, HWND 
         else
             err = GetLastError();
         CloseClipboard();
+#ifdef _DEBUG
+        if (acquisitionRetries != 0)
+            OPENSAL_FOCUSED_COPY_TRACE("ansi-open-recovered", hEchoParent, acquisitionRetries, static_cast<DWORD>(textLen));
+#endif
         OPENSAL_FOCUSED_COPY_TRACE(traceStage, hEchoParent, err, static_cast<DWORD>(textLen));
 
         IdleRefreshStates = TRUE;  // on the next idle force a check of the status variables
