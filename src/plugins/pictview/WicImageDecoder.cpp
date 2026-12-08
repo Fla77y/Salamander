@@ -21,9 +21,55 @@ namespace
 constexpr std::uint64_t kBytesPerPixel = 4;
 constexpr std::uint64_t kMaximumDecodedBytes = 256ULL * 1024 * 1024;
 
+bool ReadExifUnsigned(IWICMetadataQueryReader& reader, const wchar_t* name, UINT& result) noexcept
+{
+    PROPVARIANT value{};
+    const HRESULT hr = reader.GetMetadataByName(name, &value);
+    const bool valid = SUCCEEDED(hr) && (value.vt == VT_UI2 || value.vt == VT_UI4);
+    if (valid)
+        result = value.vt == VT_UI2 ? value.uiVal : value.ulVal;
+    PropVariantClear(&value);
+    return valid;
+}
+
+WICBitmapTransformOptions GetJpegOrientation(IWICBitmapDecoder& decoder,
+                                             IWICBitmapFrameDecode& frame,
+                                             UINT width, UINT height) noexcept
+{
+    GUID format{};
+    Microsoft::WRL::ComPtr<IWICMetadataQueryReader> reader;
+    if (FAILED(decoder.GetContainerFormat(&format)) || format != GUID_ContainerFormatJpeg ||
+        FAILED(frame.GetMetadataQueryReader(reader.GetAddressOf())))
+        return WICBitmapTransformRotate0;
+
+    UINT orientation = 0;
+    if (!ReadExifUnsigned(*reader.Get(), L"/app1/ifd/{ushort=274}", orientation) ||
+        orientation < 2 || orientation > 8)
+        return WICBitmapTransformRotate0;
+
+    // Keep the legacy guard against stale orientation after a crop or rotation.
+    UINT exifWidth = 0, exifHeight = 0;
+    if (ReadExifUnsigned(*reader.Get(), L"/app1/ifd/exif/{ushort=40962}", exifWidth) &&
+        ReadExifUnsigned(*reader.Get(), L"/app1/ifd/exif/{ushort=40963}", exifHeight) &&
+        (exifWidth != width || exifHeight != height || exifWidth < exifHeight))
+        return WICBitmapTransformRotate0;
+    switch (orientation)
+    {
+    case 2: return WICBitmapTransformFlipHorizontal;
+    case 3: return WICBitmapTransformRotate180;
+    case 4: return WICBitmapTransformFlipVertical;
+    // The WIC rotator applies the horizontal flip before the rotation.
+    case 5: return static_cast<WICBitmapTransformOptions>(WICBitmapTransformRotate270 | WICBitmapTransformFlipHorizontal);
+    case 6: return WICBitmapTransformRotate90;
+    case 7: return static_cast<WICBitmapTransformOptions>(WICBitmapTransformRotate90 | WICBitmapTransformFlipHorizontal);
+    case 8: return WICBitmapTransformRotate270;
+    default: return WICBitmapTransformRotate0;
+    }
+}
+
 HRESULT Decode(const wchar_t* path, UINT frameIndex, DecodedImage& image, UINT* frameCount,
                std::uint64_t maxPixels, bool preferEmbedded, bool* embedded,
-               ThumbnailCancel cancel, void* context)
+               ThumbnailCancel cancel, void* context, bool autoRotateJpeg)
 {
     const auto cancelled = [&](UINT rows = 0) noexcept {
         return cancel && cancel(context, rows);
@@ -90,17 +136,8 @@ HRESULT Decode(const wchar_t* path, UINT frameIndex, DecodedImage& image, UINT* 
     if (width == 0 || height == 0)
         return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
 
-    if (static_cast<std::uint64_t>(width) * height > maxPixels)
-        return HRESULT_FROM_WIN32(ERROR_FILE_TOO_LARGE);
-
-    // WIC CopyPixels uses UINT for both stride and byte count. Calculate
-    // with 64 bits first; do not trust image dimensions or file metadata.
-    const std::uint64_t stride = static_cast<std::uint64_t>(width) * kBytesPerPixel;
-    if (stride > (std::numeric_limits<UINT>::max)() ||
-        height > kMaximumDecodedBytes / stride)
-        return HRESULT_FROM_WIN32(ERROR_FILE_TOO_LARGE);
-    const std::uint64_t bytes = stride * height;
-    if (bytes > (std::numeric_limits<UINT>::max)())
+    const std::uint64_t pixels = static_cast<std::uint64_t>(width) * height;
+    if (pixels > maxPixels || pixels > kMaximumDecodedBytes / kBytesPerPixel)
         return HRESULT_FROM_WIN32(ERROR_FILE_TOO_LARGE);
 
     if (cancelled())
@@ -119,13 +156,40 @@ HRESULT Decode(const wchar_t* path, UINT frameIndex, DecodedImage& image, UINT* 
     if (FAILED(hr))
         return hr;
 
+    Microsoft::WRL::ComPtr<IWICBitmapFlipRotator> rotated;
+    IWICBitmapSource* decodedSource = converter.Get();
+    if (autoRotateJpeg)
+    {
+        const auto orientation = GetJpegOrientation(*decoder.Get(), *frame.Get(), width, height);
+        if (orientation != WICBitmapTransformRotate0)
+        {
+            hr = factory->CreateBitmapFlipRotator(rotated.GetAddressOf());
+            if (FAILED(hr))
+                return hr;
+            hr = rotated->Initialize(converter.Get(), orientation);
+            if (FAILED(hr))
+                return hr;
+            // Orthogonal transforms preserve the validated pixel count.
+            hr = rotated->GetSize(&width, &height);
+            if (FAILED(hr))
+                return hr;
+            if (static_cast<std::uint64_t>(width) * height != pixels)
+                return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+            decodedSource = rotated.Get();
+        }
+    }
+
     if (cancelled())
         return cancellation;
+    // The pixel limit bounds both 32-bit CopyPixels arguments.
+    static_assert(kMaximumDecodedBytes <= (std::numeric_limits<UINT>::max)());
+    const auto stride = static_cast<UINT>(width * kBytesPerPixel);
+    const auto bytes = static_cast<UINT>(pixels * kBytesPerPixel);
     DecodedImage decoded;
     decoded.width = width;
     decoded.height = height;
-    decoded.stride = static_cast<UINT>(stride);
-    decoded.bgra.resize(static_cast<std::size_t>(bytes));
+    decoded.stride = stride;
+    decoded.bgra.resize(bytes);
 
     if (cancel)
     {
@@ -141,7 +205,7 @@ HRESULT Decode(const wchar_t* path, UINT frameIndex, DecodedImage& image, UINT* 
             const UINT rows = remaining < kRowsPerStrip ? remaining : kRowsPerStrip;
             WICRect rect{0, static_cast<INT>(start),
                          static_cast<INT>(width), static_cast<INT>(rows)};
-            hr = converter->CopyPixels(&rect, decoded.stride,
+            hr = decodedSource->CopyPixels(&rect, decoded.stride,
                                        decoded.stride * rows,
                                        decoded.bgra.data() + static_cast<std::size_t>(start) * decoded.stride);
             if (FAILED(hr))
@@ -153,8 +217,7 @@ HRESULT Decode(const wchar_t* path, UINT frameIndex, DecodedImage& image, UINT* 
     }
     else
     {
-        hr = converter->CopyPixels(nullptr, decoded.stride,
-                                   static_cast<UINT>(bytes), decoded.bgra.data());
+        hr = decodedSource->CopyPixels(nullptr, decoded.stride, bytes, decoded.bgra.data());
         if (FAILED(hr))
             return hr;
     }
@@ -169,7 +232,7 @@ HRESULT Decode(const wchar_t* path, UINT frameIndex, DecodedImage& image, UINT* 
 } // namespace
 
 HRESULT DecodeFrame(const wchar_t* path, UINT frameIndex, DecodedImage& output,
-                    UINT* frameCount) noexcept
+                    UINT* frameCount, bool autoRotateJpeg) noexcept
 {
     output = {};
     if (frameCount)
@@ -181,7 +244,7 @@ HRESULT DecodeFrame(const wchar_t* path, UINT frameIndex, DecodedImage& output,
     {
         return Decode(path, frameIndex, output, frameCount,
                       (std::numeric_limits<std::uint64_t>::max)(), false, nullptr,
-                      nullptr, nullptr);
+                      nullptr, nullptr, autoRotateJpeg);
     }
     catch (const std::bad_alloc&)
     {
@@ -212,7 +275,7 @@ HRESULT DecodeThumbnail(const wchar_t* path, DWORD maxMegapixels, bool preferEmb
     {
         const auto maxPixels = static_cast<std::uint64_t>(maxMegapixels) * 1024 * 1024;
         return Decode(path, 0, output, nullptr, maxPixels, preferEmbedded, &embedded,
-                      cancel, context);
+                      cancel, context, false);
     }
     catch (const std::bad_alloc&)
     {

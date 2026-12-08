@@ -351,6 +351,105 @@ bool WriteTwoFrameTiff(const std::wstring& path)
     return SUCCEEDED(encoder->Commit());
 }
 
+bool WriteOrientationJpeg(const std::wstring& path, USHORT orientation,
+                          UINT exifWidth = 0, UINT exifHeight = 0)
+{
+    using Microsoft::WRL::ComPtr;
+    ComPtr<IWICImagingFactory> factory;
+    ComPtr<IWICStream> stream;
+    ComPtr<IWICBitmapEncoder> encoder;
+    ComPtr<IWICBitmapFrameEncode> frame;
+    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+                                IID_PPV_ARGS(factory.GetAddressOf()))) ||
+        FAILED(factory->CreateStream(stream.GetAddressOf())) ||
+        FAILED(stream->InitializeFromFilename(path.c_str(), GENERIC_WRITE)) ||
+        FAILED(factory->CreateEncoder(GUID_ContainerFormatJpeg, nullptr, encoder.GetAddressOf())) ||
+        FAILED(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache)) ||
+        FAILED(encoder->CreateNewFrame(frame.GetAddressOf(), nullptr)) ||
+        FAILED(frame->Initialize(nullptr)) || FAILED(frame->SetSize(32, 16)))
+        return false;
+
+    WICPixelFormatGUID format = GUID_WICPixelFormat24bppBGR;
+    ComPtr<IWICMetadataQueryWriter> metadata;
+    PROPVARIANT value{};
+    value.vt = VT_UI2;
+    value.uiVal = orientation;
+    if (FAILED(frame->SetPixelFormat(&format)) || format != GUID_WICPixelFormat24bppBGR ||
+        FAILED(frame->GetMetadataQueryWriter(metadata.GetAddressOf())) ||
+        FAILED(metadata->SetMetadataByName(L"/app1/ifd/{ushort=274}", &value)))
+        return false;
+    if (exifWidth && exifHeight)
+    {
+        value.vt = VT_UI4;
+        value.ulVal = exifWidth;
+        if (FAILED(metadata->SetMetadataByName(L"/app1/ifd/exif/{ushort=40962}", &value)))
+            return false;
+        value.ulVal = exifHeight;
+        if (FAILED(metadata->SetMetadataByName(L"/app1/ifd/exif/{ushort=40963}", &value)))
+            return false;
+    }
+
+    // Four solid quadrants avoid compression noise at the sample points.
+    constexpr BYTE colors[4][3] = {{0, 0, 255}, {0, 255, 0}, {255, 0, 0}, {0, 255, 255}};
+    BYTE pixels[32 * 16 * 3];
+    for (UINT y = 0; y < 16; ++y)
+        for (UINT x = 0; x < 32; ++x)
+            std::copy_n(colors[(y >= 8 ? 2 : 0) + (x >= 16 ? 1 : 0)], 3,
+                        pixels + (y * 32 + x) * 3);
+    return SUCCEEDED(frame->WritePixels(16, 32 * 3, sizeof(pixels), pixels)) &&
+           SUCCEEDED(frame->Commit()) && SUCCEEDED(encoder->Commit());
+}
+
+bool TestJpegOrientation(const std::wstring& folder)
+{
+    using namespace pictview::wic;
+    // Output corner -> input corner. Positions are UL, UR, LL, LR.
+    constexpr UINT corners[9][4] = {{0, 1, 2, 3}, {1, 0, 3, 2}, {3, 2, 1, 0}, {2, 3, 0, 1},
+                                     {0, 2, 1, 3}, {2, 0, 3, 1}, {3, 1, 2, 0}, {1, 3, 0, 2}, {0, 1, 2, 3}};
+    const auto sample = [](const DecodedImage& image, UINT corner) {
+        const UINT x = image.width * ((corner & 1) ? 3 : 1) / 4;
+        const UINT y = image.height * ((corner & 2) ? 3 : 1) / 4;
+        return image.bgra.data() + y * image.stride + x * 4;
+    };
+    bool ok = true;
+    for (USHORT orientation = 1; orientation <= 9; ++orientation)
+    {
+        const auto path = folder + L"\\oriented-" + std::to_wstring(orientation) + L".jpg";
+        DecodedImage raw, oriented;
+        const bool swapped = orientation >= 5 && orientation <= 8;
+        bool matches = Check(WriteOrientationJpeg(path, orientation), "JPEG with EXIF orientation fixture") &&
+            SUCCEEDED(DecodeFrame(path.c_str(), 0, raw, nullptr, false)) && raw.width == 32 && raw.height == 16 &&
+            SUCCEEDED(DecodeFrame(path.c_str(), 0, oriented, nullptr, true)) &&
+            oriented.width == (swapped ? 16U : 32U) && oriented.height == (swapped ? 32U : 16U);
+        if (matches)
+        {
+            for (UINT corner = 0; corner < 4; ++corner)
+            {
+                const auto* expected = sample(raw, corners[orientation - 1][corner]);
+                const auto* actual = sample(oriented, corner);
+                for (int channel = 0; channel < 3; ++channel)
+                    matches &= actual[channel] + 8 >= expected[channel] && expected[channel] + 8 >= actual[channel];
+            }
+        }
+        if (!matches)
+            std::printf("FAIL: JPEG orientation %u or disabled policy did not preserve the expected geometry and pixels\n",
+                        static_cast<unsigned>(orientation));
+        ok &= matches;
+        DeleteFileW(path.c_str());
+    }
+    const auto stalePath = folder + L"\\stale-orientation.jpg";
+    DecodedImage raw, stale;
+    ok &= Check(WriteOrientationJpeg(stalePath, 6, 48, 16) &&
+                SUCCEEDED(DecodeFrame(stalePath.c_str(), 0, raw, nullptr, false)) &&
+                SUCCEEDED(DecodeFrame(stalePath.c_str(), 0, stale, nullptr, true)) &&
+                stale.width == raw.width && stale.height == raw.height && stale.bgra == raw.bgra,
+                "JPEG with stale EXIF dimensions is not rotated");
+    DeleteFileW(stalePath.c_str());
+    if (ok)
+        std::puts("PASS: WIC JPEG orientation 1-8, stale dimensions, unknown tag and disabled policy");
+    return ok;
+}
+
 bool Tests()
 {
     wchar_t tempPath[MAX_PATH + 1] = {};
@@ -424,6 +523,11 @@ bool Tests()
                            result.bgra.size() == green.size() &&
                            std::equal(result.bgra.begin(), result.bgra.end(), green.begin()),
                            "second TIFF frame keeps its own exact pixels");
+                hr = pictview::wic::DecodeFrame(multiPath.c_str(), 1, result, &frames, true);
+                ok &= Check(SUCCEEDED(hr) && frames == 2 && result.width == 1 &&
+                            result.height == 1 && result.bgra.size() == green.size() &&
+                            std::equal(result.bgra.begin(), result.bgra.end(), green.begin()),
+                            "JPEG rotation option leaves the second TIFF frame unchanged");
             }
         }
     }
@@ -493,6 +597,7 @@ bool Tests()
 
     ok = TestThumbnailPolicy(folder) && ok;
     ok = TestThumbnailCancellation(folder) && ok;
+    ok = TestJpegOrientation(folder) && ok;
 
     DeleteFileW(imagePath.c_str());
     DeleteFileW(alphaPath.c_str());

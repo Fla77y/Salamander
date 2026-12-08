@@ -24,7 +24,10 @@ by PVW32 may have no WIC codec and must not be advertised as working.
 
 - `WicImageDecoder.h/.cpp`: open the original UTF-16 filename, decode the
   **selected frame**, convert to straight-alpha BGRA, bound decoded image to
-  256 MiB and return HRESULTs without leaking COM objects.
+  256 MiB and return HRESULTs without leaking COM objects. The viewer can
+  apply the JPEG EXIF orientation through the existing AutoRotate setting.
+  The decoder checks EXIF dimensions for stale orientation data before applying
+  the transform. [Windows Imaging Component metadata queries](https://learn.microsoft.com/en-us/windows/win32/wic/-wic-native-image-format-metadata-queries)
 - `WicBitmapPresenter.h/.cpp`: validate pixel layout and destination,
   composite alpha over white, compute aspect-preserving fit, and draw
   top-down GDI BGRA. The native window caches composited pixels rather
@@ -81,7 +84,7 @@ product. The following old capabilities are **not migrated**:
   clipboard copy and BI_RGB 24/32-bit paste are implemented, but other
   clipboard formats and image sources still need dedicated support
 - Legacy format-specific codecs (RAW, CDR, PSP, etc.) not provided by WIC
-- EXIF orientation/color management, metadata UI and legacy PictView menus
+- TIFF orientation, color management, metadata UI and legacy PictView menus
 - Advanced slideshow/navigation, persistent viewer layout/configuration,
   and long-path support across the ANSI plug-in interface
 

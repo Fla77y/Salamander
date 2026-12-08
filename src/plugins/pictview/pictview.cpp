@@ -83,22 +83,23 @@ SGlobals G; // initialized in InitViewer
 
 namespace
 {
-// Keep the persisted/dialog fields in G unchanged. Publish both settings
-// together so the icon thread never races with configuration editing.
+// Publish the WIC options together for the viewer and thumbnail threads.
 constexpr std::uint64_t kIgnoreEmbeddedThumbnail = 1ULL << 32;
-std::atomic<std::uint64_t> thumbnailOptions{PV_MAX_IMG_SIZE_TO_THUMBNAIL};
+constexpr std::uint64_t kAutoRotateJpeg = 1ULL << 33;
+std::atomic<std::uint64_t> wicOptions{PV_MAX_IMG_SIZE_TO_THUMBNAIL | kAutoRotateJpeg};
 
-void PublishWicThumbnailOptions() noexcept
+void PublishWicOptions() noexcept
 {
-    thumbnailOptions.store(static_cast<std::uint64_t>(G.MaxThumbImgSize) |
-                               (G.IgnoreThumbnails ? kIgnoreEmbeddedThumbnail : 0ULL),
-                           std::memory_order_relaxed);
+    wicOptions.store(static_cast<std::uint64_t>(G.MaxThumbImgSize) |
+                         (G.IgnoreThumbnails ? kIgnoreEmbeddedThumbnail : 0ULL) |
+                         (G.AutoRotate ? kAutoRotateJpeg : 0ULL),
+                     std::memory_order_relaxed);
 }
 }
 
 void GetWicThumbnailOptions(DWORD& maxMegapixels, bool& ignoreEmbedded) noexcept
 {
-    const auto options = thumbnailOptions.load(std::memory_order_relaxed);
+    const auto options = wicOptions.load(std::memory_order_relaxed);
     maxMegapixels = static_cast<DWORD>(options);
     ignoreEmbedded = (options & kIgnoreEmbeddedThumbnail) != 0;
 }
@@ -845,7 +846,7 @@ void CPluginInterface::LoadConfiguration(HWND parent, HKEY regKey, CSalamanderRe
     {
         ConfigVersion = 0;
     }
-    PublishWicThumbnailOptions();
+    PublishWicOptions();
 }
 
 void CPluginInterface::SaveConfiguration(HWND parent, HKEY regKey, CSalamanderRegistryAbstract* registry)
@@ -970,7 +971,7 @@ void OnConfiguration(HWND hParent)
 
     if (CConfigDialog(hParent).Execute() == IDOK)
     {
-        PublishWicThumbnailOptions();
+        PublishWicOptions();
         ViewerWindowQueue.BroadcastMessage(WM_USER_VIEWERCFGCHNG, 0, 0);
         if (ignoreThumbnails != G.IgnoreThumbnails || maxThumbImgSize != G.MaxThumbImgSize)
         { // if the panel contains thumbnails, a refresh is needed
@@ -1306,7 +1307,7 @@ BOOL InitViewer(HWND hParentWnd)
     G.AutoRotate = TRUE;
     //G.PipetteInHex = FALSE;
     G.MaxThumbImgSize = PV_MAX_IMG_SIZE_TO_THUMBNAIL;
-    PublishWicThumbnailOptions();
+    PublishWicOptions();
     G.WindowPos = WINDOW_POS_SAME;
     G.ToolbarVisible = TRUE;
     G.StatusbarVisible = TRUE;
@@ -1472,6 +1473,7 @@ protected:
     UINT ShowCmd;
     BOOL AlwaysOnTop;
     BOOL ReturnLock;
+    bool AutoRotateJpeg;
 
     HANDLE Continue; // once the following return values are filled, this event switches to "signaled"
     HANDLE* Lock;
@@ -1498,6 +1500,7 @@ public:
         ShowCmd = showCmd;
         AlwaysOnTop = alwaysOnTop;
         ReturnLock = returnLock;
+        AutoRotateJpeg = (wicOptions.load(std::memory_order_relaxed) & kAutoRotateJpeg) != 0;
 
         Continue = contEvent;
         Lock = lock;
@@ -1648,11 +1651,11 @@ unsigned CViewerThread::Body()
         return pictview::wic::RunNativeViewerW(
             WideName.c_str(), DLLInstance, Left, Top, Width, Height,
             ShowCmd, AlwaysOnTop, ReturnLock, Lock, LockOwner,
-            Continue, Success, RegisterWicViewer, UnregisterWicViewer);
+            Continue, Success, RegisterWicViewer, UnregisterWicViewer, AutoRotateJpeg);
     return pictview::wic::RunNativeViewer(
         Name.c_str(), DLLInstance, Left, Top, Width, Height,
         ShowCmd, AlwaysOnTop, ReturnLock, Lock, LockOwner,
-        Continue, Success, RegisterWicViewer, UnregisterWicViewer);
+        Continue, Success, RegisterWicViewer, UnregisterWicViewer, AutoRotateJpeg);
 }
 
 static BOOL StartPictViewViewer(LPCTSTR name, const WCHAR* wideName,
