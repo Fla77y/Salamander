@@ -232,6 +232,8 @@ bool TransformFrame(WindowState& state, ImageTransform operation) noexcept
     }
 }
 
+bool PrepareDialogPath(std::wstring& path);
+
 // Save Copy is deliberately non-destructive: existing paths are rejected by
 // CREATE_NEW in SaveNewImage, regardless of races or dialog behavior.
 void SaveCopy(HWND hwnd, const WindowState& state) noexcept
@@ -255,7 +257,7 @@ void SaveCopy(HWND hwnd, const WindowState& state) noexcept
         dialog.lpstrDefExt = nullptr; // extension depends on selected encoder
         dialog.lpstrTitle = L"Save a copy (existing files will not be replaced)";
         dialog.Flags = OFN_EXPLORER | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-        if (!GetSaveFileNameW(&dialog))
+        if (!GetSaveFileNameW(&dialog) || !IsWindow(hwnd))
             return;
 
         ImageFileFormat format = ImageFileFormat::Png;
@@ -274,6 +276,12 @@ void SaveCopy(HWND hwnd, const WindowState& state) noexcept
             MessageBoxW(hwnd,
                 L"The destination extension must match the selected image format.",
                 L"PictView", MB_OK | MB_ICONERROR);
+            return;
+        }
+        if (!PrepareDialogPath(destination))
+        {
+            MessageBoxW(hwnd, L"The destination path is not supported.",
+                        L"PictView", MB_OK | MB_ICONERROR);
             return;
         }
         const HRESULT hr = SaveNewImage(destination.c_str(), state.image, format);
@@ -726,6 +734,8 @@ void OpenSource(HWND hwnd, WindowState& state) noexcept
     if (state.fileDialogActive)
         return;
     state.fileDialogActive = true;
+    if (state.draggingImage)
+        EndImageDrag(hwnd, state);
     DisarmAnimation(hwnd, state);
     struct Restore
     {
@@ -734,7 +744,7 @@ void OpenSource(HWND hwnd, WindowState& state) noexcept
         ~Restore()
         {
             state.fileDialogActive = false;
-            if (IsWindow(hwnd))
+            if (IsWindow(hwnd) && !state.animationTimer)
                 ArmAnimation(hwnd, state);
         }
     } restore{hwnd, state};
@@ -1116,6 +1126,15 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
         return 0;
     }
 
+    // A common dialog owns the input during its nested message loop.
+    // Keep painting, close and configuration notifications available, but
+    // prevent synthetic or queued input from mutating the exported frame.
+    if (state && state->fileDialogActive &&
+        ((message >= WM_KEYFIRST && message <= WM_KEYLAST) ||
+         (message >= WM_MOUSEFIRST && message <= WM_MOUSELAST) ||
+         message == WM_HSCROLL || message == WM_VSCROLL))
+        return 0;
+
     switch (message)
     {
     case WM_ERASEBKGND:
@@ -1278,8 +1297,6 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
     case WM_KEYDOWN:
         if (state)
         {
-            if (state->fileDialogActive)
-                return 0;
             if (wParam == VK_CONTROL || wParam == VK_SHIFT || wParam == VK_MENU)
                 RefreshHandCursorUnderMouse(hwnd, *state);
             switch (wParam)
@@ -1421,6 +1438,8 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                     // Common dialogs run a nested message loop. Freeze the
                     // exported frame and reject nested keyboard commands.
                     state->fileDialogActive = true;
+                    if (state->draggingImage)
+                        EndImageDrag(hwnd, *state);
                     DisarmAnimation(hwnd, *state);
                     SaveCopy(hwnd, *state);
                     state->fileDialogActive = false;
