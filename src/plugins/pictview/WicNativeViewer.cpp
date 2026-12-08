@@ -63,6 +63,7 @@ struct WindowState
     int scrollX = 0, scrollY = 0;
     bool updatingLayout = false;
     bool draggingImage = false;
+    bool fileDialogActive = false;
     POINT dragPosition{};
     HANDLE closedEvent = nullptr; // caller owns this handle
     void (*onClose)(HWND) = nullptr;
@@ -562,11 +563,47 @@ void ZoomAtPoint(HWND hwnd, WindowState& state, POINT point, bool increase) noex
         y * state.drawHeight / oldHeight - state.pageHeight / 2);
 }
 
+// The original plugin supplies its open/closed hand and modifier cursors.
+// Standalone callers and missing resource modules have a system fallback.
+void RefreshHandCursor(const WindowState& state) noexcept
+{
+    const bool control = GetKeyState(VK_CONTROL) < 0;
+    const bool shift = GetKeyState(VK_SHIFT) < 0;
+    const bool alt = GetKeyState(VK_MENU) < 0;
+    HCURSOR cursor = nullptr;
+    if (state.readInputPolicy)
+    {
+        const auto policy = state.readInputPolicy();
+        const UINT id = state.draggingImage ? policy.dragCursor :
+            !alt && control != shift ? (control ? policy.zoomInCursor : policy.zoomOutCursor) :
+            policy.handCursor;
+        if (policy.resourceModule && id)
+            cursor = LoadCursorW(policy.resourceModule, MAKEINTRESOURCEW(id));
+    }
+    if (!cursor)
+        cursor = LoadCursor(nullptr, state.draggingImage ||
+            state.drawWidth > state.pageWidth || state.drawHeight > state.pageHeight
+            ? IDC_HAND : IDC_ARROW);
+    SetCursor(cursor);
+}
+
+void RefreshHandCursorUnderMouse(HWND hwnd, const WindowState& state) noexcept
+{
+    POINT point{};
+    RECT client{};
+    if (state.draggingImage ||
+        (GetCursorPos(&point) && WindowFromPoint(point) == hwnd &&
+         ScreenToClient(hwnd, &point) && GetClientRect(hwnd, &client) &&
+         PtInRect(&client, point)))
+        RefreshHandCursor(state);
+}
+
 void EndImageDrag(HWND hwnd, WindowState& state) noexcept
 {
     state.draggingImage = false;
     if (GetCapture() == hwnd)
         ReleaseCapture();
+    RefreshHandCursorUnderMouse(hwnd, state);
 }
 
 void ScrollImage(HWND hwnd, WindowState& state, bool horizontal, UINT command) noexcept
@@ -631,6 +668,126 @@ void CommitSource(HWND hwnd, WindowState& state, WindowState& candidate,
     RefreshTitle(hwnd, state);
     RefreshLayout(hwnd, state);
     ArmAnimation(hwnd, state);
+}
+
+// Use the original localized pipe-separated filter when available. Convert
+// the resource to the double-NUL list required by GetOpenFileNameW.
+std::wstring OpenImageFilter(const WindowState& state)
+{
+    if (state.readInputPolicy)
+    {
+        const auto policy = state.readInputPolicy();
+        LPWSTR resource = nullptr;
+        const int length = policy.languageModule && policy.openFilter
+            ? LoadStringW(policy.languageModule, policy.openFilter,
+                          reinterpret_cast<LPWSTR>(&resource), 0) : 0;
+        if (length > 0 && resource)
+        {
+            std::wstring filter(resource, static_cast<std::size_t>(length));
+            std::replace(filter.begin(), filter.end(), L'|', L'\0');
+            // A resource may already end with a separator or two.
+            filter.push_back(L'\0');
+            filter.push_back(L'\0');
+            return filter;
+        }
+    }
+    static constexpr wchar_t fallback[] =
+        L"All files (*.*)\0*.*\0";
+    return std::wstring(fallback, sizeof(fallback) / sizeof(fallback[0]));
+}
+
+// The common dialog returns an absolute filesystem path. Only add the
+// extended prefix for a long drive/UNC path; do not resolve or shorten names.
+bool PrepareDialogPath(std::wstring& path)
+{
+    if (path.empty() || path.size() >= 32767)
+        return false;
+    if (path.compare(0, 4, L"\\\\?\\") == 0)
+        return true;
+    if (path.compare(0, 4, L"\\\\.\\") == 0)
+        return false;
+    if (path.size() < MAX_PATH)
+        return true;
+    if (path.compare(0, 2, L"\\\\") == 0)
+        path = L"\\\\?\\UNC\\" + path.substr(2);
+    else if (path.size() >= 3 && path[1] == L':' && path[2] == L'\\')
+        path.insert(0, L"\\\\?\\");
+    else
+        return false;
+    return path.size() < 32767;
+}
+
+// File/Open keeps the current source, decoded frame and navigation on
+// cancellation or decode failure. A successful independent open disconnects
+// panel navigation. Conservatively keep an existing host cache lock until
+// close: the selected name might be another spelling of that same file.
+void OpenSource(HWND hwnd, WindowState& state) noexcept
+{
+    if (state.fileDialogActive)
+        return;
+    state.fileDialogActive = true;
+    DisarmAnimation(hwnd, state);
+    struct Restore
+    {
+        HWND hwnd;
+        WindowState& state;
+        ~Restore()
+        {
+            state.fileDialogActive = false;
+            if (IsWindow(hwnd))
+                ArmAnimation(hwnd, state);
+        }
+    } restore{hwnd, state};
+    try
+    {
+        std::vector<wchar_t> path(32768, L'\0');
+        const auto filter = OpenImageFilter(state);
+        OPENFILENAMEW dialog{};
+        dialog.lStructSize = sizeof(dialog);
+        dialog.hwndOwner = hwnd;
+        dialog.lpstrFilter = filter.c_str();
+        dialog.nFilterIndex = 1;
+        dialog.lpstrFile = path.data();
+        dialog.nMaxFile = static_cast<DWORD>(path.size());
+        dialog.Flags = OFN_EXPLORER | OFN_HIDEREADONLY | OFN_PATHMUSTEXIST |
+                       OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR;
+        if (!GetOpenFileNameW(&dialog))
+        {
+            if (CommDlgExtendedError() && IsWindow(hwnd))
+                MessageBoxW(hwnd, L"Could not open the file selection dialog.",
+                            L"PictView", MB_OK | MB_ICONERROR);
+            return;
+        }
+        if (!IsWindow(hwnd))
+            return;
+        WindowState candidate;
+        candidate.path.assign(path.data());
+        candidate.autoRotate = state.autoRotate;
+        candidate.colors = state.colors;
+        candidate.fullScreen = state.fullScreen;
+        if (PrepareDialogPath(candidate.path) && LoadSource(candidate))
+        {
+            state.navigation.sourceUID = -1;
+            state.navigation.index = -1;
+            if (state.readInputPolicy)
+            {
+                const auto zoom = state.readInputPolicy().configuredZoom;
+                state.layout = zoom == NativeViewerZoom::ShrinkToWidth ? ZoomLayout::Width :
+                               zoom == NativeViewerZoom::Original ? ZoomLayout::Percent :
+                               ZoomLayout::Fit;
+                state.zoom = kZoomScale;
+            }
+            CommitSource(hwnd, state, candidate, false);
+            return;
+        }
+    }
+    catch (...)
+    {
+        // Preserve the previously displayed source.
+    }
+    if (IsWindow(hwnd))
+        MessageBoxW(hwnd, L"Could not open the selected image.",
+                    L"PictView", MB_OK | MB_ICONERROR);
 }
 
 void ReloadSource(HWND hwnd, WindowState& state) noexcept
@@ -1025,7 +1182,7 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                 SetCapture(hwnd);
                 state->draggingImage = GetCapture() == hwnd;
                 if (state->draggingImage)
-                    SetCursor(LoadCursor(nullptr, IDC_HAND));
+                    RefreshHandCursor(*state);
             }
             return 0;
         }
@@ -1061,16 +1218,23 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
         break;
     case WM_CAPTURECHANGED:
         if (state)
+        {
             state->draggingImage = false;
+            RefreshHandCursorUnderMouse(hwnd, *state);
+        }
         break;
     case WM_SETCURSOR:
-        if (state && LOWORD(lParam) == HTCLIENT &&
-            (state->draggingImage || state->drawWidth > state->pageWidth ||
-             state->drawHeight > state->pageHeight))
+        if (state && LOWORD(lParam) == HTCLIENT)
         {
-            SetCursor(LoadCursor(nullptr, IDC_HAND));
+            RefreshHandCursor(*state);
             return TRUE;
         }
+        break;
+    case WM_KEYUP:
+    case WM_SYSKEYUP:
+    case WM_SYSKEYDOWN:
+        if (state && (wParam == VK_CONTROL || wParam == VK_SHIFT || wParam == VK_MENU))
+            RefreshHandCursorUnderMouse(hwnd, *state);
         break;
     case WM_LBUTTONDBLCLK:
         if (state && !(wParam & (MK_CONTROL | MK_SHIFT)))
@@ -1114,6 +1278,10 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
     case WM_KEYDOWN:
         if (state)
         {
+            if (state->fileDialogActive)
+                return 0;
+            if (wParam == VK_CONTROL || wParam == VK_SHIFT || wParam == VK_MENU)
+                RefreshHandCursorUnderMouse(hwnd, *state);
             switch (wParam)
             {
             case VK_ESCAPE:
@@ -1240,13 +1408,22 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                     return 0;
                 }
                 break;
+            case 'O':
+                if (GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_SHIFT) >= 0)
+                {
+                    OpenSource(hwnd, *state);
+                    return 0;
+                }
+                break;
             case 'S':
-                if (GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_SHIFT) < 0)
+                if (GetKeyState(VK_CONTROL) < 0)
                 {
                     // Common dialogs run a nested message loop. Freeze the
-                    // exported frame and rearm only after the dialog closes.
+                    // exported frame and reject nested keyboard commands.
+                    state->fileDialogActive = true;
                     DisarmAnimation(hwnd, *state);
                     SaveCopy(hwnd, *state);
+                    state->fileDialogActive = false;
                     if (IsWindow(hwnd))
                         ArmAnimation(hwnd, *state);
                     return 0;
