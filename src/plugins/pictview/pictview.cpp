@@ -85,14 +85,14 @@ namespace
 {
 // Publish the WIC options together for the viewer and thumbnail threads.
 constexpr std::uint64_t kIgnoreEmbeddedThumbnail = 1ULL << 32;
-constexpr std::uint64_t kAutoRotateJpeg = 1ULL << 33;
-std::atomic<std::uint64_t> wicOptions{PV_MAX_IMG_SIZE_TO_THUMBNAIL | kAutoRotateJpeg};
+constexpr std::uint64_t kAutoRotate = 1ULL << 33;
+std::atomic<std::uint64_t> wicOptions{PV_MAX_IMG_SIZE_TO_THUMBNAIL | kAutoRotate};
 
 void PublishWicOptions() noexcept
 {
     wicOptions.store(static_cast<std::uint64_t>(G.MaxThumbImgSize) |
                          (G.IgnoreThumbnails ? kIgnoreEmbeddedThumbnail : 0ULL) |
-                         (G.AutoRotate ? kAutoRotateJpeg : 0ULL),
+                         (G.AutoRotate ? kAutoRotate : 0ULL),
                      std::memory_order_relaxed);
 }
 }
@@ -1473,7 +1473,7 @@ protected:
     UINT ShowCmd;
     BOOL AlwaysOnTop;
     BOOL ReturnLock;
-    bool AutoRotateJpeg;
+    bool AutoRotate;
 
     HANDLE Continue; // once the following return values are filled, this event switches to "signaled"
     HANDLE* Lock;
@@ -1500,7 +1500,7 @@ public:
         ShowCmd = showCmd;
         AlwaysOnTop = alwaysOnTop;
         ReturnLock = returnLock;
-        AutoRotateJpeg = (wicOptions.load(std::memory_order_relaxed) & kAutoRotateJpeg) != 0;
+        AutoRotate = (wicOptions.load(std::memory_order_relaxed) & kAutoRotate) != 0;
 
         Continue = contEvent;
         Lock = lock;
@@ -1651,11 +1651,11 @@ unsigned CViewerThread::Body()
         return pictview::wic::RunNativeViewerW(
             WideName.c_str(), DLLInstance, Left, Top, Width, Height,
             ShowCmd, AlwaysOnTop, ReturnLock, Lock, LockOwner,
-            Continue, Success, RegisterWicViewer, UnregisterWicViewer, AutoRotateJpeg);
+            Continue, Success, RegisterWicViewer, UnregisterWicViewer, AutoRotate);
     return pictview::wic::RunNativeViewer(
         Name.c_str(), DLLInstance, Left, Top, Width, Height,
         ShowCmd, AlwaysOnTop, ReturnLock, Lock, LockOwner,
-        Continue, Success, RegisterWicViewer, UnregisterWicViewer, AutoRotateJpeg);
+        Continue, Success, RegisterWicViewer, UnregisterWicViewer, AutoRotate);
 }
 
 static BOOL StartPictViewViewer(LPCTSTR name, const WCHAR* wideName,

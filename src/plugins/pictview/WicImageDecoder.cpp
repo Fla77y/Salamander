@@ -32,25 +32,29 @@ bool ReadExifUnsigned(IWICMetadataQueryReader& reader, const wchar_t* name, UINT
     return valid;
 }
 
-WICBitmapTransformOptions GetJpegOrientation(IWICBitmapDecoder& decoder,
+WICBitmapTransformOptions GetExifOrientation(IWICBitmapDecoder& decoder,
                                              IWICBitmapFrameDecode& frame,
                                              UINT width, UINT height) noexcept
 {
     GUID format{};
     Microsoft::WRL::ComPtr<IWICMetadataQueryReader> reader;
-    if (FAILED(decoder.GetContainerFormat(&format)) || format != GUID_ContainerFormatJpeg ||
+    if (FAILED(decoder.GetContainerFormat(&format)) ||
+        (format != GUID_ContainerFormatJpeg && format != GUID_ContainerFormatTiff) ||
         FAILED(frame.GetMetadataQueryReader(reader.GetAddressOf())))
         return WICBitmapTransformRotate0;
 
+    const bool jpeg = format == GUID_ContainerFormatJpeg;
     UINT orientation = 0;
-    if (!ReadExifUnsigned(*reader.Get(), L"/app1/ifd/{ushort=274}", orientation) ||
+    if (!ReadExifUnsigned(*reader.Get(), jpeg ? L"/app1/ifd/{ushort=274}" : L"/ifd/{ushort=274}", orientation) ||
         orientation < 2 || orientation > 8)
         return WICBitmapTransformRotate0;
 
     // Keep the legacy guard against stale orientation after a crop or rotation.
     UINT exifWidth = 0, exifHeight = 0;
-    if (ReadExifUnsigned(*reader.Get(), L"/app1/ifd/exif/{ushort=40962}", exifWidth) &&
-        ReadExifUnsigned(*reader.Get(), L"/app1/ifd/exif/{ushort=40963}", exifHeight) &&
+    const wchar_t* widthTag = jpeg ? L"/app1/ifd/exif/{ushort=40962}" : L"/ifd/exif/{ushort=40962}";
+    const wchar_t* heightTag = jpeg ? L"/app1/ifd/exif/{ushort=40963}" : L"/ifd/exif/{ushort=40963}";
+    if (ReadExifUnsigned(*reader.Get(), widthTag, exifWidth) &&
+        ReadExifUnsigned(*reader.Get(), heightTag, exifHeight) &&
         (exifWidth != width || exifHeight != height || exifWidth < exifHeight))
         return WICBitmapTransformRotate0;
     switch (orientation)
@@ -69,7 +73,7 @@ WICBitmapTransformOptions GetJpegOrientation(IWICBitmapDecoder& decoder,
 
 HRESULT Decode(const wchar_t* path, UINT frameIndex, DecodedImage& image, UINT* frameCount,
                std::uint64_t maxPixels, bool preferEmbedded, bool* embedded,
-               ThumbnailCancel cancel, void* context, bool autoRotateJpeg)
+               ThumbnailCancel cancel, void* context, bool autoRotate)
 {
     const auto cancelled = [&](UINT rows = 0) noexcept {
         return cancel && cancel(context, rows);
@@ -158,9 +162,9 @@ HRESULT Decode(const wchar_t* path, UINT frameIndex, DecodedImage& image, UINT* 
 
     Microsoft::WRL::ComPtr<IWICBitmapFlipRotator> rotated;
     IWICBitmapSource* decodedSource = converter.Get();
-    if (autoRotateJpeg)
+    if (autoRotate)
     {
-        const auto orientation = GetJpegOrientation(*decoder.Get(), *frame.Get(), width, height);
+        const auto orientation = GetExifOrientation(*decoder.Get(), *frame.Get(), width, height);
         if (orientation != WICBitmapTransformRotate0)
         {
             hr = factory->CreateBitmapFlipRotator(rotated.GetAddressOf());
@@ -232,7 +236,7 @@ HRESULT Decode(const wchar_t* path, UINT frameIndex, DecodedImage& image, UINT* 
 } // namespace
 
 HRESULT DecodeFrame(const wchar_t* path, UINT frameIndex, DecodedImage& output,
-                    UINT* frameCount, bool autoRotateJpeg) noexcept
+                    UINT* frameCount, bool autoRotate) noexcept
 {
     output = {};
     if (frameCount)
@@ -244,7 +248,7 @@ HRESULT DecodeFrame(const wchar_t* path, UINT frameIndex, DecodedImage& output,
     {
         return Decode(path, frameIndex, output, frameCount,
                       (std::numeric_limits<std::uint64_t>::max)(), false, nullptr,
-                      nullptr, nullptr, autoRotateJpeg);
+                      nullptr, nullptr, autoRotate);
     }
     catch (const std::bad_alloc&)
     {

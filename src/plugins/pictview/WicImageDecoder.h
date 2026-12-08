@@ -43,7 +43,7 @@ HRESULT DecodeThumbnail(const wchar_t* path, DWORD maxMegapixels, bool preferEmb
 
 // Decode a selected frame with the same ownership, size and failure guarantees.
 // 'frameCount' receives the total count on success; nullptr is accepted.
-// The optional viewer policy applies EXIF orientation to JPEG frames only.
+// The optional viewer policy applies stored orientation to JPEG and TIFF frames.
 HRESULT DecodeFrame(const wchar_t* path, UINT frameIndex, DecodedImage& output,
-                    UINT* frameCount = nullptr, bool autoRotateJpeg = false) noexcept;
+                    UINT* frameCount = nullptr, bool autoRotate = false) noexcept;
 } // namespace pictview::wic

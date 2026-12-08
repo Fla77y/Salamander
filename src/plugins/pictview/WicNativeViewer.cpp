@@ -33,7 +33,7 @@ struct WindowState
     std::wstring path;
     UINT frame = 0;
     UINT frameCount = 0;
-    bool autoRotateJpeg = false;
+    bool autoRotate = false;
     bool fit = true;
     int zoom = 100;
     HANDLE closedEvent = nullptr; // caller owns this handle
@@ -46,7 +46,7 @@ bool LoadFrame(WindowState& state, UINT index)
 {
     DecodedImage next;
     UINT frameCount = 0;
-    if (FAILED(DecodeFrame(state.path.c_str(), index, next, &frameCount, state.autoRotateJpeg)))
+    if (FAILED(DecodeFrame(state.path.c_str(), index, next, &frameCount, state.autoRotate)))
         return false;
     std::vector<std::uint8_t> opaque;
     if (FAILED(PrepareOpaqueBgra(next, opaque)))
@@ -417,7 +417,7 @@ static unsigned RunNativeViewerImpl(const char* path, const wchar_t* widePath, H
                          BOOL returnLock, HANDLE* lock, BOOL* lockOwner,
                          HANDLE ready, BOOL* created,
                          void (*onOpen)(HWND), void (*onClose)(HWND),
-                         bool autoRotateJpeg) noexcept
+                         bool autoRotate) noexcept
 {
     if (!ready || !created)
         return 1;
@@ -448,7 +448,7 @@ static unsigned RunNativeViewerImpl(const char* path, const wchar_t* widePath, H
     try
     {
         WindowState state;
-        state.autoRotateJpeg = autoRotateJpeg;
+        state.autoRotate = autoRotate;
         if (widePath && *widePath)
             state.path.assign(widePath);
         else if (!ConvertSdkPath(path, state.path))
@@ -548,11 +548,11 @@ unsigned RunNativeViewer(const char* path, HINSTANCE instance,
                          BOOL returnLock, HANDLE* lock, BOOL* lockOwner,
                          HANDLE ready, BOOL* created,
                          void (*onOpen)(HWND), void (*onClose)(HWND),
-                         bool autoRotateJpeg) noexcept
+                         bool autoRotate) noexcept
 {
     return RunNativeViewerImpl(path, nullptr, instance, left, top, width, height,
                                showCommand, alwaysOnTop, returnLock, lock, lockOwner,
-                               ready, created, onOpen, onClose, autoRotateJpeg);
+                               ready, created, onOpen, onClose, autoRotate);
 }
 
 unsigned RunNativeViewerW(const wchar_t* path, HINSTANCE instance,
@@ -561,11 +561,11 @@ unsigned RunNativeViewerW(const wchar_t* path, HINSTANCE instance,
                           BOOL returnLock, HANDLE* lock, BOOL* lockOwner,
                           HANDLE ready, BOOL* created,
                           void (*onOpen)(HWND), void (*onClose)(HWND),
-                          bool autoRotateJpeg) noexcept
+                          bool autoRotate) noexcept
 {
     return RunNativeViewerImpl(nullptr, path, instance, left, top, width, height,
                                showCommand, alwaysOnTop, returnLock, lock, lockOwner,
-                               ready, created, onOpen, onClose, autoRotateJpeg);
+                               ready, created, onOpen, onClose, autoRotate);
 }
 
 void UnregisterNativeViewerClass(HINSTANCE instance) noexcept

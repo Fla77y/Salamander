@@ -351,8 +351,8 @@ bool WriteTwoFrameTiff(const std::wstring& path)
     return SUCCEEDED(encoder->Commit());
 }
 
-bool WriteOrientationJpeg(const std::wstring& path, USHORT orientation,
-                          UINT exifWidth = 0, UINT exifHeight = 0)
+bool WriteOrientationImage(const std::wstring& path, const GUID& container, USHORT orientation,
+                           UINT exifWidth = 0, UINT exifHeight = 0)
 {
     using Microsoft::WRL::ComPtr;
     ComPtr<IWICImagingFactory> factory;
@@ -363,7 +363,7 @@ bool WriteOrientationJpeg(const std::wstring& path, USHORT orientation,
                                 IID_PPV_ARGS(factory.GetAddressOf()))) ||
         FAILED(factory->CreateStream(stream.GetAddressOf())) ||
         FAILED(stream->InitializeFromFilename(path.c_str(), GENERIC_WRITE)) ||
-        FAILED(factory->CreateEncoder(GUID_ContainerFormatJpeg, nullptr, encoder.GetAddressOf())) ||
+        FAILED(factory->CreateEncoder(container, nullptr, encoder.GetAddressOf())) ||
         FAILED(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache)) ||
         FAILED(encoder->CreateNewFrame(frame.GetAddressOf(), nullptr)) ||
         FAILED(frame->Initialize(nullptr)) || FAILED(frame->SetSize(32, 16)))
@@ -374,9 +374,11 @@ bool WriteOrientationJpeg(const std::wstring& path, USHORT orientation,
     PROPVARIANT value{};
     value.vt = VT_UI2;
     value.uiVal = orientation;
+    const wchar_t* orientationTag = container == GUID_ContainerFormatJpeg
+        ? L"/app1/ifd/{ushort=274}" : L"/ifd/{ushort=274}";
     if (FAILED(frame->SetPixelFormat(&format)) || format != GUID_WICPixelFormat24bppBGR ||
         FAILED(frame->GetMetadataQueryWriter(metadata.GetAddressOf())) ||
-        FAILED(metadata->SetMetadataByName(L"/app1/ifd/{ushort=274}", &value)))
+        FAILED(metadata->SetMetadataByName(orientationTag, &value)))
         return false;
     if (exifWidth && exifHeight)
     {
@@ -417,7 +419,8 @@ bool TestJpegOrientation(const std::wstring& folder)
         const auto path = folder + L"\\oriented-" + std::to_wstring(orientation) + L".jpg";
         DecodedImage raw, oriented;
         const bool swapped = orientation >= 5 && orientation <= 8;
-        bool matches = Check(WriteOrientationJpeg(path, orientation), "JPEG with EXIF orientation fixture") &&
+        bool matches = Check(WriteOrientationImage(path, GUID_ContainerFormatJpeg, orientation),
+                             "JPEG with EXIF orientation fixture") &&
             SUCCEEDED(DecodeFrame(path.c_str(), 0, raw, nullptr, false)) && raw.width == 32 && raw.height == 16 &&
             SUCCEEDED(DecodeFrame(path.c_str(), 0, oriented, nullptr, true)) &&
             oriented.width == (swapped ? 16U : 32U) && oriented.height == (swapped ? 32U : 16U);
@@ -439,7 +442,7 @@ bool TestJpegOrientation(const std::wstring& folder)
     }
     const auto stalePath = folder + L"\\stale-orientation.jpg";
     DecodedImage raw, stale;
-    ok &= Check(WriteOrientationJpeg(stalePath, 6, 48, 16) &&
+    ok &= Check(WriteOrientationImage(stalePath, GUID_ContainerFormatJpeg, 6, 48, 16) &&
                 SUCCEEDED(DecodeFrame(stalePath.c_str(), 0, raw, nullptr, false)) &&
                 SUCCEEDED(DecodeFrame(stalePath.c_str(), 0, stale, nullptr, true)) &&
                 stale.width == raw.width && stale.height == raw.height && stale.bgra == raw.bgra,
@@ -447,6 +450,26 @@ bool TestJpegOrientation(const std::wstring& folder)
     DeleteFileW(stalePath.c_str());
     if (ok)
         std::puts("PASS: WIC JPEG orientation 1-8, stale dimensions, unknown tag and disabled policy");
+    return ok;
+}
+
+bool TestTiffOrientation(const std::wstring& folder)
+{
+    using namespace pictview::wic;
+    const auto path = folder + L"\\oriented.tiff";
+    DecodedImage raw, oriented;
+    const bool ok = Check(WriteOrientationImage(path, GUID_ContainerFormatTiff, 6),
+                          "TIFF with orientation fixture") &&
+        Check(SUCCEEDED(DecodeFrame(path.c_str(), 0, raw, nullptr, false)) &&
+              raw.width == 32 && raw.height == 16 && raw.bgra.size() >= 4 && raw.bgra[2] == 255,
+              "TIFF with AutoRotate disabled preserves stored geometry and top-left red") &&
+        Check(SUCCEEDED(DecodeFrame(path.c_str(), 0, oriented, nullptr, true)) &&
+              oriented.width == 16 && oriented.height == 32 && oriented.bgra.size() >= 4 &&
+              oriented.bgra[0] == 255 && oriented.bgra[1] == 0 && oriented.bgra[2] == 0,
+              "TIFF with AutoRotate enabled moves the bottom-left blue quadrant to top-left");
+    DeleteFileW(path.c_str());
+    if (ok)
+        std::puts("PASS: WIC TIFF orientation and disabled policy");
     return ok;
 }
 
@@ -527,7 +550,7 @@ bool Tests()
                 ok &= Check(SUCCEEDED(hr) && frames == 2 && result.width == 1 &&
                             result.height == 1 && result.bgra.size() == green.size() &&
                             std::equal(result.bgra.begin(), result.bgra.end(), green.begin()),
-                            "JPEG rotation option leaves the second TIFF frame unchanged");
+                            "AutoRotate leaves the untagged second TIFF frame unchanged");
             }
         }
     }
@@ -598,6 +621,7 @@ bool Tests()
     ok = TestThumbnailPolicy(folder) && ok;
     ok = TestThumbnailCancellation(folder) && ok;
     ok = TestJpegOrientation(folder) && ok;
+    ok = TestTiffOrientation(folder) && ok;
 
     DeleteFileW(imagePath.c_str());
     DeleteFileW(alphaPath.c_str());
