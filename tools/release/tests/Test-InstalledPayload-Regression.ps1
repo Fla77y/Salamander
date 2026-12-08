@@ -23,10 +23,16 @@ function Assert-Rejected {
     .SYNOPSIS
         Require invalid installed-content fixtures to fail.
     #>
-    param([Parameter(Mandatory)][string]$Reason)
+    param([Parameter(Mandatory)][string]$Reason,
+          [string]$PortablePath = $portable,
+          [string]$InstalledPath = $installed,
+          [string]$ExpectedMessage)
     $rejected = $false
-    try { & $validator -PortableDirectory $portable -InstalledDirectory $installed *> $null }
-    catch { $rejected = $true }
+    try { & $validator -PortableDirectory $PortablePath -InstalledDirectory $InstalledPath *> $null }
+    catch {
+        if ($ExpectedMessage -and $_.Exception.Message -notlike $ExpectedMessage) { throw }
+        $rejected = $true
+    }
     if (-not $rejected) { throw "Invalid installed payload accepted: $Reason" }
 }
 
@@ -41,6 +47,24 @@ try {
 
     # Act / Assert
     & $validator -PortableDirectory $portable -InstalledDirectory $installed
+
+    # Use two aliases of the otherwise valid inventories. Refusal must come
+    # from the root guard, not a byte mismatch elsewhere in the payload.
+    $portableAlias = Join-Path $root 'portable-alias'
+    $installedAlias = Join-Path $root 'installed-alias'
+    $createdAliases = [Collections.Generic.List[string]]::new()
+    try {
+        $null = New-Item -ItemType Junction -Path $portableAlias -Target $portable -ErrorAction Stop
+        $createdAliases.Add($portableAlias)
+        $null = New-Item -ItemType Junction -Path $installedAlias -Target $installed -ErrorAction Stop
+        $createdAliases.Add($installedAlias)
+        Assert-Rejected 'portable root is a junction' -PortablePath $portableAlias -ExpectedMessage 'Unsafe payload comparison root:*'
+        Assert-Rejected 'installed root is a junction' -InstalledPath $installedAlias -ExpectedMessage 'Unsafe payload comparison root:*'
+    }
+    finally {
+        # Delete only the junction entries, never recursively through them.
+        foreach ($alias in $createdAliases) { [IO.Directory]::Delete($alias, $false) }
+    }
 
     # Reproduce the reported mismatch between the PowerShell location and
     # the process current directory without touching any external files.

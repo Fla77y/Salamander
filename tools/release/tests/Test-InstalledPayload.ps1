@@ -30,9 +30,13 @@ if ($installedPath.Provider.Name -ne 'FileSystem') {
     throw 'InstalledDirectory must designate a file-system path.'
 }
 $installed = $installedPath.ProviderPath
-foreach ($directory in @($portable, $installed)) {
+foreach ($directory in @($PortableDirectory, $InstalledDirectory)) {
     if (-not (Test-Path -LiteralPath $directory -PathType Container)) {
         throw "Payload comparison directory is missing: $directory"
+    }
+    $item = Get-Item -LiteralPath $directory -Force -ErrorAction Stop
+    if ($item.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) {
+        throw "Unsafe payload comparison root: $directory"
     }
 }
 

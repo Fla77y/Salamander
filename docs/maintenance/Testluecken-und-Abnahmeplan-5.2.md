@@ -2245,6 +2245,8 @@ Technische Maßnahmen: [AUD-TEST-0001](Code-Audit-und-Massnahmenkatalog-5.2.md#a
 
 ### [ ] PKG-02 – Allowlist, Abhängigkeiten, Lizenzdateien (**P0**, TEILBELEGT)
 
+**08.12.2026 – Reparse-Punkte beim Vergleich installierter Paketdaten (AUD-PKG-0001, PKG-02/04; IMPLEMENTED_UNVERIFIED).** Die direkte Portable- oder Installationswurzel darf kein Reparse Point sein. Zwei isolierte Junction-Fälle nutzen die unveränderten gültigen Testdateien und verlangen die konkrete Wurzelablehnung. Bestehende Manager-/Registry-Zuordnung bleibt gültig. Windows-Lauf ausstehend.
+
 **08.12.2026 – Gemeinsamer geprüfter Release-Hashstand der öffentlichen und internen Paketmanifestdateien auf `57924d7a` synthetisch PASS.** Die unabhängige Release-Positivlistenprüfung bestand erneut. Installer-/VM-Gate offen.
 
 **08.12.2026 – Synthetische Release-Positivliste, Ursprungsabgleich, internes und öffentliches Prüfsummenmanifest auf `49fcba1f` PASS.** Paketlauf auf `91f2ca32` vor Staging blockiert, Installer-/VM-Gate offen.
