@@ -62,6 +62,8 @@ struct WindowState
     int pageWidth = 0, pageHeight = 0;
     int scrollX = 0, scrollY = 0;
     bool updatingLayout = false;
+    bool draggingImage = false;
+    POINT dragPosition{};
     HANDLE closedEvent = nullptr; // caller owns this handle
     void (*onClose)(HWND) = nullptr;
     bool registeredWithHost = false;
@@ -511,6 +513,62 @@ void StepZoom(HWND hwnd, WindowState& state, bool increase) noexcept
     }
 }
 
+// Set a full-width position without routing it through the 16-bit scroll
+// message payload. Both scrollbar and hand-tool movement use this contract.
+void SetImageScroll(HWND hwnd, WindowState& state, bool horizontal,
+                    std::int64_t next) noexcept
+{
+    const int extent = horizontal ? state.drawWidth : state.drawHeight;
+    const int page = horizontal ? state.pageWidth : state.pageHeight;
+    int& position = horizontal ? state.scrollX : state.scrollY;
+    if (page <= 0 || extent <= page)
+        return;
+    const int clamped = static_cast<int>(std::clamp(next, std::int64_t{0},
+        static_cast<std::int64_t>(extent - page)));
+    if (clamped == position)
+        return;
+    position = clamped;
+    SCROLLINFO info{};
+    info.cbSize = sizeof(info);
+    info.fMask = SIF_POS;
+    info.nPos = position;
+    SetScrollInfo(hwnd, horizontal ? SB_HORZ : SB_VERT, &info, TRUE);
+    InvalidateRect(hwnd, nullptr, FALSE);
+}
+
+// Match the legacy hand tool: a modifier click centers the clicked source
+// position at the next zoom level; an ordinary drag pans by pixel deltas.
+void ZoomAtPoint(HWND hwnd, WindowState& state, POINT point, bool increase) noexcept
+{
+    const int oldWidth = state.drawWidth, oldHeight = state.drawHeight;
+    if (oldWidth <= 0 || oldHeight <= 0)
+        return;
+    const auto sourceOffset = [](int coordinate, int extent, int page, int scroll)
+    {
+        const int origin = extent <= page ? (page - extent) / 2 : -scroll;
+        return std::clamp(static_cast<std::int64_t>(coordinate) - origin,
+                          std::int64_t{0}, static_cast<std::int64_t>(extent - 1));
+    };
+    const auto x = sourceOffset(point.x, oldWidth, state.pageWidth, state.scrollX);
+    const auto y = sourceOffset(point.y, oldHeight, state.pageHeight, state.scrollY);
+    const auto oldLayout = state.layout;
+    const int oldZoom = state.zoom;
+    StepZoom(hwnd, state, increase);
+    if (state.layout == oldLayout && state.zoom == oldZoom)
+        return;
+    SetImageScroll(hwnd, state, true,
+        x * state.drawWidth / oldWidth - state.pageWidth / 2);
+    SetImageScroll(hwnd, state, false,
+        y * state.drawHeight / oldHeight - state.pageHeight / 2);
+}
+
+void EndImageDrag(HWND hwnd, WindowState& state) noexcept
+{
+    state.draggingImage = false;
+    if (GetCapture() == hwnd)
+        ReleaseCapture();
+}
+
 void ScrollImage(HWND hwnd, WindowState& state, bool horizontal, UINT command) noexcept
 {
     const int extent = horizontal ? state.drawWidth : state.drawHeight;
@@ -546,18 +604,7 @@ void ScrollImage(HWND hwnd, WindowState& state, bool horizontal, UINT command) n
         return;
     default: return;
     }
-    const int clamped = static_cast<int>(std::clamp(next, std::int64_t{0},
-                                                   static_cast<std::int64_t>(limit)));
-    if (clamped != position)
-    {
-        position = clamped;
-        SCROLLINFO info{};
-        info.cbSize = sizeof(info);
-        info.fMask = SIF_POS;
-        info.nPos = position;
-        SetScrollInfo(hwnd, bar, &info, TRUE);
-        InvalidateRect(hwnd, nullptr, FALSE);
-    }
+    SetImageScroll(hwnd, state, horizontal, next);
 }
 
 // The candidate is complete before replacing displayed pixels. Reload keeps
@@ -961,6 +1008,70 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
             return 0;
         }
         break;
+    case WM_LBUTTONDOWN:
+        if (state)
+        {
+            POINT point{static_cast<short>(LOWORD(lParam)),
+                        static_cast<short>(HIWORD(lParam))};
+            const bool control = (wParam & MK_CONTROL) != 0;
+            const bool shift = (wParam & MK_SHIFT) != 0;
+            if (GetKeyState(VK_MENU) >= 0 && control != shift)
+                ZoomAtPoint(hwnd, *state, point, control);
+            else if ((state->drawWidth > state->pageWidth ||
+                      state->drawHeight > state->pageHeight) &&
+                     ClientToScreen(hwnd, &point))
+            {
+                state->dragPosition = point;
+                SetCapture(hwnd);
+                state->draggingImage = GetCapture() == hwnd;
+                if (state->draggingImage)
+                    SetCursor(LoadCursor(nullptr, IDC_HAND));
+            }
+            return 0;
+        }
+        break;
+    case WM_MOUSEMOVE:
+        if (state && state->draggingImage && GetCapture() == hwnd)
+        {
+            if (!(wParam & MK_LBUTTON))
+            {
+                EndImageDrag(hwnd, *state);
+                return 0;
+            }
+            POINT point{static_cast<short>(LOWORD(lParam)),
+                        static_cast<short>(HIWORD(lParam))};
+            if (ClientToScreen(hwnd, &point))
+            {
+                const auto dx = static_cast<std::int64_t>(point.x) - state->dragPosition.x;
+                const auto dy = static_cast<std::int64_t>(point.y) - state->dragPosition.y;
+                state->dragPosition = point;
+                SetImageScroll(hwnd, *state, true, state->scrollX - dx);
+                SetImageScroll(hwnd, *state, false, state->scrollY - dy);
+            }
+            return 0;
+        }
+        break;
+    case WM_LBUTTONUP:
+    case WM_CANCELMODE:
+        if (state && state->draggingImage)
+        {
+            EndImageDrag(hwnd, *state);
+            return 0;
+        }
+        break;
+    case WM_CAPTURECHANGED:
+        if (state)
+            state->draggingImage = false;
+        break;
+    case WM_SETCURSOR:
+        if (state && LOWORD(lParam) == HTCLIENT &&
+            (state->draggingImage || state->drawWidth > state->pageWidth ||
+             state->drawHeight > state->pageHeight))
+        {
+            SetCursor(LoadCursor(nullptr, IDC_HAND));
+            return TRUE;
+        }
+        break;
     case WM_LBUTTONDBLCLK:
         if (state && !(wParam & (MK_CONTROL | MK_SHIFT)))
         {
@@ -1006,13 +1117,24 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
             switch (wParam)
             {
             case VK_ESCAPE:
-                DestroyWindow(hwnd);
+                if (state->draggingImage)
+                    EndImageDrag(hwnd, *state);
+                else
+                    DestroyWindow(hwnd);
                 return 0;
             case VK_F11:
                 if ((lParam & (1L << 30)) == 0) // ignore key autorepeat
                     ToggleFullScreen(hwnd, *state);
                 return 0;
             case VK_ADD:
+                if (GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_SHIFT) >= 0)
+                {
+                    state->layout = ZoomLayout::Percent;
+                    state->zoom = kMaximumZoom;
+                    RefreshLayout(hwnd, *state);
+                    return 0;
+                }
+                [[fallthrough]];
             case VK_OEM_PLUS:
                 StepZoom(hwnd, *state, true);
                 return 0;
@@ -1075,6 +1197,8 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
             case VK_BACK:
                 if (state->navigation.navigate)
                 {
+                    if (state->draggingImage)
+                        return 0;
                     const bool shift = GetKeyState(VK_SHIFT) < 0;
                     const bool control = GetKeyState(VK_CONTROL) < 0;
                     NavigateImage(hwnd, *state, wParam == VK_BACK, shift && !control, control && !shift);
