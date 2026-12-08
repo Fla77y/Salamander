@@ -33,6 +33,16 @@ using ViewerColorProvider = NativeViewerColors (*)() noexcept;
 // Internal startup policy, mapped from the existing PictView registry option.
 enum class NativeViewerZoom { ShrinkToFit, ShrinkToWidth, Original, FullScreen };
 
+// The plugin supplies a thread-safe snapshot of the existing input policy.
+// Standalone callers without a provider retain native viewer defaults.
+struct NativeViewerInputPolicy
+{
+    bool pageScroll;
+    DWORD wheelLines;
+    DWORD wheelChars;
+};
+using ViewerInputPolicyProvider = NativeViewerInputPolicy (*)() noexcept;
+
 struct NativeViewerNavigation
 {
     SalamanderSdk::UnicodeViewerNavigateW navigate = nullptr;
@@ -51,7 +61,8 @@ unsigned RunNativeViewer(const char* path, HINSTANCE instance,
                          ViewerColorProvider readColors = nullptr,
                          UINT colorChangeMessage = 0,
                          NativeViewerZoom initialZoom = NativeViewerZoom::ShrinkToFit,
-                         NativeViewerNavigation navigation = {}) noexcept;
+                         NativeViewerNavigation navigation = {},
+                         ViewerInputPolicyProvider readInputPolicy = nullptr) noexcept;
 
 // Native SDK entry: retain the exact UTF-16 path, with the same HWND, ready
 // and lock contract as the legacy ANSI entry point.
@@ -65,5 +76,6 @@ unsigned RunNativeViewerW(const wchar_t* path, HINSTANCE instance,
                          ViewerColorProvider readColors = nullptr,
                          UINT colorChangeMessage = 0,
                          NativeViewerZoom initialZoom = NativeViewerZoom::ShrinkToFit,
-                         NativeViewerNavigation navigation = {}) noexcept;
+                         NativeViewerNavigation navigation = {},
+                         ViewerInputPolicyProvider readInputPolicy = nullptr) noexcept;
 } // namespace pictview::wic

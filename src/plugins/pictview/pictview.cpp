@@ -87,7 +87,8 @@ namespace
 constexpr std::uint64_t kIgnoreEmbeddedThumbnail = 1ULL << 32;
 constexpr std::uint64_t kAutoRotate = 1ULL << 33;
 constexpr unsigned kInitialZoomShift = 34;
-std::atomic<std::uint64_t> wicOptions{PV_MAX_IMG_SIZE_TO_THUMBNAIL | kAutoRotate};
+constexpr std::uint64_t kPageScroll = 1ULL << 36;
+std::atomic<std::uint64_t> wicOptions{PV_MAX_IMG_SIZE_TO_THUMBNAIL | kAutoRotate | kPageScroll};
 SRWLOCK wicColorsLock = SRWLOCK_INIT;
 pictview::wic::NativeViewerColors wicColors;
 
@@ -111,6 +112,14 @@ pictview::wic::NativeViewerColors ReadWicColors() noexcept
     return colors;
 }
 
+// Both mouse-wheel queries are documented as callable from viewer threads.
+pictview::wic::NativeViewerInputPolicy ReadWicInputPolicy() noexcept
+{
+    return {(wicOptions.load(std::memory_order_relaxed) & kPageScroll) != 0,
+            SalamanderGeneral->GetMouseWheelScrollLines(),
+            SalamanderGeneral->GetMouseWheelScrollChars()};
+}
+
 void PublishWicOptions() noexcept
 {
     using pictview::wic::NativeViewerZoom;
@@ -125,6 +134,7 @@ void PublishWicOptions() noexcept
     wicOptions.store(static_cast<std::uint64_t>(G.MaxThumbImgSize) |
                          (G.IgnoreThumbnails ? kIgnoreEmbeddedThumbnail : 0ULL) |
                          (G.AutoRotate ? kAutoRotate : 0ULL) |
+                         (G.PageDnUpScrolls ? kPageScroll : 0ULL) |
                          (static_cast<std::uint64_t>(initialZoom) << kInitialZoomShift),
                      std::memory_order_relaxed);
 }
@@ -1694,12 +1704,12 @@ unsigned CViewerThread::Body()
             WideName.c_str(), DLLInstance, Left, Top, Width, Height,
             ShowCmd, AlwaysOnTop, ReturnLock, Lock, LockOwner,
             Continue, Success, RegisterWicViewer, UnregisterWicViewer, AutoRotate,
-            ReadWicColors, WM_USER_VIEWERCFGCHNG, InitialZoom, Navigation);
+            ReadWicColors, WM_USER_VIEWERCFGCHNG, InitialZoom, Navigation, ReadWicInputPolicy);
     return pictview::wic::RunNativeViewer(
         Name.c_str(), DLLInstance, Left, Top, Width, Height,
         ShowCmd, AlwaysOnTop, ReturnLock, Lock, LockOwner,
         Continue, Success, RegisterWicViewer, UnregisterWicViewer, AutoRotate,
-            ReadWicColors, WM_USER_VIEWERCFGCHNG, InitialZoom, Navigation);
+            ReadWicColors, WM_USER_VIEWERCFGCHNG, InitialZoom, Navigation, ReadWicInputPolicy);
 }
 
 static BOOL StartPictViewViewer(LPCTSTR name, const WCHAR* wideName,

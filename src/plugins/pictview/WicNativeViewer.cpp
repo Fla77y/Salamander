@@ -44,6 +44,7 @@ struct WindowState
     UINT_PTR nextTimerId = 0;
     bool autoRotate = false;
     NativeViewerNavigation navigation;
+    ViewerInputPolicyProvider readInputPolicy = nullptr;
     NativeViewerColors colors;
     ViewerColorProvider readColors = nullptr;
     UINT colorChangeMessage = 0;
@@ -585,6 +586,47 @@ void NavigateImage(HWND hwnd, WindowState& state, bool previous,
     }
 }
 
+// Scroll one wheel gesture using the host's line/character preference.
+// Bound the number of messages by one viewport (as in the old renderer).
+void ScrollWheel(HWND hwnd, WindowState& state, bool horizontal,
+                 int delta, DWORD lines) noexcept
+{
+    if (!delta || !lines)
+        return;
+    const int page = horizontal ? state.pageWidth : state.pageHeight;
+    if (page <= 0)
+        return;
+    const UINT command = delta > 0 ? SB_LINEUP : SB_LINEDOWN;
+    if (lines == WHEEL_PAGESCROLL)
+    {
+        ScrollImage(hwnd, state, horizontal, delta > 0 ? SB_PAGEUP : SB_PAGEDOWN);
+        return;
+    }
+    const auto count = (std::min)(lines, static_cast<DWORD>((std::max)(1, page / 16)));
+    const auto distance = static_cast<std::int64_t>(delta > 0 ? delta : -delta) * count;
+    const auto steps = (distance + WHEEL_DELTA - 1) / WHEEL_DELTA;
+    for (std::int64_t i = 0; i < steps; ++i)
+    {
+        const int before = horizontal ? state.scrollX : state.scrollY;
+        ScrollImage(hwnd, state, horizontal, command);
+        if (before == (horizontal ? state.scrollX : state.scrollY))
+            break;
+    }
+}
+
+// Explicit frame navigation retains the image if decoding fails.
+void NavigateFrame(HWND hwnd, WindowState& state, bool previous, bool endpoint)
+{
+    StopAnimation(hwnd, state);
+    if (!state.frameCount)
+        return;
+    const UINT next = endpoint ? (previous ? 0 : state.frameCount - 1) :
+                      previous ? (state.frame > 0 ? state.frame - 1 : 0) :
+                      (state.frame < state.frameCount - 1 ? state.frame + 1 : state.frame);
+    if (next != state.frame && LoadFrame(state, next))
+        RefreshLayout(hwnd, state);
+}
+
 // Draws a decoded image without retaining any GDI resources between paints.
 void DrawImage(WindowState& state, HWND hwnd, HDC dc)
 {
@@ -810,9 +852,32 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
     case WM_MOUSEWHEEL:
         if (state)
         {
-            const short delta = GET_WHEEL_DELTA_WPARAM(wParam);
-            if (delta)
+            const int delta = GET_WHEEL_DELTA_WPARAM(wParam);
+            if (!delta)
+                return 0;
+            if (!state->readInputPolicy)
                 StepZoom(hwnd, *state, delta > 0);
+            else
+            {
+                const auto policy = state->readInputPolicy();
+                const UINT keys = GET_KEYSTATE_WPARAM(wParam);
+                if (keys & MK_SHIFT)
+                    ScrollWheel(hwnd, *state, true, delta, policy.wheelChars);
+                else if (keys & MK_CONTROL)
+                    StepZoom(hwnd, *state, delta > 0);
+                else if (policy.pageScroll)
+                    ScrollWheel(hwnd, *state, false, delta, policy.wheelLines);
+                else if (policy.wheelLines)
+                    NavigateImage(hwnd, *state, delta > 0, false, false);
+            }
+            return 0;
+        }
+        break;
+    case WM_MOUSEHWHEEL:
+        if (state && state->readInputPolicy)
+        {
+            ScrollWheel(hwnd, *state, true, -GET_WHEEL_DELTA_WPARAM(wParam),
+                        state->readInputPolicy().wheelChars);
             return 0;
         }
         break;
@@ -836,9 +901,29 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
             case VK_OEM_MINUS:
                 StepZoom(hwnd, *state, false);
                 return 0;
+            case VK_F5:
+            case VK_F6:
+            case VK_F7:
+                state->layout = wParam == VK_F5 ? ZoomLayout::Fit :
+                                wParam == VK_F6 ? ZoomLayout::Width : ZoomLayout::Percent;
+                state->zoom = kZoomScale;
+                RefreshLayout(hwnd, *state);
+                return 0;
+            case VK_HOME:
+            case VK_END:
+                if (GetKeyState(VK_CONTROL) < 0)
+                    NavigateFrame(hwnd, *state, wParam == VK_HOME, true);
+                else
+                    ScrollImage(hwnd, *state, true, GetKeyState(VK_SHIFT) < 0 ?
+                        (wParam == VK_HOME ? SB_TOP : SB_BOTTOM) :
+                        (wParam == VK_HOME ? SB_PAGEUP : SB_PAGEDOWN));
+                return 0;
             case VK_LEFT:
             case VK_RIGHT:
-                ScrollImage(hwnd, *state, true, wParam == VK_LEFT ? SB_LINEUP : SB_LINEDOWN);
+                if (GetKeyState(VK_CONTROL) < 0)
+                    NavigateFrame(hwnd, *state, wParam == VK_LEFT, false);
+                else
+                    ScrollImage(hwnd, *state, true, wParam == VK_LEFT ? SB_LINEUP : SB_LINEDOWN);
                 return 0;
             case VK_UP:
             case VK_DOWN:
@@ -857,15 +942,15 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
             case VK_NEXT:
             case VK_PRIOR:
             {
-                // Manual navigation must leave the selected frame stable.
-                StopAnimation(hwnd, *state);
-                const UINT next = wParam == VK_NEXT ? state->frame + 1 :
-                                  (state->frame > 0 ? state->frame - 1 : state->frame);
-                if (next < state->frameCount && next != state->frame &&
-                    LoadFrame(*state, next))
-                {
-                    RefreshLayout(hwnd, *state);
-                }
+                const bool previous = wParam == VK_PRIOR;
+                if (!state->readInputPolicy || GetKeyState(VK_CONTROL) < 0)
+                    NavigateFrame(hwnd, *state, previous, false);
+                else if (GetKeyState(VK_SHIFT) < 0)
+                    ScrollImage(hwnd, *state, false, previous ? SB_TOP : SB_BOTTOM);
+                else if (state->readInputPolicy().pageScroll)
+                    ScrollImage(hwnd, *state, false, previous ? SB_PAGEUP : SB_PAGEDOWN);
+                else
+                    NavigateImage(hwnd, *state, previous, false, false);
                 return 0;
             }
             case 'V':
@@ -1057,7 +1142,8 @@ static unsigned RunNativeViewerImpl(const char* path, const wchar_t* widePath, H
                          void (*onOpen)(HWND), void (*onClose)(HWND),
                          bool autoRotate, ViewerColorProvider readColors,
                          UINT colorChangeMessage, NativeViewerZoom initialZoom,
-                         NativeViewerNavigation navigation) noexcept
+                         NativeViewerNavigation navigation,
+                         ViewerInputPolicyProvider readInputPolicy) noexcept
 {
     if (!ready || !created)
         return 1;
@@ -1096,6 +1182,7 @@ static unsigned RunNativeViewerImpl(const char* path, const wchar_t* widePath, H
     {
         state.autoRotate = autoRotate;
         state.navigation = navigation;
+        state.readInputPolicy = readInputPolicy;
         if (initialZoom == NativeViewerZoom::ShrinkToWidth)
             state.layout = ZoomLayout::Width;
         else if (initialZoom == NativeViewerZoom::Original)
@@ -1212,12 +1299,13 @@ unsigned RunNativeViewer(const char* path, HINSTANCE instance,
                          void (*onOpen)(HWND), void (*onClose)(HWND),
                          bool autoRotate, ViewerColorProvider readColors,
                          UINT colorChangeMessage, NativeViewerZoom initialZoom,
-                         NativeViewerNavigation navigation) noexcept
+                         NativeViewerNavigation navigation,
+                         ViewerInputPolicyProvider readInputPolicy) noexcept
 {
     return RunNativeViewerImpl(path, nullptr, instance, left, top, width, height,
                                showCommand, alwaysOnTop, returnLock, lock, lockOwner,
                                ready, created, onOpen, onClose, autoRotate,
-                               readColors, colorChangeMessage, initialZoom, navigation);
+                               readColors, colorChangeMessage, initialZoom, navigation, readInputPolicy);
 }
 
 unsigned RunNativeViewerW(const wchar_t* path, HINSTANCE instance,
@@ -1228,12 +1316,13 @@ unsigned RunNativeViewerW(const wchar_t* path, HINSTANCE instance,
                           void (*onOpen)(HWND), void (*onClose)(HWND),
                           bool autoRotate, ViewerColorProvider readColors,
                          UINT colorChangeMessage, NativeViewerZoom initialZoom,
-                         NativeViewerNavigation navigation) noexcept
+                         NativeViewerNavigation navigation,
+                         ViewerInputPolicyProvider readInputPolicy) noexcept
 {
     return RunNativeViewerImpl(nullptr, path, instance, left, top, width, height,
                                showCommand, alwaysOnTop, returnLock, lock, lockOwner,
                                ready, created, onOpen, onClose, autoRotate,
-                               readColors, colorChangeMessage, initialZoom, navigation);
+                               readColors, colorChangeMessage, initialZoom, navigation, readInputPolicy);
 }
 
 void UnregisterNativeViewerClass(HINSTANCE instance) noexcept

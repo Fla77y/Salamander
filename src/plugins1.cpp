@@ -3909,6 +3909,10 @@ BOOL CPluginData::CanViewFile(const char* name)
     return ret;
 }
 
+BOOL WINAPI NavigatePluginViewerW(void* context, int sourceUID, int* index,
+                                  const WCHAR* current, BOOL previous, BOOL onlySelected,
+                                  WCHAR* result, DWORD capacity);
+
 BOOL CPluginData::ViewFile(const char* name, int left, int top, int width, int height,
                            UINT showCmd, BOOL alwaysOnTop, BOOL returnLock,
                            HANDLE* lock, BOOL* lockOwner, int enumFilesSourceUID,
@@ -3921,6 +3925,68 @@ BOOL CPluginData::ViewFile(const char* name, int left, int top, int width, int h
     if (InitDLL(MainWindow->HWindow)
         /*&& PluginIfaceForViewer.NotEmpty()*/) // unnecessary, because downgrade is impossible and InitDLL checks the interfaces
     {
+        // A regular disk/Find source can use the same W navigation as a
+        // Unicode-only file. Keep V1/SDK103-only plugins and cache opens on
+        // their original path. Never retry a V2 callback that has run.
+        if (!returnLock && name && *name && enumFilesSourceUID >= 0 &&
+            enumFilesCurrentIndex >= 0)
+        {
+            const auto query = reinterpret_cast<SalamanderSdk::QueryUnicodeViewer>(
+                GetProcAddress(DLL, SalamanderSdk::UnicodeViewerExportName));
+            if (query)
+            {
+                std::wstring extended;
+                try
+                {
+                    DWORD error = ERROR_SUCCESS;
+                    if (Salamander::TryMakeExtendedLengthPathFromAnsi(name, extended, error))
+                    {
+                        // The legacy dispatcher may have used a DOS short
+                        // name. Recover the actual long spelling before
+                        // handing its identity to the W enumerator.
+                        std::wstring exact(32768, L'\0');
+                        const DWORD length = GetLongPathNameW(extended.c_str(), exact.data(),
+                                                               static_cast<DWORD>(exact.size()));
+                        if (length && length < exact.size())
+                        {
+                            exact.resize(length);
+                            extended.swap(exact);
+                        }
+                        else
+                            extended.clear();
+                    }
+                }
+                catch (...)
+                {
+                    extended.clear();
+                }
+                if (!extended.empty())
+                {
+                    EnterPlugin();
+                    struct PluginCallScope
+                    {
+                        ~PluginCallScope() { LeavePlugin(); }
+                    } scope;
+                    try
+                    {
+                        SalamanderSdk::UnicodeViewerV2 extension{};
+                        if (SalamanderSdk::NegotiateUnicodeViewerV2(query, extension))
+                        {
+                            const SalamanderSdk::UnicodeViewerServicesV2 services{
+                                static_cast<DWORD>(sizeof(SalamanderSdk::UnicodeViewerServicesV2)),
+                                PluginIface.GetInterface(), NavigatePluginViewerW};
+                            return extension.ViewFileW(extended.c_str(), left, top, width, height,
+                                showCmd, alwaysOnTop, returnLock, lock, lockOwner, NULL,
+                                enumFilesSourceUID, enumFilesCurrentIndex, &services);
+                        }
+                    }
+                    catch (...)
+                    {
+                        return FALSE;
+                    }
+                }
+            }
+        }
         ret = PluginIfaceForViewer.ViewFile(name, left, top, width, height, showCmd, alwaysOnTop,
                                             returnLock, lock, lockOwner, NULL, enumFilesSourceUID,
                                             enumFilesCurrentIndex);
@@ -5514,10 +5580,6 @@ DWORD CPluginData::TryCanViewFileW(const WCHAR* name, BOOL& canView, DWORD* call
     LeavePlugin();
     return supported ? ERROR_SUCCESS : ERROR_REVISION_MISMATCH;
 }
-
-BOOL WINAPI NavigatePluginViewerW(void* context, int sourceUID, int* index,
-                                  const WCHAR* current, BOOL previous, BOOL onlySelected,
-                                  WCHAR* result, DWORD capacity);
 
 DWORD CPluginData::TryViewFileW(const WCHAR* name, int left, int top, int width, int height,
                                UINT showCmd, BOOL alwaysOnTop, BOOL returnLock,
