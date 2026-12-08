@@ -23,6 +23,7 @@ struct ImageColorDescription
 // Optional source information for the original properties dialog. Unknown
 // fields remain empty/zero; they never affect success of pixel decoding.
 // Fixed-size fields keep GIF canvas snapshots and image transformations cheap.
+enum class ImageExifKind { None, Jpeg, Tiff };
 struct ImageSourceDescription
 {
     wchar_t format[128]{};
@@ -32,6 +33,7 @@ struct ImageSourceDescription
     std::uint64_t fileBytes = 0;
     bool fileSizeKnown = false;
     bool uncompressed = false;
+    ImageExifKind exifKind = ImageExifKind::None;
 };
 
 // Top-down, unpremultiplied 32-bit BGRA pixels. Each row contains stride bytes.

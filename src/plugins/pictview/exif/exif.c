@@ -26,6 +26,8 @@ struct CEnumData
 {
     EXIFENUMPROC EnumFunc;
     LPARAM LParam;
+    BOOL Continue;
+    BOOL StopOnFailure;
 };
 
 BOOL WINAPI
@@ -47,20 +49,25 @@ static void
 show_entry(ExifEntry* entry, void* data)
 {
     struct CEnumData* enumData = (struct CEnumData*)data;
-    char value[256];
+    char value[256] = {0};
     ExifIfd ifd = exif_entry_get_ifd(entry);
 
-    enumData->EnumFunc(entry->tag,
+    if (!enumData->Continue)
+        return;
+    exif_entry_get_value(entry, value, sizeof(value));
+    value[sizeof(value) - 1] = 0;
+    if (!enumData->EnumFunc(entry->tag,
                        exif_tag_get_title_in_ifd(entry->tag, ifd),
                        exif_tag_get_description_in_ifd(entry->tag, ifd),
-                       exif_entry_get_value(entry, value, sizeof(value)),
-                       enumData->LParam);
+                       value, enumData->LParam) && enumData->StopOnFailure)
+        enumData->Continue = FALSE;
 }
 
 static void
 show_ifd(ExifContent* content, void* data)
 {
-    exif_content_foreach_entry(content, show_entry, data);
+    if (((struct CEnumData*)data)->Continue)
+        exif_content_foreach_entry(content, show_entry, data);
 }
 
 DWORD WINAPI
@@ -69,26 +76,23 @@ EXIFGetVersion()
     return EXIF_DLL_VERSION;
 }
 
-BOOL WINAPI
-EXIFGetInfo(const char* fileName, int dataLen, EXIFENUMPROC enumFunc, LPARAM lParam)
+// Takes ownership of the parsed data. Both filename entry points retain
+// the existing tag descriptions, maker-note IDs and callback ABI.
+static BOOL EnumerateExifData(ExifData* ed, EXIFENUMPROC enumFunc, LPARAM lParam, BOOL stopOnFailure)
 {
-    ExifData* ed;
     ExifMnoteData* md;
-
     struct CEnumData data;
     data.EnumFunc = enumFunc;
     data.LParam = lParam;
-
-    if (dataLen)
-    {
-        ed = exif_data_new_from_data(fileName, dataLen);
-    }
-    else
-    {
-        ed = exif_data_new_from_file(fileName);
-    }
+    data.Continue = TRUE;
+    data.StopOnFailure = stopOnFailure;
     if (ed == NULL)
         return FALSE;
+    if (!enumFunc)
+    {
+        exif_data_unref(ed);
+        return FALSE;
+    }
     md = exif_data_get_mnote_data(ed);
 
     exif_data_foreach_content(ed, show_ifd, &data);
@@ -99,10 +103,10 @@ EXIFGetInfo(const char* fileName, int dataLen, EXIFENUMPROC enumFunc, LPARAM lPa
         unsigned prevId = -1, cnt = 0x1000;
 
         c = exif_mnote_data_count(md);
-        for (i = 0; i < c; i++)
+        for (i = 0; data.Continue && i < c; i++)
         {
 
-            char val[256];
+            char val[256] = {0};
             const char* title;
 
             exif_mnote_data_get_value(md, i, val, sizeof(val));
@@ -125,13 +129,106 @@ EXIFGetInfo(const char* fileName, int dataLen, EXIFENUMPROC enumFunc, LPARAM lPa
                     prevId = id;
                 }
 
-                enumFunc(id, title, exif_mnote_data_get_description(md, i), val, lParam);
+                val[sizeof(val) - 1] = 0;
+                if (!enumFunc(id, title, exif_mnote_data_get_description(md, i), val, lParam) && stopOnFailure)
+                    data.Continue = FALSE;
             }
         }
     }
     exif_data_unref(ed);
+    return data.Continue;
+}
 
-    return TRUE;
+BOOL WINAPI
+EXIFGetInfo(const char* fileName, int dataLen, EXIFENUMPROC enumFunc, LPARAM lParam)
+{
+    ExifData* ed;
+    if (!fileName || dataLen < 0 || !enumFunc)
+        return FALSE;
+    ed = dataLen ? exif_data_new_from_data((const unsigned char*)fileName, (unsigned int)dataLen) :
+                   exif_data_new_from_file(fileName);
+    return EnumerateExifData(ed, enumFunc, lParam, FALSE);
+}
+
+// Unicode filename entry point. Keep the historical bounded TIFF prefix
+// and the same incremental JPEG/RAW parser; never pass a narrowed alias to
+// the library. Source access is read-only and the handle is always closed.
+BOOL WINAPI
+EXIFGetInfoW(const wchar_t* fileName, BOOL tiffLike, EXIFENUMPROC enumFunc, LPARAM lParam)
+{
+    ExifData* ed = NULL;
+    HANDLE file;
+    if (!fileName || !*fileName || !enumFunc)
+        return FALSE;
+    file = CreateFileW(fileName, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
+                       FILE_FLAG_SEQUENTIAL_SCAN, NULL);
+    if (file == INVALID_HANDLE_VALUE)
+        return FALSE;
+    if (tiffLike)
+    {
+        enum { PrefixLimit = 60000 };
+        static const unsigned char header[6] = {'E', 'x', 'i', 'f', 0, 0};
+        unsigned char* buffer = (unsigned char*)HeapAlloc(GetProcessHeap(), 0, PrefixLimit + sizeof(header));
+        DWORD length = 0;
+        if (buffer)
+        {
+            BOOL readOk = TRUE;
+            memcpy(buffer, header, sizeof(header));
+            while (length < PrefixLimit)
+            {
+                DWORD chunk = 0;
+                readOk = ReadFile(file, buffer + sizeof(header) + length, PrefixLimit - length, &chunk, NULL);
+                if (!readOk || !chunk)
+                    break;
+                length += chunk;
+            }
+            if (readOk && length >= 8)
+            {
+                // Olympus TIFF-like RAW signatures, without unaligned reads.
+                if (buffer[6] == 'I' && buffer[7] == 'I' &&
+                    buffer[8] == 'R' && (buffer[9] == 'O' || buffer[9] == 'S'))
+                {
+                    buffer[8] = 42;
+                    buffer[9] = 0;
+                }
+                if ((buffer[6] == 'I' && buffer[7] == 'I' && buffer[8] == 42 && buffer[9] == 0) ||
+                    (buffer[6] == 'M' && buffer[7] == 'M' && buffer[8] == 0 && buffer[9] == 42))
+                    ed = exif_data_new_from_data(buffer, length + (unsigned int)sizeof(header));
+            }
+            HeapFree(GetProcessHeap(), 0, buffer);
+        }
+    }
+    else
+    {
+        ExifLoader* loader = exif_loader_new();
+        if (loader)
+        {
+            unsigned char buffer[1024];
+            DWORD length;
+            BOOL readOk = TRUE, first = TRUE;
+            for (;;)
+            {
+                readOk = ReadFile(file, buffer, sizeof(buffer), &length, NULL);
+                if (!readOk || !length)
+                    break;
+                // The WIC JPEG path must not enter the RAW parser if the
+                // source was replaced by a different file after decoding.
+                if (first && (length < 2 || buffer[0] != 0xff || buffer[1] != 0xd8))
+                {
+                    readOk = FALSE;
+                    break;
+                }
+                first = FALSE;
+                if (!exif_loader_write(loader, buffer, length))
+                    break;
+            }
+            if (readOk && !first)
+                ed = exif_loader_get_data(loader);
+            exif_loader_unref(loader);
+        }
+    }
+    CloseHandle(file);
+    return EnumerateExifData(ed, enumFunc, lParam, TRUE);
 }
 
 // Loads exif data without forced fixup of entries

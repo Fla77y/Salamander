@@ -172,6 +172,20 @@ bool FormatWicPipette(bool hexadecimal, bool inImage, LONG x, LONG y,
 
 void ShowWicHistogram(HWND owner, DWORD (*data)[256], HWND* activeWindow) noexcept;
 
+void ShowWicExif(HWND owner, const wchar_t* path, bool tiffLike) noexcept
+{
+    try
+    {
+        if (InitEXIF(owner, FALSE))
+        {
+            CExifDialog dialog(owner, path, tiffLike);
+            if (dialog.PrepareWide() && IsWindow(owner))
+                dialog.Execute();
+        }
+    }
+    catch (...) {}
+}
+
 void ShowWicProperties(HWND owner, const pictview::wic::DecodedImage& image, UINT page,
                        UINT pageCount, bool animated, bool fileSource) noexcept
 {
@@ -205,7 +219,8 @@ pictview::wic::NativeViewerInputPolicy ReadWicInputPolicy() noexcept
             IDC_SELECT, IDS_TITLE, IDS_TITLE_MULTI, IDS_PLUGINNAME, IDS_NCOLORS_CMYK,
             IDS_CLIPBOARD_TITLE, FormatWicColorCount,
             IDC_PIPETA, TIP_WINDOW_CLASSNAME, (options & kPipetteHex) != 0, FormatWicPipette,
-            ShowWicHistogram, WM_USER_SETTINGCHANGE, ChooseWicZoom, ChooseWicPage, ShowWicProperties};
+            ShowWicHistogram, WM_USER_SETTINGCHANGE, ChooseWicZoom, ChooseWicPage,
+            ShowWicProperties, ShowWicExif};
 }
 
 void PublishWicOptions() noexcept
@@ -238,6 +253,7 @@ void GetWicThumbnailOptions(DWORD& maxMegapixels, bool& ignoreEmbedded) noexcept
 }
 TDirectArray<DWORD> ExifHighlights(20, 10);
 BOOL ExifGroupHighlights = FALSE;
+SRWLOCK ExifConfigurationLock = SRWLOCK_INIT;
 
 LPCTSTR CONFIG_VERSION = _T("Version");
 LPCTSTR CONFIG_SHRINK = _T("ShrinkToFit");
@@ -283,6 +299,7 @@ int PredefinedZooms[] = {/*625, 1250*/ 600, 1200, 2500, 5000, 7500, 10000, 12500
 CPVW32DLL PVW32DLL;
 
 HINSTANCE EXIFLibrary = NULL;
+static SRWLOCK ExifLoadLock = SRWLOCK_INIT;
 
 LRESULT CALLBACK ToolTipWindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 
@@ -965,28 +982,31 @@ void CPluginInterface::LoadConfiguration(HWND parent, HKEY regKey, CSalamanderRe
             G.SelectRatioY = 1;
         }
 
-        G.ExifDlgWidth = 520;
-        G.ExifDlgHeight = 440;
-        registry->GetValue(regKey, CONFIG_EXIFDLGWIDTH, REG_DWORD, &G.ExifDlgWidth, sizeof(DWORD));
-        registry->GetValue(regKey, CONFIG_EXIFDLGHEIGHT, REG_DWORD, &G.ExifDlgHeight, sizeof(DWORD));
-
+        int exifWidth = 520, exifHeight = 440;
+        BOOL grouped = FALSE;
+        registry->GetValue(regKey, CONFIG_EXIFDLGWIDTH, REG_DWORD, &exifWidth, sizeof(DWORD));
+        registry->GetValue(regKey, CONFIG_EXIFDLGHEIGHT, REG_DWORD, &exifHeight, sizeof(DWORD));
         InitGlobalGUIParameters();
-
-        registry->GetValue(regKey, CONFIG_EXIFGROUPHIGHLIGHTS, REG_DWORD, &ExifGroupHighlights, sizeof(DWORD));
-        TCHAR buf[5000];
-        registry->GetValue(regKey, CONFIG_EXIFHIGHLIGHTS, REG_SZ, buf, 5000);
-        LPTSTR p = _tcstok(buf, _T(","));
-        while (p != NULL)
+        registry->GetValue(regKey, CONFIG_EXIFGROUPHIGHLIGHTS, REG_DWORD, &grouped, sizeof(DWORD));
+        TCHAR buf[5000]{};
+        if (!registry->GetValue(regKey, CONFIG_EXIFHIGHLIGHTS, REG_SZ, buf, sizeof(buf)))
+            buf[0] = 0;
+        buf[SizeOf(buf) - 1] = 0;
+        AcquireSRWLockExclusive(&ExifConfigurationLock);
+        G.ExifDlgWidth = exifWidth;
+        G.ExifDlgHeight = exifHeight;
+        ExifGroupHighlights = grouped;
+        ExifHighlights.DetachMembers();
+        for (LPTSTR p = _tcstok(buf, _T(",")); p; p = _tcstok(NULL, _T(",")))
         {
-            int tag = _ttoi(p);
-            ExifHighlights.Add(tag);
+            ExifHighlights.Add(_tcstoul(p, NULL, 10));
             if (!ExifHighlights.IsGood())
             {
                 ExifHighlights.ResetState();
                 break;
             }
-            p = _tcstok(NULL, _T(","));
         }
+        ReleaseSRWLockExclusive(&ExifConfigurationLock);
 
         LoadHistory(registry, regKey, CONFIG_FILESHISTORY, G.FilesHistory, FILES_HISTORY_SIZE);
         LoadHistory(registry, regKey, CONFIG_DIRSHISTORY, G.DirsHistory, DIRS_HISTORY_SIZE);
@@ -1088,26 +1108,25 @@ void CPluginInterface::SaveConfiguration(HWND parent, HKEY regKey, CSalamanderRe
         registry->CloseKey(hSaveKey);
     }
 
-    registry->SetValue(regKey, CONFIG_EXIFDLGWIDTH, REG_DWORD, &G.ExifDlgWidth, sizeof(DWORD));
-    registry->SetValue(regKey, CONFIG_EXIFDLGHEIGHT, REG_DWORD, &G.ExifDlgHeight, sizeof(DWORD));
-
-    registry->SetValue(regKey, CONFIG_EXIFGROUPHIGHLIGHTS, REG_DWORD, &ExifGroupHighlights, sizeof(DWORD));
-    char buf[5000];
-    char* p = buf;
-    int i;
-    for (i = 0; i < ExifHighlights.Count; i++)
+    char buf[5000]{};
+    std::size_t used = 0;
+    AcquireSRWLockShared(&ExifConfigurationLock);
+    const int exifWidth = G.ExifDlgWidth, exifHeight = G.ExifDlgHeight;
+    const BOOL grouped = ExifGroupHighlights;
+    for (int tag = 0; tag < ExifHighlights.Count && sizeof(buf) - used >= 12; ++tag)
     {
-        p += sprintf(p, "%u", ExifHighlights[i]);
-        if (p - buf > 4950)
+        const int written = _snprintf_s(buf + used, sizeof(buf) - used, _TRUNCATE,
+                                       "%s%lu", tag ? "," : "", ExifHighlights[tag]);
+        if (written < 0)
             break;
-        if (i < ExifHighlights.Count - 1)
-        {
-            *p = ',';
-            p++;
-        }
+        used += static_cast<std::size_t>(written);
     }
-    *p = 0;
+    ReleaseSRWLockShared(&ExifConfigurationLock);
+    registry->SetValue(regKey, CONFIG_EXIFDLGWIDTH, REG_DWORD, &exifWidth, sizeof(DWORD));
+    registry->SetValue(regKey, CONFIG_EXIFDLGHEIGHT, REG_DWORD, &exifHeight, sizeof(DWORD));
+    registry->SetValue(regKey, CONFIG_EXIFGROUPHIGHLIGHTS, REG_DWORD, &grouped, sizeof(DWORD));
     registry->SetValue(regKey, CONFIG_EXIFHIGHLIGHTS, REG_SZ, buf, -1);
+    int i;
 
     SaveHistory(registry, regKey, CONFIG_FILESHISTORY, G.FilesHistory, FILES_HISTORY_SIZE);
     SaveHistory(registry, regKey, CONFIG_DIRSHISTORY, G.DirsHistory, DIRS_HISTORY_SIZE);
@@ -1557,43 +1576,130 @@ BOOL InitViewer(HWND hParentWnd)
     return TRUE;
 }
 
+namespace
+{
+std::wstring ExifResource(UINT id)
+{
+    LPWSTR text = nullptr;
+    const int length = LoadStringW(HLanguage, id, reinterpret_cast<LPWSTR>(&text), 0);
+    return length > 0 && text ? std::wstring(text, static_cast<std::size_t>(length)) : std::wstring{};
+}
+
+bool PrepareExifModulePath(std::wstring& path)
+{
+    if (path.size() >= MAX_PATH && path.compare(0, 4, L"\\\\?\\") != 0)
+    {
+        if (path.compare(0, 2, L"\\\\") == 0)
+            path = L"\\\\?\\UNC\\" + path.substr(2);
+        else if (path.size() >= 3 && path[1] == L':' && path[2] == L'\\')
+            path = L"\\\\?\\" + path;
+        else
+            return false;
+    }
+    return path.size() < 32767;
+}
+
+// Legacy debug/translation diagnostics may use ANSI only if identity
+// round-trips exactly. A nonrepresentable helper path never becomes an alias.
+bool ExifAnsiPath(const std::wstring& path, std::string& ansi)
+{
+    const bool utf8 = GetACP() == CP_UTF8;
+    BOOL usedDefault = FALSE;
+    const DWORD flags = utf8 ? WC_ERR_INVALID_CHARS : WC_NO_BEST_FIT_CHARS;
+    const int count = WideCharToMultiByte(CP_ACP, flags, path.c_str(), -1,
+        nullptr, 0, nullptr, utf8 ? nullptr : &usedDefault);
+    if (count <= 0 || usedDefault)
+        return false;
+    std::string bytes(static_cast<std::size_t>(count), '\0');
+    if (WideCharToMultiByte(CP_ACP, flags, path.c_str(), -1, bytes.data(), count,
+        nullptr, utf8 ? nullptr : &usedDefault) != count || usedDefault)
+        return false;
+    std::wstring check;
+    if (!pictview::wic::ConvertSdkPath(bytes.c_str(), check) || check != path)
+        return false;
+    ansi.swap(bytes);
+    return true;
+}
+}
+
 BOOL InitEXIF(HWND hParent, BOOL bSilent)
 {
-    if (EXIFLibrary != NULL)
-        return TRUE;
-
-    TCHAR path[MAX_PATH];
-    EXIFINITTRANSLATIONS initTransl;
-
-    GetModuleFileName(DLLInstance, path, SizeOf(path));
-    _tcscpy((LPTSTR)_tcsrchr(path, '\\') + 1, _T("exif.dll"));
-    EXIFLibrary = LoadLibrary(path); // load EXIF.DLL
-    if (EXIFLibrary == NULL)
+    std::wstring dllPath;
+    try
     {
-        if (!bSilent)
+        AcquireSRWLockExclusive(&ExifLoadLock);
+        struct Unlock { ~Unlock() { ReleaseSRWLockExclusive(&ExifLoadLock); } } unlock;
+        if (EXIFLibrary)
+            return TRUE;
+        std::vector<wchar_t> module(32768, L'\0');
+        const DWORD length = GetModuleFileNameW(DLLInstance, module.data(), static_cast<DWORD>(module.size()));
+        if (length && length < module.size())
         {
-            TCHAR errText[2 * MAX_PATH];
-            _stprintf(errText, LoadStr(IDS_LOADEXIF), path);
-            SalamanderGeneral->SalMessageBox(hParent, errText, LoadStr(IDS_PLUGINNAME),
-                                             MB_ICONEXCLAMATION | MB_OK);
+            std::wstring directory(module.data(), length);
+            const auto leaf = directory.find_last_of(L'\\');
+            if (leaf != std::wstring::npos)
+            {
+                directory.resize(leaf + 1);
+                dllPath = directory + L"exif.dll";
+                if (PrepareExifModulePath(dllPath))
+                {
+                    struct Module
+                    {
+                        HMODULE handle;
+                        ~Module() { if (handle) FreeLibrary(handle); }
+                    } candidate{LoadLibraryExW(dllPath.c_str(), nullptr,
+                        LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)};
+                    if (candidate.handle)
+                    {
+                        const auto name = ExifResource(IDS_EXIF_LOCALIZATION_FNAME);
+                        if (!name.empty() && name != L"ERROR LOADING STRING" && name != L"." && name != L".." &&
+                            name.find_first_of(L"\\/:") == std::wstring::npos)
+                        {
+                            auto translation = directory + L"lang\\exif\\" + name;
+                            if (PrepareExifModulePath(translation))
+                            {
+                                const auto initW = reinterpret_cast<EXIFINITTRANSLATIONSW>(
+                                    GetProcAddress(candidate.handle, "EXIFInitTranslationsW"));
+                                if (initW)
+                                    initW(translation.c_str());
+                                else
+                                {
+                                    const auto initA = reinterpret_cast<EXIFINITTRANSLATIONS>(
+                                        GetProcAddress(candidate.handle, "EXIFInitTranslations"));
+                                    std::string ansi;
+                                    if (initA && ExifAnsiPath(translation, ansi))
+                                        initA(ansi.c_str());
+                                }
+                            }
+                        }
+                        std::string debugName;
+                        if (ExifAnsiPath(dllPath, debugName))
+                            SalamanderDebug->AddModuleWithPossibleMemoryLeaks(debugName.c_str());
+                        EXIFLibrary = candidate.handle;
+                        candidate.handle = nullptr;
+                        return TRUE;
+                    }
+                }
+            }
         }
-        return FALSE;
     }
-    SalamanderDebug->AddModuleWithPossibleMemoryLeaks(path);
-    initTransl = (EXIFINITTRANSLATIONS)GetProcAddress(EXIFLibrary, "EXIFInitTranslations");
-    if (initTransl)
+    catch (...) {}
+    if (!bSilent)
     {
-        TCHAR name[32];
-
-        lstrcpyn(name, LoadStr(IDS_EXIF_LOCALIZATION_FNAME), SizeOf(name));
-        if (*name && _tcscmp(name, _T("ERROR LOADING STRING")))
+        try
         {
-            _stprintf((LPTSTR)_tcsrchr(path, '\\') + 1, _T("lang\\exif\\%s"), name);
-            initTransl(path);
+            auto message = ExifResource(IDS_LOADEXIF);
+            const auto marker = message.find(L"%s");
+            if (marker != std::wstring::npos)
+                message.replace(marker, 2, dllPath.empty() ? L"exif.dll" : dllPath);
+            else if (message.empty())
+                message = L"Could not load EXIF.DLL.";
+            const auto caption = ExifResource(IDS_PLUGINNAME);
+            MessageBoxW(hParent, message.c_str(), caption.c_str(), MB_ICONEXCLAMATION | MB_OK);
         }
+        catch (...) {}
     }
-
-    return TRUE;
+    return FALSE;
 }
 
 void ReleaseViewer()

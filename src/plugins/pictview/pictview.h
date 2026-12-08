@@ -178,6 +178,7 @@ typedef struct tagReadMemFuncData
 
 extern TDirectArray<DWORD> ExifHighlights;
 extern BOOL ExifGroupHighlights;
+extern SRWLOCK ExifConfigurationLock;
 extern class CPluginInterfaceForViewer InterfaceForViewer;
 
 typedef WORD TwoWords[2];

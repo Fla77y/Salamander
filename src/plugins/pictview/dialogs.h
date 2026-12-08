@@ -103,9 +103,11 @@ class CExifDialog : public CCommonDialog
 {
 protected:
     LPCTSTR FileName;
+    const wchar_t* WideFileName = nullptr;
     int Format; // PVF_xxx
     BOOL DisableNotification;
-    HWND HListView;
+    HWND HListView = nullptr;
+    bool LayoutReady = false;
     TDirectArray<CExifItem> Items;
     TDirectArray<DWORD> Highlights;
 
@@ -116,7 +118,10 @@ protected:
 
 public:
     CExifDialog(HWND hParent, LPCTSTR fileName, int format);
+    CExifDialog(HWND hParent, const wchar_t* fileName, bool tiffLike);
     ~CExifDialog();
+    bool PrepareWide();
+    INT_PTR Execute();
 
     BOOL AddItem(CExifItem* item);
 

@@ -182,6 +182,7 @@ ImageSourceDescription DescribeImageSource(IWICBitmapDecoder& decoder,
         {
             CopyProperty(result.format, L"JPEG");
             CopyProperty(result.compression, L"JPEG");
+            result.exifKind = ImageExifKind::Jpeg;
         }
         else if (format == GUID_ContainerFormatPng)
         {
@@ -194,7 +195,10 @@ ImageSourceDescription DescribeImageSource(IWICBitmapDecoder& decoder,
             CopyProperty(result.compression, L"LZW");
         }
         else if (format == GUID_ContainerFormatTiff)
+        {
             CopyProperty(result.format, L"TIFF");
+            result.exifKind = ImageExifKind::Tiff;
+        }
         else if (format == GUID_ContainerFormatIco)
             CopyProperty(result.format, L"ICO");
         else if (format == GUID_ContainerFormatWmp)

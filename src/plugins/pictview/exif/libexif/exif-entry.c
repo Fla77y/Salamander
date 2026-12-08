@@ -848,6 +848,8 @@ exif_entry_get_value (ExifEntry *e, char *val, unsigned int maxlen)
 	bindtextdomain (GETTEXT_PACKAGE, LOCALEDIR);
 
 	/* make sure the returned string is zero terminated */
+	if (!val || !maxlen)
+		return val;
 	memset (val, 0, maxlen);
 	maxlen--;
 	memset (b, 0, sizeof (b));
@@ -1356,7 +1358,7 @@ exif_entry_get_value (ExifEntry *e, char *val, unsigned int maxlen)
 	case EXIF_TAG_XP_SUBJECT:
 		/* Warning! The texts are converted from UTF16 to UTF8 */
 		/* FIXME: use iconv to convert into the locale encoding */
-		exif_convert_utf16_to_utf8(val, (unsigned short*)e->data, MIN(maxlen, e->size));
+		exif_convert_utf16_to_utf8(val, maxlen + 1, e->data, e->size);
 		break;
 
 	default:

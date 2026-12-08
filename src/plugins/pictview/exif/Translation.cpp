@@ -6,6 +6,8 @@
 #include <crtdbg.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <string.h>
+#include <limits.h>
 #include "exif.h"
 
 typedef struct tagTextPair
@@ -27,7 +29,7 @@ const char* TranslateText(const char* txt)
     int low, mid, hi, cmp;
     psTextPair pTexts = g_Translations.pTexts;
 
-    if (!pTexts || !txt)
+    if (!pTexts || !txt || !g_Translations.nItems)
     {
         return txt;
     }
@@ -76,87 +78,48 @@ void FreeTranslations(void)
 
 static char* GetRawStr(char* s)
 {
-    while (*s && (*s != '"'))
-        s++;
+    while (*s && *s != '"')
+        ++s;
     if (!*s)
-    { // no dbl quot.marks???
         return NULL;
-    }
-    char* s2 = ++s;
-    while (*s2 && (*s2 != '"'))
+    char* start = ++s;
+    char* out = start;
+    while (*s && *s != '"')
     {
-        if (*s2 == '\\')
+        char c = *s++;
+        if (c == '\\' && *s)
         {
-            switch (s2[1])
+            switch (*s)
             {
-            case '"':
-                strcpy(s2, s2++ + 1);
-                break;
-            case 'n':
-                strcpy(s2, s2 + 1);
-                s2[0] = '\n';
-                break;
-            case 'r':
-                strcpy(s2, s2 + 1);
-                s2[0] = '\r';
-                break;
-            default:
-                _ASSERTE((s2[1] == '"') || (s2[1] == 'n') || (s2[1] == 'r'));
+            case '"': c = '"'; ++s; break;
+            case '\\': c = '\\'; ++s; break;
+            case 'n': c = '\n'; ++s; break;
+            case 'r': c = '\r'; ++s; break;
+            case 't': c = '\t'; ++s; break;
+            default: break; // retain unknown escape literally
             }
         }
-        else
-            s2++;
+        *out++ = c;
     }
-    *s2 = 0;
-    return s;
+    *out = 0;
+    return start;
 }
 
 void WINAPI ConvertUTF8ToUCS2(const char* in, LPWSTR out)
 {
-    while (*in)
+    if (!out)
+        return;
+    if (!in)
     {
-        if (!(*in & 0x80))
-        {
-            *out++ = *in++;
-        }
-        else if ((*in & 0xe0) == 0xc0)
-        {
-            if (!in[1])
-            {
-                break; // incomplete 2-byte sequence
-            }
-            else if ((in[1] & 0xc0) != 0x80)
-            {
-                break; // not in UCS2
-            }
-            else
-            {
-                *out++ = (wchar_t)(((*in & 0x1f) << 6) | (in[1] & 0x3f));
-                in += 2;
-            }
-        }
-        else if ((*in & 0xf0) == 0xe0)
-        {
-            if (!in[1] || !in[2])
-            {
-                break; // incomplete 3-byte sequence
-            }
-            else if ((in[1] & 0xc0) != 0x80 || (in[2] & 0xc0) != 0x80)
-            {
-                break; // not in UCS2
-            }
-            else
-            {
-                *out++ = (wchar_t)(((*in & 0x0f) << 12) | ((in[1] & 0x3f) << 6) | (in[2] & 0x3f));
-                in += 3;
-            }
-        }
-        else
-        {
-            break; // not in UCS2
-        }
+        *out = 0;
+        return;
     }
-    *out = 0;
+    // Historical ABI requires an output buffer of at least strlen(in)+1
+    // UTF-16 units. A valid UTF-8 string can never exceed that bound.
+    const size_t size = strlen(in);
+    if (size >= INT_MAX || !MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+        in, -1, out, (int)size + 1))
+        *out = 0;
 }
 
 /* An excerpt from de.po
@@ -187,31 +150,26 @@ static int compare(const void* arg1, const void* arg2)
     return strcmp(l->orig, r->orig);
 }
 
-void WINAPI EXIFInitTranslations(LPCTSTR fname)
+static void InitTranslationsFromFile(FILE* f)
 {
-    FILE* f;
     char* buf;
     char *line, *orig, *transl;
     wchar_t translW[BUF_SIZE];
     eState state = TS_LookForID;
     int skipNext = 0;
 
+    if (!f)
+        return;
     buf = (char*)malloc(3 * BUF_SIZE);
     if (!buf)
     {
+        fclose(f);
         return;
     }
     line = buf;
     orig = buf + BUF_SIZE;
     transl = orig + BUF_SIZE;
     orig[0] = transl[0] = 0;
-    f = _tfopen(fname, _T("rt"));
-
-    if (!f)
-    {
-        free(buf);
-        return;
-    }
     while (!feof(f))
     {
         char* s;
@@ -255,7 +213,7 @@ void WINAPI EXIFInitTranslations(LPCTSTR fname)
                                 g_Translations.nItemsAlloced += ITEMS_ALLOCED_AT_A_TIME;
                             }
                         }
-                        if (g_Translations.nItems <= g_Translations.nItemsAlloced)
+                        if (g_Translations.nItems < g_Translations.nItemsAlloced)
                         {
                             psTextPair pTexts = g_Translations.pTexts + g_Translations.nItems++;
                             pTexts->orig = _strdup(orig);
@@ -295,7 +253,7 @@ void WINAPI EXIFInitTranslations(LPCTSTR fname)
                 {
                     // multiline translated text
                     _ASSERTE(BUF_SIZE - strlen(transl) > strlen(s));
-                    strncat(transl, s, BUF_SIZE - strlen(transl));
+                    strncat(transl, s, BUF_SIZE - strlen(transl) - 1);
                 }
             }
             break;
@@ -316,7 +274,7 @@ void WINAPI EXIFInitTranslations(LPCTSTR fname)
                 {
                     // multiline original text
                     _ASSERTE(BUF_SIZE - strlen(orig) > strlen(s));
-                    strncat(orig, s, BUF_SIZE - strlen(orig));
+                    strncat(orig, s, BUF_SIZE - strlen(orig) - 1);
                 }
             }
             break;
@@ -324,5 +282,18 @@ void WINAPI EXIFInitTranslations(LPCTSTR fname)
     }
     fclose(f);
     free(buf);
-    qsort(g_Translations.pTexts, g_Translations.nItems, sizeof(g_Translations.pTexts[0]), compare);
+    if (g_Translations.nItems > 1)
+        qsort(g_Translations.pTexts, g_Translations.nItems, sizeof(g_Translations.pTexts[0]), compare);
+}
+
+void WINAPI EXIFInitTranslations(LPCTSTR fname)
+{
+    if (fname)
+        InitTranslationsFromFile(_tfopen(fname, _T("rt")));
+}
+
+extern "C" void WINAPI EXIFInitTranslationsW(const wchar_t* fname)
+{
+    if (fname)
+        InitTranslationsFromFile(_wfopen(fname, L"rt"));
 }

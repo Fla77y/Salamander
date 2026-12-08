@@ -1390,6 +1390,22 @@ CExifDialog::CExifDialog(HWND hParent, LPCTSTR fileName, int format)
     Format = format;
 }
 
+CExifDialog::CExifDialog(HWND hParent, const wchar_t* fileName, bool tiffLike)
+    : CCommonDialog(HLanguage, DLG_IMGEXIF, DLG_IMGEXIF, hParent),
+      FileName(nullptr), WideFileName(fileName), Format(tiffLike ? PVF_TIFF : PVF_JPG),
+      DisableNotification(TRUE), Items(50, 20), Highlights(20, 10)
+{
+}
+
+INT_PTR CExifDialog::Execute()
+{
+    if (!WideFileName)
+        return CDialog::Execute();
+    Modal = TRUE;
+    return DialogBoxParamW(Modul, MAKEINTRESOURCEW(ResID), Parent,
+                           CDialog::CDialogProc, reinterpret_cast<LPARAM>(this));
+}
+
 CExifDialog::~CExifDialog()
 {
     int i;
@@ -1412,22 +1428,28 @@ BOOL CALLBACK ExifEnumProc(DWORD tagNum, const char* tagTitle, const char* tagDe
     CExifItem item;
 
     item.Tag = tagNum;
-    item.TagTitle = SalamanderGeneral->DupStr(tagTitle);
-    item.TagDescription = SalamanderGeneral->DupStr(tagDescription);
-    item.Value = SalamanderGeneral->DupStr(value);
-    if (item.TagTitle != NULL &&
-        item.TagDescription != NULL &&
-        item.Value != NULL)
-    {
-        return dlg->AddItem(&item);
-    }
+    item.TagTitle = SalamanderGeneral->DupStr(tagTitle ? tagTitle : "");
+    item.TagDescription = SalamanderGeneral->DupStr(tagDescription ? tagDescription : "");
+    item.Value = SalamanderGeneral->DupStr(value ? value : "");
+    if (item.TagTitle != NULL && item.TagDescription != NULL && item.Value != NULL &&
+        dlg->AddItem(&item))
+        return TRUE;
     if (item.TagTitle != NULL)
         SalamanderGeneral->Free(item.TagTitle);
     if (item.TagDescription != NULL)
         SalamanderGeneral->Free(item.TagDescription);
     if (item.Value != NULL)
         SalamanderGeneral->Free(item.Value);
-    return TRUE;
+    return FALSE;
+}
+
+bool CExifDialog::PrepareWide()
+{
+    if (!WideFileName || !EXIFLibrary)
+        return false;
+    const auto getInfo = reinterpret_cast<EXIFGETINFOW>(GetProcAddress(EXIFLibrary, "EXIFGetInfoW"));
+    return getInfo && getInfo(WideFileName, Format == PVF_TIFF, ExifEnumProc,
+                              reinterpret_cast<LPARAM>(this)) && Items.Count > 0;
 }
 
 BOOL CExifDialog::AddItem(CExifItem* item)
@@ -1528,13 +1550,15 @@ void CExifDialog::Transfer(CTransferInfo& ti)
 {
     if (ti.Type == ttDataFromWindow)
     {
+        const BOOL grouped = IsDlgButtonChecked(HWindow, IDC_IMGEXIF_GROUP) == BST_CHECKED;
+        AcquireSRWLockExclusive(&ExifConfigurationLock);
         ExifHighlights.DetachMembers();
-        int i;
-        for (i = 0; i < Highlights.Count; i++)
+        for (int i = 0; i < Highlights.Count; i++)
             ExifHighlights.Add(Highlights[i]);
         if (!ExifHighlights.IsGood())
             ExifHighlights.ResetState();
-        ExifGroupHighlights = IsDlgButtonChecked(HWindow, IDC_IMGEXIF_GROUP) == BST_CHECKED;
+        ExifGroupHighlights = grouped;
+        ReleaseSRWLockExclusive(&ExifConfigurationLock);
     }
 }
 
@@ -1561,29 +1585,20 @@ void CExifDialog::FillListView()
             {
                 // in the first phase (j==0) add highlighted items
                 // in the second phase (j==1) add non-highlighted items
-                LVITEM lvi;
+                LVITEM lvi{};
                 lvi.mask = LVIF_PARAM;
                 lvi.iItem = index;
                 lvi.iSubItem = 0;
                 lvi.lParam = i;
-                ListView_InsertItem(HListView, &lvi);
+                if (ListView_InsertItem(HListView, &lvi) < 0)
+                    continue;
                 ListView_SetItemTextA(HListView, index, 0, item->TagTitle);
                 if ((item->Tag >= EXIF_TAG_XP_TITLE) && (item->Tag <= EXIF_TAG_XP_SUBJECT))
                 {
-                    wchar_t translW[1024];
-                    static CONVERTUTF8TOUCS2 ConvertUTF8ToUCS2 = NULL;
-
-                    if (!ConvertUTF8ToUCS2)
-                    {
-                        ConvertUTF8ToUCS2 = (CONVERTUTF8TOUCS2)GetProcAddress(EXIFLibrary, "ConvertUTF8ToUCS2");
-                    }
-                    if (ConvertUTF8ToUCS2)
-                    {
-                        ConvertUTF8ToUCS2(item->Value, translW);
-                        // Note: MBCS is never longer than UTF8 representation -> result always fits & is NULL-terminated
-                        //              WideCharToMultiByte(CP_ACP, 0, translW, -1, transl, BUF_SIZE, NULL, NULL);
+                    wchar_t translW[256]{};
+                    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, item->Value, -1,
+                                            translW, SizeOf(translW)) > 0)
                         ListView_SetItemTextW(HListView, index, 1, translW);
-                    }
                 }
                 else
                 {
@@ -1599,10 +1614,14 @@ void CExifDialog::FillListView()
         }
     }
 
-    DWORD state = LVIS_SELECTED | LVIS_FOCUSED;
-    ListView_SetItemState(HListView, focusIndex, state, state);
-    ListView_EnsureVisible(HListView, focusIndex, FALSE);
-
+    EnableWindow(GetDlgItem(HWindow, IDC_IMGEXIF_HIGHLIGHT), index > 0);
+    EnableWindow(GetDlgItem(HWindow, IDC_IMGEXIF_COPY), index > 0);
+    if (index > 0)
+    {
+        DWORD state = LVIS_SELECTED | LVIS_FOCUSED;
+        ListView_SetItemState(HListView, focusIndex, state, state);
+        ListView_EnsureVisible(HListView, focusIndex, FALSE);
+    }
     SendMessage(HListView, WM_SETREDRAW, TRUE, 0);
 }
 
@@ -1611,11 +1630,12 @@ LPARAM CExifDialog::GetFocusedItemLParam()
     int index = ListView_GetNextItem(HListView, -1, LVNI_FOCUSED);
     if (index < 0 || index >= Items.Count)
         return -1;
-    LVITEM lvi;
+    LVITEM lvi{};
     lvi.mask = LVIF_PARAM;
     lvi.iItem = index;
     lvi.iSubItem = 0;
-    ListView_GetItem(HListView, &lvi);
+    if (!ListView_GetItem(HListView, &lvi) || lvi.lParam < 0 || lvi.lParam >= Items.Count)
+        return -1;
     return lvi.lParam;
 }
 
@@ -1737,13 +1757,15 @@ CExifDialog::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
     {
         DisableNotification = TRUE;
 
-        CALL_STACK_MESSAGE2("EXIFGetInfo() %s", FileName);
-        CheckDlgButton(HWindow, IDC_IMGEXIF_GROUP, ExifGroupHighlights);
-        int i;
-        for (i = 0; i < ExifHighlights.Count; i++)
+        AcquireSRWLockShared(&ExifConfigurationLock);
+        const BOOL grouped = ExifGroupHighlights;
+        const int savedWidth = G.ExifDlgWidth, savedHeight = G.ExifDlgHeight;
+        for (int i = 0; i < ExifHighlights.Count; i++)
             Highlights.Add(ExifHighlights[i]);
         if (!Highlights.IsGood())
             Highlights.ResetState();
+        ReleaseSRWLockShared(&ExifConfigurationLock);
+        CheckDlgButton(HWindow, IDC_IMGEXIF_GROUP, grouped);
 
         HListView = GetDlgItem(HWindow, IDC_IMGEXIF_LIST);
         DWORD exFlags = LVS_EX_FULLROWSELECT;
@@ -1753,13 +1775,21 @@ CExifDialog::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
         InitListView();
 
         InitLayout(ids, 6, 5);
-        if (G.ExifDlgWidth < MinX)
-            G.ExifDlgWidth = MinX;
-        if (G.ExifDlgHeight < MinY)
-            G.ExifDlgHeight = MinY;
-        SetWindowPos(HWindow, NULL, 0, 0, G.ExifDlgWidth, G.ExifDlgHeight, SWP_NOZORDER | SWP_NOMOVE);
+        LayoutReady = true;
+        SetWindowPos(HWindow, NULL, 0, 0, (std::max)(savedWidth, MinX),
+                     (std::max)(savedHeight, MinY), SWP_NOZORDER | SWP_NOMOVE);
         SalamanderGeneral->MultiMonCenterWindow(HWindow, Parent, TRUE);
 
+        if (WideFileName)
+        {
+            // PrepareWide has already enumerated the exact W source before
+            // entering this dialog, including the empty/failed-file check.
+            DisableNotification = FALSE;
+            FillListView();
+            ListView_SetColumnWidth(HListView, 0, LVSCW_AUTOSIZE);
+            ListView_SetColumnWidth(HListView, 1, LVSCW_AUTOSIZE_USEHEADER);
+            break;
+        }
         EXIFGETVERSION getVer = (EXIFGETVERSION)GetProcAddress(EXIFLibrary, "EXIFGetVersion");
         EXIFGETINFO getInfo = (EXIFGETINFO)GetProcAddress(EXIFLibrary, "EXIFGetInfo");
         if (getVer != NULL && getInfo != NULL)
@@ -1818,12 +1848,15 @@ CExifDialog::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
 
     case WM_SIZE:
     {
-        RecalcLayout(LOWORD(lParam), HIWORD(lParam), ids, 6, 5);
+        if (LayoutReady)
+            RecalcLayout(LOWORD(lParam), HIWORD(lParam), ids, 6, 5);
         break;
     }
 
     case WM_SIZING:
     {
+        if (!LayoutReady)
+            break;
         RECT* lprc = (RECT*)lParam;
         SIZE size = {lprc->right - lprc->left, lprc->bottom - lprc->top};
         if (size.cx < MinX)
@@ -1857,16 +1890,31 @@ CExifDialog::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
 
             case IDC_IMGEXIF_HIGHLIGHT:
             {
-                ToggleHighlight(Items[(int)GetFocusedItemLParam()].Tag);
-                BOOL grouped = IsDlgButtonChecked(HWindow, IDC_IMGEXIF_GROUP) == BST_CHECKED;
-                FillListView();
+                const auto index = GetFocusedItemLParam();
+                if (index >= 0)
+                {
+                    ToggleHighlight(Items[static_cast<int>(index)].Tag);
+                    FillListView();
+                }
                 return 0;
             }
 
             case IDC_IMGEXIF_COPY:
             {
-                const char* text = Items[(int)GetFocusedItemLParam()].Value;
-                SalamanderGeneral->CopyTextToClipboard(text, (int)strlen(text), FALSE, HWindow);
+                const auto index = GetFocusedItemLParam();
+                if (index < 0)
+                    return 0;
+                const auto& item = Items[static_cast<int>(index)];
+                if (item.Tag >= EXIF_TAG_XP_TITLE && item.Tag <= EXIF_TAG_XP_SUBJECT)
+                {
+                    wchar_t wide[256]{};
+                    const int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, item.Value,
+                                                            -1, wide, SizeOf(wide));
+                    if (length > 0)
+                        SalamanderGeneral->CopyTextToClipboardW(wide, length - 1, FALSE, HWindow);
+                }
+                else
+                    SalamanderGeneral->CopyTextToClipboard(item.Value, (int)strlen(item.Value), FALSE, HWindow);
                 return 0;
             }
             }
@@ -1903,7 +1951,9 @@ CExifDialog::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
                 if (cd->nmcd.dwDrawStage == (CDDS_ITEMPREPAINT | CDDS_SUBITEM))
                 {
                     // cd->iSubItem == 1 &&
-                    if (GetHighlightIndex(Items[(int)cd->nmcd.lItemlParam].Tag) != -1)
+                    const auto index = cd->nmcd.lItemlParam;
+                    if (index >= 0 && index < Items.Count &&
+                        GetHighlightIndex(Items[static_cast<int>(index)].Tag) != -1)
                     {
                         cd->clrTextBk = RGB(255, 255, 0);
                         SetWindowLongPtr(HWindow, DWLP_MSGRESULT, CDRF_NEWFONT);
@@ -1963,10 +2013,14 @@ CExifDialog::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
 
     case WM_DESTROY:
     {
-        RECT rc;
-        GetWindowRect(HWindow, &rc);
-        G.ExifDlgWidth = rc.right - rc.left;
-        G.ExifDlgHeight = rc.bottom - rc.top;
+        RECT rc{};
+        if (LayoutReady && GetWindowRect(HWindow, &rc))
+        {
+            AcquireSRWLockExclusive(&ExifConfigurationLock);
+            G.ExifDlgWidth = rc.right - rc.left;
+            G.ExifDlgHeight = rc.bottom - rc.top;
+            ReleaseSRWLockExclusive(&ExifConfigurationLock);
+        }
         break;
     }
     }

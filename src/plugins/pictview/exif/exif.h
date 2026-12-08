@@ -7,9 +7,10 @@
 
 // EXIF_DLL_VERSION: increase it for each newly released EXIF.DLL
 // Version 6: 2007.05.15: ConvertUTF8ToUCS2 is exported
+// Version 9: additive UTF-16 file and translation entry points
 
 // NOTE: the version also needs to be increased in the exif.def file
-#define EXIF_DLL_VERSION 8
+#define EXIF_DLL_VERSION 9
 
 #ifndef RC_INVOKED
 
@@ -37,6 +38,13 @@ typedef BOOL(WINAPI* EXIFGETINFO)(const char* fileName,
                                   int dataLen,
                                   EXIFENUMPROC enumFunc,
                                   LPARAM lParam);
+
+// Additive Unicode filename export: JPEG stream or TIFF-like prefix.
+// A FALSE callback stops enumeration; the legacy ANSI/memory export retains
+// its original callback and return semantics.
+typedef BOOL(WINAPI* EXIFGETINFOW)(const wchar_t* fileName, BOOL tiffLike,
+                                  EXIFENUMPROC enumFunc, LPARAM lParam);
+typedef void(WINAPI* EXIFINITTRANSLATIONSW)(const wchar_t* fname);
 
 typedef BOOL(WINAPI* EXIFREPLACETHUMBNAIL)(char* fileName, char* newFile,
                                            unsigned char* pData, int size);

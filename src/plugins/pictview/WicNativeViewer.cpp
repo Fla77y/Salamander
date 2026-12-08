@@ -1547,6 +1547,28 @@ void ShowProperties(HWND hwnd, WindowState& state) noexcept
         ArmAnimation(hwnd, state);
 }
 
+// The EXIF dialog reads only the original exact source path. Clipboard
+// images and formats not supported by the historical parser have no entry.
+void ShowExif(HWND hwnd, WindowState& state) noexcept
+{
+    const auto kind = state.image.source.exifKind;
+    if (!state.readInputPolicy || state.fileDialogActive || !state.hasFileSource ||
+        kind == ImageExifKind::None)
+        return;
+    const auto policy = state.readInputPolicy();
+    if (!policy.showExif)
+        return;
+    state.fileDialogActive = true;
+    HidePipette(state);
+    if (state.draggingImage)
+        EndImageDrag(hwnd, state);
+    DisarmAnimation(hwnd, state);
+    policy.showExif(hwnd, state.path.c_str(), kind == ImageExifKind::Tiff);
+    state.fileDialogActive = false;
+    if (IsWindow(hwnd))
+        ArmAnimation(hwnd, state);
+}
+
 // Use the original localized zoom/page dialogs through the plugin policy.
 // A nested dialog may dispatch close/configuration messages, but cannot
 // navigate or mutate the current frame through queued input or animation.
@@ -2102,6 +2124,11 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                 [[fallthrough]];
             case VK_OEM_PLUS:
                 StepZoom(hwnd, *state, true);
+                return 0;
+            case 'E':
+                if (GetKeyState(VK_CONTROL) >= 0 && GetKeyState(VK_SHIFT) >= 0 &&
+                    (lParam & (1L << 30)) == 0)
+                    ShowExif(hwnd, *state);
                 return 0;
             case VK_F3:
             case 'I':

@@ -213,41 +213,51 @@ exif_set_srational (unsigned char *buf, ExifByteOrder order,
 	exif_set_slong (buf + 4, order, value.denominator);
 }
 
-/*! This function converts rather UCS-2LE than UTF-16 to UTF-8.
- * It should really be replaced by iconv().
- */
+/* Convert the length-delimited little-endian XP metadata to UTF-8.
+ * Input and output have independent byte bounds. Preserve surrogate pairs
+ * and never emit a partial UTF-8 sequence or write past the terminator. */
 void
-exif_convert_utf16_to_utf8 (char *out, const unsigned short *in, int maxlen)
+exif_convert_utf16_to_utf8 (char *out, unsigned int out_size,
+                           const unsigned char *in, unsigned int in_size)
 {
-	if (maxlen <= 0) {
-		return;
-	}
-	while (*in) {
-		if (*in < 0x80) {
-			if (maxlen > 1) {
-				*out++ = (char)*in++;
-				maxlen--;
-			} else {
-				break;
-			}
-		} else if (*in < 0x800) {
-			if (maxlen > 2) {
-				*out++ = ((*in >> 6) & 0x1F) | 0xC0;
-				*out++ = (*in++ & 0x3F) | 0x80;
-				maxlen -= 2;
-			} else {
-				break;
-			}
-		} else {
-			if (maxlen > 2) {
-				*out++ = ((*in >> 12) & 0x0F) | 0xE0;
-				*out++ = ((*in >> 6) & 0x3F) | 0x80;
-				*out++ = (*in++ & 0x3F) | 0x80;
-				maxlen -= 3;
-			} else {
-				break;
-			}
-		}
-	}
-	*out = 0;
+    unsigned int pos = 0, used = 0;
+    if (!out || !out_size)
+        return;
+    if (!in) {
+        out[0] = 0;
+        return;
+    }
+    while (in_size - pos >= 2) {
+        unsigned int cp = in[pos] | ((unsigned int)in[pos + 1] << 8);
+        unsigned int bytes;
+        pos += 2;
+        if (!cp)
+            break;
+        if (cp >= 0xd800 && cp <= 0xdbff) {
+            unsigned int low;
+            if (in_size - pos < 2)
+                break;
+            low = in[pos] | ((unsigned int)in[pos + 1] << 8);
+            if (low < 0xdc00 || low > 0xdfff)
+                break;
+            pos += 2;
+            cp = 0x10000 + ((cp - 0xd800) << 10) + (low - 0xdc00);
+        } else if (cp >= 0xdc00 && cp <= 0xdfff) {
+            break;
+        }
+        bytes = cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
+        if (out_size - used <= bytes)
+            break;
+        if (bytes == 1)
+            out[used++] = (char)cp;
+        else {
+            unsigned int shift = 6 * (bytes - 1);
+            out[used++] = (char)((bytes == 2 ? 0xc0 : bytes == 3 ? 0xe0 : 0xf0) | (cp >> shift));
+            while (shift) {
+                shift -= 6;
+                out[used++] = (char)(0x80 | ((cp >> shift) & 0x3f));
+            }
+        }
+    }
+    out[used] = 0;
 }
