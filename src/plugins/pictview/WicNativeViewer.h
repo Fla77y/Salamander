@@ -29,6 +29,9 @@ struct NativeViewerColors
 };
 using ViewerColorProvider = NativeViewerColors (*)() noexcept;
 
+// Internal startup policy, mapped from the existing PictView registry option.
+enum class NativeViewerZoom { ShrinkToFit, ShrinkToWidth, Original, FullScreen };
+
 unsigned RunNativeViewer(const char* path, HINSTANCE instance,
                          int left, int top, int width, int height,
                          UINT showCommand, BOOL alwaysOnTop,
@@ -37,7 +40,8 @@ unsigned RunNativeViewer(const char* path, HINSTANCE instance,
                          void (*onOpen)(HWND), void (*onClose)(HWND),
                          bool autoRotate = false,
                          ViewerColorProvider readColors = nullptr,
-                         UINT colorChangeMessage = 0) noexcept;
+                         UINT colorChangeMessage = 0,
+                         NativeViewerZoom initialZoom = NativeViewerZoom::ShrinkToFit) noexcept;
 
 // Native SDK entry: retain the exact UTF-16 path, with the same HWND, ready
 // and lock contract as the legacy ANSI entry point.
@@ -49,5 +53,6 @@ unsigned RunNativeViewerW(const wchar_t* path, HINSTANCE instance,
                           void (*onOpen)(HWND), void (*onClose)(HWND),
                           bool autoRotate = false,
                          ViewerColorProvider readColors = nullptr,
-                         UINT colorChangeMessage = 0) noexcept;
+                         UINT colorChangeMessage = 0,
+                         NativeViewerZoom initialZoom = NativeViewerZoom::ShrinkToFit) noexcept;
 } // namespace pictview::wic

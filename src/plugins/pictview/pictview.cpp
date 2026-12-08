@@ -86,6 +86,7 @@ namespace
 // Publish the WIC options together for the viewer and thumbnail threads.
 constexpr std::uint64_t kIgnoreEmbeddedThumbnail = 1ULL << 32;
 constexpr std::uint64_t kAutoRotate = 1ULL << 33;
+constexpr unsigned kInitialZoomShift = 34;
 std::atomic<std::uint64_t> wicOptions{PV_MAX_IMG_SIZE_TO_THUMBNAIL | kAutoRotate};
 SRWLOCK wicColorsLock = SRWLOCK_INIT;
 pictview::wic::NativeViewerColors wicColors;
@@ -112,9 +113,19 @@ pictview::wic::NativeViewerColors ReadWicColors() noexcept
 
 void PublishWicOptions() noexcept
 {
+    using pictview::wic::NativeViewerZoom;
+    NativeViewerZoom initialZoom = NativeViewerZoom::ShrinkToFit;
+    switch (G.ZoomType)
+    {
+    case eShrinkToWidth: initialZoom = NativeViewerZoom::ShrinkToWidth; break;
+    case eZoomOriginal: initialZoom = NativeViewerZoom::Original; break;
+    case eZoomFullScreen: initialZoom = NativeViewerZoom::FullScreen; break;
+    default: break;
+    }
     wicOptions.store(static_cast<std::uint64_t>(G.MaxThumbImgSize) |
                          (G.IgnoreThumbnails ? kIgnoreEmbeddedThumbnail : 0ULL) |
-                         (G.AutoRotate ? kAutoRotate : 0ULL),
+                         (G.AutoRotate ? kAutoRotate : 0ULL) |
+                         (static_cast<std::uint64_t>(initialZoom) << kInitialZoomShift),
                      std::memory_order_relaxed);
 }
 }
@@ -1498,6 +1509,7 @@ protected:
     BOOL AlwaysOnTop;
     BOOL ReturnLock;
     bool AutoRotate;
+    pictview::wic::NativeViewerZoom InitialZoom;
 
     HANDLE Continue; // once the following return values are filled, this event switches to "signaled"
     HANDLE* Lock;
@@ -1524,7 +1536,9 @@ public:
         ShowCmd = showCmd;
         AlwaysOnTop = alwaysOnTop;
         ReturnLock = returnLock;
-        AutoRotate = (wicOptions.load(std::memory_order_relaxed) & kAutoRotate) != 0;
+        const auto options = wicOptions.load(std::memory_order_relaxed);
+        AutoRotate = (options & kAutoRotate) != 0;
+        InitialZoom = static_cast<pictview::wic::NativeViewerZoom>((options >> kInitialZoomShift) & 3ULL);
 
         Continue = contEvent;
         Lock = lock;
@@ -1676,12 +1690,12 @@ unsigned CViewerThread::Body()
             WideName.c_str(), DLLInstance, Left, Top, Width, Height,
             ShowCmd, AlwaysOnTop, ReturnLock, Lock, LockOwner,
             Continue, Success, RegisterWicViewer, UnregisterWicViewer, AutoRotate,
-            ReadWicColors, WM_USER_VIEWERCFGCHNG);
+            ReadWicColors, WM_USER_VIEWERCFGCHNG, InitialZoom);
     return pictview::wic::RunNativeViewer(
         Name.c_str(), DLLInstance, Left, Top, Width, Height,
         ShowCmd, AlwaysOnTop, ReturnLock, Lock, LockOwner,
         Continue, Success, RegisterWicViewer, UnregisterWicViewer, AutoRotate,
-            ReadWicColors, WM_USER_VIEWERCFGCHNG);
+            ReadWicColors, WM_USER_VIEWERCFGCHNG, InitialZoom);
 }
 
 static BOOL StartPictViewViewer(LPCTSTR name, const WCHAR* wideName,

@@ -25,6 +25,7 @@ namespace
 constexpr wchar_t kViewerClass[] = L"OpenSalamander.PictView.WIC";
 constexpr int kMinimumZoom = 25;
 constexpr int kMaximumZoom = 400;
+enum class ZoomLayout { Fit, Width, Percent };
 
 struct WindowState
 {
@@ -46,10 +47,15 @@ struct WindowState
     WINDOWPLACEMENT savedPlacement{};
     LONG_PTR savedStyle = 0;
     bool savedTopmost = false;
-    bool savedFit = true;
+    ZoomLayout savedLayout = ZoomLayout::Fit;
     int savedZoom = 100;
-    bool fit = true;
+    int savedScrollX = 0, savedScrollY = 0;
+    ZoomLayout layout = ZoomLayout::Fit;
     int zoom = 100;
+    int drawWidth = 0, drawHeight = 0;
+    int pageWidth = 0, pageHeight = 0;
+    int scrollX = 0, scrollY = 0;
+    bool updatingLayout = false;
     HANDLE closedEvent = nullptr; // caller owns this handle
     void (*onClose)(HWND) = nullptr;
     bool registeredWithHost = false;
@@ -229,6 +235,216 @@ void SaveCopy(HWND hwnd, const WindowState& state) noexcept
     }
 }
 
+// Calculate the scaled image in signed GDI pixel extents. Do not lose a
+// one-pixel dimension when shrinking an unusually narrow image.
+bool ImageExtent(const WindowState& state, int cw, int ch,
+                 int& width, int& height) noexcept
+{
+    if (cw <= 0 || ch <= 0 || !state.image.width || !state.image.height)
+        return false;
+    if (state.layout == ZoomLayout::Fit)
+    {
+        RECT target{};
+        if (!FitImage(state.image.width, state.image.height,
+                      RECT{0, 0, cw, ch}, target, false))
+            return false;
+        width = target.right - target.left;
+        height = target.bottom - target.top;
+        return true;
+    }
+
+    std::uint64_t w = 0, h = 0;
+    if (state.layout == ZoomLayout::Width)
+    {
+        w = (std::min)(static_cast<std::uint64_t>(cw),
+                       static_cast<std::uint64_t>(state.image.width));
+        h = (std::max)(std::uint64_t{1}, w * state.image.height / state.image.width);
+    }
+    else
+    {
+        w = (std::max)(std::uint64_t{1},
+             static_cast<std::uint64_t>(state.image.width) * state.zoom / 100);
+        h = (std::max)(std::uint64_t{1},
+             static_cast<std::uint64_t>(state.image.height) * state.zoom / 100);
+    }
+    if (w > INT_MAX || h > INT_MAX)
+        return false;
+    width = static_cast<int>(w);
+    height = static_cast<int>(h);
+    return true;
+}
+
+int PreserveScroll(int oldPos, int oldExtent, int oldPage,
+                   int extent, int page) noexcept
+{
+    const int limit = (std::max)(0, extent - page);
+    std::int64_t pos = oldPos;
+    if (oldExtent > 0 && oldPage > 0 && extent != oldExtent)
+    {
+        if (oldExtent <= oldPage)
+            pos = limit / 2;
+        else
+            pos = (static_cast<std::int64_t>(oldPos) + oldPage / 2) *
+                  extent / oldExtent - page / 2;
+    }
+    return static_cast<int>(std::clamp(pos, std::int64_t{0},
+                                      static_cast<std::int64_t>(limit)));
+}
+
+// Standard window scrollbars reduce the client area. Determine the required
+// bars from the scrollbar-free viewport, then use the real client rectangle.
+// The guard prevents recursive WM_SIZE while USER32 changes the bars.
+void UpdateLayout(HWND hwnd, WindowState& state) noexcept
+{
+    if (state.updatingLayout)
+        return;
+    RECT client{};
+    if (!GetClientRect(hwnd, &client) || client.right <= 0 || client.bottom <= 0)
+        return;
+
+    struct Guard
+    {
+        bool& active;
+        explicit Guard(bool& value) noexcept : active(value) { active = true; }
+        ~Guard() { active = false; }
+    } guard(state.updatingLayout);
+
+    const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    const UINT dpi = GetDpiForWindow(hwnd);
+    const int barW = dpi ? GetSystemMetricsForDpi(SM_CXVSCROLL, dpi)
+                         : GetSystemMetrics(SM_CXVSCROLL);
+    const int barH = dpi ? GetSystemMetricsForDpi(SM_CYHSCROLL, dpi)
+                         : GetSystemMetrics(SM_CYHSCROLL);
+    const std::int64_t baseW64 = static_cast<std::int64_t>(client.right) +
+                                 ((style & WS_VSCROLL) ? barW : 0);
+    const std::int64_t baseH64 = static_cast<std::int64_t>(client.bottom) +
+                                 ((style & WS_HSCROLL) ? barH : 0);
+    if (baseW64 <= 0 || baseH64 <= 0 || baseW64 > INT_MAX || baseH64 > INT_MAX)
+        return;
+    const int baseW = static_cast<int>(baseW64);
+    const int baseH = static_cast<int>(baseH64);
+
+    int w = 0, h = 0;
+    if (!ImageExtent(state, baseW, baseH, w, h))
+        return;
+    bool horizontal = false, vertical = false;
+    if (state.layout == ZoomLayout::Percent)
+    {
+        // Each added bar can require the other; the requirements are
+        // monotonic because the manually scaled image size does not change.
+        for (int i = 0; i < 2; ++i)
+        {
+            horizontal = horizontal || w > (std::max)(1, baseW - (vertical ? barW : 0));
+            vertical = vertical || h > (std::max)(1, baseH - (horizontal ? barH : 0));
+        }
+    }
+    else if (state.layout == ZoomLayout::Width && h > baseH)
+    {
+        // Avoid oscillation at the shrink-to-width scrollbar boundary.
+        // If reducing the available width would fit the whole image, use
+        // the height-limited fit without a scrollbar instead.
+        int reducedW = 0, reducedH = 0;
+        vertical = ImageExtent(state, (std::max)(1, baseW - barW),
+                               baseH, reducedW, reducedH) && reducedH > baseH;
+    }
+
+    if (((style & WS_HSCROLL) != 0) != horizontal)
+        ShowScrollBar(hwnd, SB_HORZ, horizontal);
+    if (((style & WS_VSCROLL) != 0) != vertical)
+        ShowScrollBar(hwnd, SB_VERT, vertical);
+
+    if (!GetClientRect(hwnd, &client) || client.right <= 0 || client.bottom <= 0 ||
+        !ImageExtent(state, client.right, client.bottom, w, h))
+        return;
+    if (state.layout == ZoomLayout::Width && !vertical && h > client.bottom)
+    {
+        RECT target{};
+        if (!FitImage(state.image.width, state.image.height, client, target, false))
+            return;
+        w = target.right - target.left;
+        h = target.bottom - target.top;
+    }
+
+    state.scrollX = horizontal ? PreserveScroll(state.scrollX, state.drawWidth,
+                       state.pageWidth, w, client.right) : 0;
+    state.scrollY = vertical ? PreserveScroll(state.scrollY, state.drawHeight,
+                       state.pageHeight, h, client.bottom) : 0;
+    state.drawWidth = w;
+    state.drawHeight = h;
+    state.pageWidth = client.right;
+    state.pageHeight = client.bottom;
+
+    SCROLLINFO info{};
+    info.cbSize = sizeof(info);
+    info.fMask = SIF_RANGE | SIF_PAGE | SIF_POS | SIF_DISABLENOSCROLL;
+    if (horizontal)
+    {
+        info.nMax = w - 1;
+        info.nPage = static_cast<UINT>(client.right);
+        info.nPos = state.scrollX;
+        SetScrollInfo(hwnd, SB_HORZ, &info, TRUE);
+    }
+    if (vertical)
+    {
+        info.nMax = h - 1;
+        info.nPage = static_cast<UINT>(client.bottom);
+        info.nPos = state.scrollY;
+        SetScrollInfo(hwnd, SB_VERT, &info, TRUE);
+    }
+}
+
+void RefreshLayout(HWND hwnd, WindowState& state) noexcept
+{
+    UpdateLayout(hwnd, state);
+    InvalidateRect(hwnd, nullptr, FALSE);
+}
+
+void ScrollImage(HWND hwnd, WindowState& state, bool horizontal, UINT command) noexcept
+{
+    const int extent = horizontal ? state.drawWidth : state.drawHeight;
+    const int page = horizontal ? state.pageWidth : state.pageHeight;
+    int& position = horizontal ? state.scrollX : state.scrollY;
+    if (page <= 0 || extent <= page)
+        return;
+    const int limit = extent - page;
+    const int bar = horizontal ? SB_HORZ : SB_VERT;
+    std::int64_t next = position;
+    switch (command)
+    {
+    case SB_LINEUP: next -= 16; break;
+    case SB_LINEDOWN: next += 16; break;
+    case SB_PAGEUP: next -= page; break;
+    case SB_PAGEDOWN: next += page; break;
+    case SB_TOP: next = 0; break;
+    case SB_BOTTOM: next = limit; break;
+    case SB_THUMBTRACK:
+    case SB_THUMBPOSITION:
+    {
+        // HIWORD(wParam) truncates large scrollbar positions to 16 bits.
+        SCROLLINFO info{};
+        info.cbSize = sizeof(info);
+        info.fMask = SIF_TRACKPOS;
+        if (!GetScrollInfo(hwnd, bar, &info))
+            return;
+        next = info.nTrackPos;
+        break;
+    }
+    default: return;
+    }
+    const int clamped = static_cast<int>(std::clamp(next, std::int64_t{0},
+                                                   static_cast<std::int64_t>(limit)));
+    if (clamped != position)
+    {
+        position = clamped;
+        SCROLLINFO info{};
+        info.cbSize = sizeof(info);
+        info.fMask = SIF_POS;
+        info.nPos = position;
+        SetScrollInfo(hwnd, bar, &info, TRUE);
+        InvalidateRect(hwnd, nullptr, FALSE);
+    }
+}
+
 // Draws a decoded image without retaining any GDI resources between paints.
 void DrawImage(WindowState& state, HWND hwnd, HDC dc)
 {
@@ -246,30 +462,17 @@ void DrawImage(WindowState& state, HWND hwnd, HDC dc)
     else
         FillRect(dc, &client, reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1));
 
-    RECT destination = client;
-    if (!state.fit)
+    RECT destination{};
+    if (state.drawWidth > 0 && state.drawHeight > 0)
     {
-        const std::int64_t w = static_cast<std::int64_t>(state.image.width) * state.zoom / 100;
-        const std::int64_t h = static_cast<std::int64_t>(state.image.height) * state.zoom / 100;
-        if (w > 0 && h > 0 && w <= INT_MAX && h <= INT_MAX)
-        {
-            const std::int64_t cw = static_cast<std::int64_t>(client.right) - client.left;
-            const std::int64_t ch = static_cast<std::int64_t>(client.bottom) - client.top;
-            const std::int64_t x = (cw - w) / 2;
-            const std::int64_t y = (ch - h) / 2;
-            if (x >= INT_MIN && x + w <= INT_MAX && y >= INT_MIN && y + h <= INT_MAX)
-            {
-                destination = {static_cast<LONG>(x), static_cast<LONG>(y),
-                               static_cast<LONG>(x + w), static_cast<LONG>(y + h)};
-            }
-            else
-                FitImage(state.image.width, state.image.height, client, destination, false);
-        }
-        else
-            FitImage(state.image.width, state.image.height, client, destination, false);
+        const int x = state.drawWidth <= client.right
+                    ? (client.right - state.drawWidth) / 2 : -state.scrollX;
+        const int y = state.drawHeight <= client.bottom
+                    ? (client.bottom - state.drawHeight) / 2 : -state.scrollY;
+        destination = {x, y, x + state.drawWidth, y + state.drawHeight};
     }
-    else
-        FitImage(state.image.width, state.image.height, client, destination, false);
+    else if (!FitImage(state.image.width, state.image.height, client, destination, false))
+        return;
 
     PaintOpaqueBgraAt(dc, destination, state.image.width,
                       state.image.height, state.image.stride, state.opaque);
@@ -300,6 +503,23 @@ void ToggleFullScreen(HWND hwnd, WindowState& state) noexcept
     if (!Recompose(state, state.colors, entering, opaque))
         return;
 
+    // Suppress scrollbar layout while the style/placement is in transition.
+    // Recompute against the actual window geometry, including on failure.
+    struct Transition
+    {
+        HWND hwnd;
+        WindowState& state;
+        Transition(HWND window, WindowState& value) noexcept : hwnd(window), state(value)
+        {
+            state.updatingLayout = true;
+        }
+        ~Transition()
+        {
+            state.updatingLayout = false;
+            RefreshLayout(hwnd, state);
+        }
+    } transition(hwnd, state);
+
     constexpr UINT frameFlags = SWP_FRAMECHANGED | SWP_NOOWNERZORDER | SWP_NOACTIVATE;
     if (entering)
     {
@@ -313,7 +533,8 @@ void ToggleFullScreen(HWND hwnd, WindowState& state) noexcept
 
         const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
         const bool topmost = (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
-        const LONG_PTR fullscreenStyle = (style & ~static_cast<LONG_PTR>(WS_OVERLAPPEDWINDOW)) |
+        const LONG_PTR fullscreenStyle =
+            (style & ~static_cast<LONG_PTR>(WS_OVERLAPPEDWINDOW | WS_HSCROLL | WS_VSCROLL)) |
                                          static_cast<LONG_PTR>(WS_POPUP);
         if (!SetViewerStyle(hwnd, fullscreenStyle))
             return;
@@ -331,10 +552,13 @@ void ToggleFullScreen(HWND hwnd, WindowState& state) noexcept
         state.savedPlacement = placement;
         state.savedStyle = style;
         state.savedTopmost = topmost;
-        state.savedFit = state.fit;
+        state.savedLayout = state.layout;
         state.savedZoom = state.zoom;
-        state.fit = true;
+        state.savedScrollX = state.scrollX;
+        state.savedScrollY = state.scrollY;
+        state.layout = ZoomLayout::Fit;
         state.zoom = 100;
+        state.scrollX = state.scrollY = 0;
     }
     else
     {
@@ -355,12 +579,16 @@ void ToggleFullScreen(HWND hwnd, WindowState& state) noexcept
                          fullscreenRect.bottom - fullscreenRect.top, frameFlags);
             return;
         }
-        state.fit = state.savedFit;
+        state.layout = state.savedLayout;
         state.zoom = state.savedZoom;
+        state.scrollX = state.savedScrollX;
+        state.scrollY = state.savedScrollY;
+        // Restore the normal scroll position rather than preserving the
+        // centre of the fullscreen viewport.
+        state.drawWidth = state.drawHeight = 0;
     }
     state.fullScreen = entering;
     state.opaque = std::move(opaque);
-    InvalidateRect(hwnd, nullptr, FALSE);
 }
 
 // The HWND has a stack-owned state whose lifetime ends only after DestroyWindow.
@@ -410,7 +638,7 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                 const UINT next = state->frame + 1 < state->frameCount ? state->frame + 1 : 0;
                 if (LoadFrame(*state, next))
                 {
-                    InvalidateRect(hwnd, nullptr, FALSE);
+                    RefreshLayout(hwnd, *state);
                     UpdateWindow(hwnd);
                     ArmAnimation(hwnd, *state);
                 }
@@ -421,8 +649,17 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
         }
         break;
     case WM_SIZE:
-        InvalidateRect(hwnd, nullptr, FALSE);
+        if (state)
+            RefreshLayout(hwnd, *state);
         return 0;
+    case WM_HSCROLL:
+    case WM_VSCROLL:
+        if (state && lParam == 0) // standard window scrollbar, not a child control
+        {
+            ScrollImage(hwnd, *state, message == WM_HSCROLL, LOWORD(wParam));
+            return 0;
+        }
+        break;
     case WM_LBUTTONDBLCLK:
         if (state && !(wParam & (MK_CONTROL | MK_SHIFT)))
         {
@@ -433,11 +670,11 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
     case WM_MOUSEWHEEL:
         if (state)
         {
-            state->fit = false;
+            state->layout = ZoomLayout::Percent;
             state->zoom = std::clamp(state->zoom +
                 (GET_WHEEL_DELTA_WPARAM(wParam) > 0 ? 25 : -25),
                 kMinimumZoom, kMaximumZoom);
-            InvalidateRect(hwnd, nullptr, FALSE);
+            RefreshLayout(hwnd, *state);
             return 0;
         }
         break;
@@ -455,15 +692,15 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                 return 0;
             case VK_ADD:
             case VK_OEM_PLUS:
-                state->fit = false;
+                state->layout = ZoomLayout::Percent;
                 state->zoom = (std::min)(kMaximumZoom, state->zoom + 25);
-                InvalidateRect(hwnd, nullptr, FALSE);
+                RefreshLayout(hwnd, *state);
                 return 0;
             case VK_SUBTRACT:
             case VK_OEM_MINUS:
-                state->fit = false;
+                state->layout = ZoomLayout::Percent;
                 state->zoom = (std::max)(kMinimumZoom, state->zoom - 25);
-                InvalidateRect(hwnd, nullptr, FALSE);
+                RefreshLayout(hwnd, *state);
                 return 0;
             case VK_NEXT:
             case VK_PRIOR:
@@ -475,7 +712,7 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                 if (next < state->frameCount && next != state->frame &&
                     LoadFrame(*state, next))
                 {
-                    InvalidateRect(hwnd, nullptr, FALSE);
+                    RefreshLayout(hwnd, *state);
                 }
                 return 0;
             }
@@ -502,10 +739,11 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                                 state->opaque = std::move(opaque);
                                 state->frame = 0;
                                 state->frameCount = 1;
-                                state->fit = true;
+                                state->layout = ZoomLayout::Fit;
                                 state->zoom = 100;
+                                state->scrollX = state->scrollY = 0;
                                 SetWindowTextW(hwnd, L"PictView - Clipboard (unsaved)");
-                                InvalidateRect(hwnd, nullptr, FALSE);
+                                RefreshLayout(hwnd, *state);
                                 return 0;
                             }
                         }
@@ -522,7 +760,7 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                 if (TransformFrame(*state, ImageTransform::FlipVertical))
                 {
                     StopAnimation(hwnd, *state);
-                    InvalidateRect(hwnd, nullptr, FALSE);
+                    RefreshLayout(hwnd, *state);
                 }
                 return 0;
             case 'C':
@@ -553,19 +791,19 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                                        ImageTransform::RotateClockwise))
                 {
                     StopAnimation(hwnd, *state);
-                    InvalidateRect(hwnd, nullptr, FALSE);
+                    RefreshLayout(hwnd, *state);
                 }
                 return 0;
             case 'H':
                 if (TransformFrame(*state, ImageTransform::FlipHorizontal))
                 {
                     StopAnimation(hwnd, *state);
-                    InvalidateRect(hwnd, nullptr, FALSE);
+                    RefreshLayout(hwnd, *state);
                 }
                 return 0;
             case '0':
-                state->fit = true;
-                InvalidateRect(hwnd, nullptr, FALSE);
+                state->layout = ZoomLayout::Fit;
+                RefreshLayout(hwnd, *state);
                 return 0;
             }
         }
@@ -665,7 +903,7 @@ static unsigned RunNativeViewerImpl(const char* path, const wchar_t* widePath, H
                          HANDLE ready, BOOL* created,
                          void (*onOpen)(HWND), void (*onClose)(HWND),
                          bool autoRotate, ViewerColorProvider readColors,
-                         UINT colorChangeMessage) noexcept
+                         UINT colorChangeMessage, NativeViewerZoom initialZoom) noexcept
 {
     if (!ready || !created)
         return 1;
@@ -703,6 +941,10 @@ static unsigned RunNativeViewerImpl(const char* path, const wchar_t* widePath, H
     try
     {
         state.autoRotate = autoRotate;
+        if (initialZoom == NativeViewerZoom::ShrinkToWidth)
+            state.layout = ZoomLayout::Width;
+        else if (initialZoom == NativeViewerZoom::Original)
+            state.layout = ZoomLayout::Percent;
         state.readColors = readColors;
         state.colorChangeMessage = colorChangeMessage;
         if (readColors)
@@ -781,6 +1023,9 @@ static unsigned RunNativeViewerImpl(const char* path, const wchar_t* widePath, H
         notify();
 
         ShowWindow(hwnd, showCommand);
+        if (initialZoom == NativeViewerZoom::FullScreen)
+            ToggleFullScreen(hwnd, state);
+        RefreshLayout(hwnd, state);
         UpdateWindow(hwnd);
         ArmAnimation(hwnd, state);
         MSG message{};
@@ -811,12 +1056,12 @@ unsigned RunNativeViewer(const char* path, HINSTANCE instance,
                          HANDLE ready, BOOL* created,
                          void (*onOpen)(HWND), void (*onClose)(HWND),
                          bool autoRotate, ViewerColorProvider readColors,
-                         UINT colorChangeMessage) noexcept
+                         UINT colorChangeMessage, NativeViewerZoom initialZoom) noexcept
 {
     return RunNativeViewerImpl(path, nullptr, instance, left, top, width, height,
                                showCommand, alwaysOnTop, returnLock, lock, lockOwner,
                                ready, created, onOpen, onClose, autoRotate,
-                               readColors, colorChangeMessage);
+                               readColors, colorChangeMessage, initialZoom);
 }
 
 unsigned RunNativeViewerW(const wchar_t* path, HINSTANCE instance,
@@ -826,12 +1071,12 @@ unsigned RunNativeViewerW(const wchar_t* path, HINSTANCE instance,
                           HANDLE ready, BOOL* created,
                           void (*onOpen)(HWND), void (*onClose)(HWND),
                           bool autoRotate, ViewerColorProvider readColors,
-                         UINT colorChangeMessage) noexcept
+                         UINT colorChangeMessage, NativeViewerZoom initialZoom) noexcept
 {
     return RunNativeViewerImpl(nullptr, path, instance, left, top, width, height,
                                showCommand, alwaysOnTop, returnLock, lock, lockOwner,
                                ready, created, onOpen, onClose, autoRotate,
-                               readColors, colorChangeMessage);
+                               readColors, colorChangeMessage, initialZoom);
 }
 
 void UnregisterNativeViewerClass(HINSTANCE instance) noexcept
