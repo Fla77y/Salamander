@@ -98,4 +98,47 @@ HRESULT TransformImage(DecodedImage& image, ImageTransform transform) noexcept
         return E_FAIL;
     }
 }
+HRESULT CopyImageRegion(const DecodedImage& source, const RECT& region,
+                        DecodedImage& destination) noexcept
+{
+    constexpr std::uint64_t kMaxBytes = 256ULL * 1024 * 1024;
+    const std::uint64_t stride = static_cast<std::uint64_t>(source.width) * 4;
+    if (!source.width || !source.height ||
+        stride > (std::numeric_limits<UINT>::max)() || source.stride != stride)
+        return E_INVALIDARG;
+    const std::uint64_t bytes = stride * source.height;
+    if (bytes > kMaxBytes || source.bgra.size() != bytes ||
+        region.left < 0 || region.top < 0 ||
+        region.right <= region.left || region.bottom <= region.top ||
+        static_cast<UINT>(region.right) > source.width ||
+        static_cast<UINT>(region.bottom) > source.height)
+        return E_INVALIDARG;
+
+    try
+    {
+        DecodedImage next;
+        next.width = static_cast<UINT>(region.right - region.left);
+        next.height = static_cast<UINT>(region.bottom - region.top);
+        next.stride = next.width * 4;
+        next.bgra.resize(static_cast<std::size_t>(next.stride) * next.height);
+        for (UINT y = 0; y < next.height; ++y)
+        {
+            const std::size_t sourceOffset =
+                (static_cast<std::size_t>(region.top) + y) * source.stride +
+                static_cast<std::size_t>(region.left) * 4;
+            std::memcpy(next.bgra.data() + static_cast<std::size_t>(y) * next.stride,
+                        source.bgra.data() + sourceOffset, next.stride);
+        }
+        destination = std::move(next);
+        return S_OK;
+    }
+    catch (const std::bad_alloc&)
+    {
+        return E_OUTOFMEMORY;
+    }
+    catch (...)
+    {
+        return E_FAIL;
+    }
+}
 } // namespace pictview::wic
