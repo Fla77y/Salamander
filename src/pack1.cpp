@@ -629,33 +629,9 @@ BOOL PackList(CFilesWindow* panel, const char* archiveFileName, CSalamanderDirec
                            cmdLine, PACK_CMDLINE_MAXLEN, NULL))
         return (*PackErrorHandlerPtr)(NULL, IDS_PACKERR_CMDLNERR);
 
-    char cmdForErrors[MAX_PATH]; // path and name of executed exe if an error occurs
-    if (PackExpandCmdLine(archiveFileName, NULL, NULL, NULL, browseTable->ListCommand,
-                          cmdForErrors, MAX_PATH, NULL))
-    {
-        char* begin;
-        char* p = cmdForErrors;
-        while (*p == ' ')
-            p++;
-        begin = p;
-        if (*p == '\"')
-        {
-            p++;
-            begin = p;
-            while (*p != '\"' && *p != 0)
-                p++;
-        }
-        else
-        {
-            while (*p != ' ' && *p != 0)
-                p++;
-        }
-        *p = 0;
-        if (begin > cmdForErrors)
-            memmove(cmdForErrors, begin, strlen(begin) + 1);
-    }
-    else
-        cmdForErrors[0] = 0;
+    std::string cmdForErrors;
+    if (!ExtractPackProgramName(cmdLine, cmdForErrors))
+        return (*PackErrorHandlerPtr)(NULL, IDS_PACKERR_NOMEM);
 
     // Build the wrapper in UTF-16 before allocating inherited handles.
     std::wstring application, fullCommand, directory;
@@ -816,7 +792,7 @@ BOOL PackList(CFilesWindow* panel, const char* archiveFileName, CSalamanderDirec
                 return (*PackErrorHandlerPtr)(NULL, IDS_PACKERR_RETURN, SPAWN_EXE_NAME, LoadStr(IDS_PACKRET_SPAWN));
             // CreateProcess error
             if (exitCode >= SPAWN_ERR_BASE * 2 && exitCode < SPAWN_ERR_BASE * 3)
-                return (*PackErrorHandlerPtr)(NULL, IDS_PACKERR_PROCESS, cmdForErrors, GetErrorText(exitCode - SPAWN_ERR_BASE * 2));
+                return (*PackErrorHandlerPtr)(NULL, IDS_PACKERR_PROCESS, cmdForErrors.c_str(), GetErrorText(exitCode - SPAWN_ERR_BASE * 2));
             // WaitForSingleObject error
             if (exitCode >= SPAWN_ERR_BASE * 3 && exitCode < SPAWN_ERR_BASE * 4)
             {
@@ -842,7 +818,7 @@ BOOL PackList(CFilesWindow* panel, const char* archiveFileName, CSalamanderDirec
         {
             char buffer[1000];
             sprintf(buffer, LoadStr(IDS_PACKRET_GENERAL), exitCode);
-            return (*PackErrorHandlerPtr)(NULL, IDS_PACKERR_RETURN, cmdForErrors, buffer);
+            return (*PackErrorHandlerPtr)(NULL, IDS_PACKERR_RETURN, cmdForErrors.c_str(), buffer);
         }
         // find the appropriate text in the table
         int i;
@@ -852,9 +828,9 @@ BOOL PackList(CFilesWindow* panel, const char* archiveFileName, CSalamanderDirec
             ;
         // did we find it?
         if ((*browseTable->ErrorTable)[i][0] == -1)
-            return (*PackErrorHandlerPtr)(NULL, IDS_PACKERR_RETURN, cmdForErrors, LoadStr(IDS_PACKRET_UNKNOWN));
+            return (*PackErrorHandlerPtr)(NULL, IDS_PACKERR_RETURN, cmdForErrors.c_str(), LoadStr(IDS_PACKRET_UNKNOWN));
         else
-            return (*PackErrorHandlerPtr)(NULL, IDS_PACKERR_RETURN, cmdForErrors,
+            return (*PackErrorHandlerPtr)(NULL, IDS_PACKERR_RETURN, cmdForErrors.c_str(),
                                           LoadStr((*browseTable->ErrorTable)[i][1]));
     }
 
