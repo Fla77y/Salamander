@@ -2108,6 +2108,16 @@ MENU_TEMPLATE_ITEM AddToSystemMenu[] =
             return 0;
         }
 
+        // A sent WM_COMMAND may reenter the GUI thread during a disk
+        // refresh, before its new listing and focus are committed.
+        // Defer these read-only copies before touching quick-search UI.
+        if (LOWORD(wParam) == CM_CLIPCOPYNAME &&
+            activePanel->DeferFocusedCopyDuringRefresh(cfnmShort))
+            return 0;
+        if (LOWORD(wParam) == CM_CLIPCOPYFULLNAME &&
+            activePanel->DeferFocusedCopyDuringRefresh(cfnmFull))
+            return 0;
+
         // exit quick-search mode
         if (LOWORD(wParam) != CM_ACTIVEREFRESH &&         // except refresh in the active panel
             LOWORD(wParam) != CM_LEFTREFRESH &&           // except refresh in the left panel
