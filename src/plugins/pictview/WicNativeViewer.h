@@ -48,6 +48,18 @@ struct NativeViewerStatus
     COLORREF color = 0;
 };
 
+// Internal semantic commands: the plugin maps its existing resource IDs to
+// these values without exposing resource dependencies to standalone callers.
+enum class NativeViewerCommand
+{
+    None, Open, Reload, Properties, Exif, Histogram, Print, Exit,
+    Copy, Paste, SelectAll, Deselect, Crop, RotateLeft, RotateRight, Rotate180,
+    FlipHorizontal, FlipVertical, ZoomIn, ZoomOut, ZoomMax, ChooseZoom, Fit,
+    Width, Original, FullScreen, PreviousPage, NextPage, FirstPage, LastPage,
+    ChoosePage, Hand, ZoomTool, SelectTool, Pipette, PreviousFile, NextFile,
+    PreviousSelected, NextSelected, FirstFile, LastFile, ToggleSourceSelection
+};
+
 // The plugin supplies a thread-safe snapshot of the existing input policy.
 // Standalone callers without a provider retain native viewer defaults.
 struct NativeViewerInputPolicy
@@ -99,6 +111,7 @@ struct NativeViewerInputPolicy
     void (*updateStatusBar)(void* context, const NativeViewerStatus& status) noexcept = nullptr;
     void (*releaseStatusBar)(void* context) noexcept = nullptr;
     void (*storeStatusBarVisible)(bool visible) noexcept = nullptr;
+    NativeViewerCommand (*mapCommand)(UINT id) noexcept = nullptr;
 };
 using ViewerInputPolicyProvider = NativeViewerInputPolicy (*)() noexcept;
 

@@ -1239,6 +1239,7 @@ void SetViewerTool(HWND hwnd, WindowState& state, ViewerTool tool) noexcept
     RefreshViewerCursorUnderMouse(hwnd, state);
     if (tool == ViewerTool::Pipette)
         UpdatePipette(hwnd, state);
+    UpdateStatusBar(hwnd, state);
 }
 
 void StartRegionDrag(HWND hwnd, WindowState& state, POINT point) noexcept
@@ -2026,6 +2027,118 @@ void ToggleFullScreen(HWND hwnd, WindowState& state) noexcept
     state.opaque = std::move(opaque);
 }
 
+// Execute an already-supported viewer operation without synthesizing keys
+// or depending on the current modifier state. Unsupported resource IDs
+// are deliberately not mapped by the plugin.
+bool ExecuteViewerCommand(HWND hwnd, WindowState& state,
+                          NativeViewerCommand command)
+{
+    using Command = NativeViewerCommand;
+    switch (command)
+    {
+    case Command::None: return false;
+    case Command::Open: OpenSource(hwnd, state); return true;
+    case Command::Reload: ReloadSource(hwnd, state); return true;
+    case Command::Properties: ShowProperties(hwnd, state); return true;
+    case Command::Exif: ShowExif(hwnd, state); return true;
+    case Command::Histogram: ShowHistogram(hwnd, state); return true;
+    case Command::Print: PrintCurrentImage(hwnd, state); return true;
+    case Command::Exit: DestroyWindow(hwnd); return true;
+    case Command::Copy: CopySelectedRegion(hwnd, state); return true;
+    case Command::Paste: PasteClipboard(hwnd, state); return true;
+    case Command::SelectAll:
+        state.selection = {0, 0, static_cast<LONG>(state.image.width),
+                                 static_cast<LONG>(state.image.height)};
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return true;
+    case Command::Deselect:
+        state.selection = {};
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return true;
+    case Command::Crop:
+        if (CropSelectedRegion(state))
+        {
+            StopAnimation(hwnd, state);
+            RefreshLayout(hwnd, state);
+        }
+        else
+            MessageBoxW(hwnd, L"Select a region of a still image to crop.",
+                        L"PictView", MB_OK | MB_ICONWARNING);
+        return true;
+    case Command::RotateLeft:
+    case Command::RotateRight:
+    case Command::Rotate180:
+    case Command::FlipHorizontal:
+    case Command::FlipVertical:
+    {
+        const auto transform = command == Command::RotateLeft ? ImageTransform::RotateCounterclockwise :
+                               command == Command::RotateRight ? ImageTransform::RotateClockwise :
+                               command == Command::Rotate180 ? ImageTransform::Rotate180 :
+                               command == Command::FlipHorizontal ? ImageTransform::FlipHorizontal :
+                               ImageTransform::FlipVertical;
+        if (TransformFrame(state, transform))
+        {
+            StopAnimation(hwnd, state);
+            RefreshLayout(hwnd, state);
+        }
+        return true;
+    }
+    case Command::ZoomIn: StepZoom(hwnd, state, true); return true;
+    case Command::ZoomOut: StepZoom(hwnd, state, false); return true;
+    case Command::ChooseZoom: ChooseZoomOrPage(hwnd, state, false); return true;
+    case Command::ZoomMax:
+    case Command::Fit:
+    case Command::Width:
+    case Command::Original:
+        state.layout = command == Command::Fit ? ZoomLayout::Fit :
+                       command == Command::Width ? ZoomLayout::Width : ZoomLayout::Percent;
+        state.zoom = command == Command::ZoomMax ? kMaximumZoom : kZoomScale;
+        RefreshLayout(hwnd, state);
+        return true;
+    case Command::FullScreen: ToggleFullScreen(hwnd, state); return true;
+    case Command::PreviousPage:
+    case Command::NextPage:
+    case Command::FirstPage:
+    case Command::LastPage:
+        NavigateFrame(hwnd, state,
+                      command == Command::PreviousPage || command == Command::FirstPage,
+                      command == Command::FirstPage || command == Command::LastPage);
+        return true;
+    case Command::ChoosePage: ChooseZoomOrPage(hwnd, state, true); return true;
+    case Command::Hand: SetViewerTool(hwnd, state, ViewerTool::Hand); return true;
+    case Command::ZoomTool: SetViewerTool(hwnd, state, ViewerTool::Zoom); return true;
+    case Command::SelectTool: SetViewerTool(hwnd, state, ViewerTool::Select); return true;
+    case Command::Pipette:
+        if (state.readInputPolicy)
+        {
+            const auto policy = state.readInputPolicy();
+            if (policy.pipetteClass && policy.formatPipette)
+                SetViewerTool(hwnd, state, state.tool == ViewerTool::Pipette ?
+                              ViewerTool::Hand : ViewerTool::Pipette);
+        }
+        return true;
+    case Command::PreviousFile:
+    case Command::NextFile:
+    case Command::PreviousSelected:
+    case Command::NextSelected:
+    case Command::FirstFile:
+    case Command::LastFile:
+        NavigateImage(hwnd, state,
+                      command == Command::PreviousFile || command == Command::PreviousSelected ||
+                          command == Command::LastFile,
+                      command == Command::FirstFile || command == Command::LastFile,
+                      command == Command::PreviousSelected || command == Command::NextSelected);
+        return true;
+    case Command::ToggleSourceSelection:
+        if (state.hasFileSource && state.navigation.toggleSelection &&
+            state.navigation.sourceUID >= 0 && state.navigation.index >= 0)
+            state.navigation.toggleSelection(state.navigation.context,
+                state.navigation.sourceUID, &state.navigation.index, state.path.c_str());
+        return true;
+    }
+    return false;
+}
+
 // The HWND has a stack-owned state whose lifetime ends only after DestroyWindow.
 LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
 {
@@ -2073,16 +2186,35 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
             InitializeStatusChrome(hwnd, *state);
         return 0;
     case WM_COMMAND:
-        if (state && !state->fileDialogActive && state->statusContext && state->readInputPolicy && lParam == 0)
+        if (state && state->readInputPolicy && lParam == 0 &&
+            (HIWORD(wParam) == 0 || HIWORD(wParam) == 1))
         {
+            // Menus and accelerators can also send commands during a nested
+            // dialog or captured drag. Do not mutate that active operation.
+            if (state->fileDialogActive || state->regionDragging || state->draggingImage)
+                return 0;
             const auto policy = state->readInputPolicy();
-            if (policy.statusBarCommand && LOWORD(wParam) == policy.statusBarCommand)
+            const UINT id = LOWORD(wParam);
+            if (state->statusContext && policy.statusBarCommand && id == policy.statusBarCommand)
             {
                 state->statusVisible = !state->statusVisible;
                 if (policy.storeStatusBarVisible)
                     policy.storeStatusBarVisible(state->statusVisible);
                 RefreshLayout(hwnd, *state);
                 return 0;
+            }
+            if (policy.mapCommand)
+            {
+                try
+                {
+                    if (ExecuteViewerCommand(hwnd, *state, policy.mapCommand(id)))
+                        return 0;
+                }
+                catch (...)
+                {
+                    // A C++ failure must not unwind through the HWND callback.
+                    return 0;
+                }
             }
         }
         break;

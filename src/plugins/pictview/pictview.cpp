@@ -210,6 +210,57 @@ bool ChooseWicPage(HWND owner, DWORD* page, DWORD pageCount) noexcept
     catch (...) { return false; }
 }
 
+// Keep the original menu/toolbar resource IDs in the plugin adapter.
+pictview::wic::NativeViewerCommand MapWicCommand(UINT id) noexcept
+{
+    using Command = pictview::wic::NativeViewerCommand;
+    switch (id)
+    {
+    case CMD_OPEN: return Command::Open;
+    case CMD_RELOAD: return Command::Reload;
+    case CMD_IMG_PROP: return Command::Properties;
+    case CMD_IMG_EXIF: return Command::Exif;
+    case CMD_IMG_HISTOGRAM: return Command::Histogram;
+    case CMD_PRINT: return Command::Print;
+    case CMD_EXIT: return Command::Exit;
+    case CMD_COPY: return Command::Copy;
+    case CMD_PASTE: return Command::Paste;
+    case CMD_SELECTALL: return Command::SelectAll;
+    case CMD_DESELECT: return Command::Deselect;
+    case CMD_CROP: return Command::Crop;
+    case CMD_ROTATE_LEFT: return Command::RotateLeft;
+    case CMD_ROTATE_RIGHT: return Command::RotateRight;
+    case CMD_ROTATE180: return Command::Rotate180;
+    case CMD_MIRROR_HOR: return Command::FlipHorizontal;
+    case CMD_MIRROR_VERT: return Command::FlipVertical;
+    case CMD_ZOOM_IN: return Command::ZoomIn;
+    case CMD_ZOOM_OUT: return Command::ZoomOut;
+    case CMD_ZOOM_INMAX: return Command::ZoomMax;
+    case CMD_ZOOM_TO: return Command::ChooseZoom;
+    case CMD_ZOOMWHOLE: return Command::Fit;
+    case CMD_ZOOMWIDTH: return Command::Width;
+    case CMD_ZOOMACTUAL: return Command::Original;
+    case CMD_FULLSCREEN: return Command::FullScreen;
+    case CMD_PREVPAGE: return Command::PreviousPage;
+    case CMD_NEXTPAGE: return Command::NextPage;
+    case CMD_FIRSTPAGE: return Command::FirstPage;
+    case CMD_LASTPAGE: return Command::LastPage;
+    case CMD_PAGE: return Command::ChoosePage;
+    case CMD_TOOLS_HAND: return Command::Hand;
+    case CMD_TOOLS_ZOOM: return Command::ZoomTool;
+    case CMD_TOOLS_SELECT: return Command::SelectTool;
+    case CMD_TOOLS_PIPETTE: return Command::Pipette;
+    case CMD_FILE_PREV: return Command::PreviousFile;
+    case CMD_FILE_NEXT: return Command::NextFile;
+    case CMD_FILE_PREVSELFILE: return Command::PreviousSelected;
+    case CMD_FILE_NEXTSELFILE: return Command::NextSelected;
+    case CMD_FILE_FIRST: return Command::FirstFile;
+    case CMD_FILE_LAST: return Command::LastFile;
+    case CMD_FILE_TOGGLESELECT: return Command::ToggleSourceSelection;
+    default: return Command::None;
+    }
+}
+
 // Both mouse-wheel queries are documented as callable from viewer threads.
 pictview::wic::NativeViewerInputPolicy ReadWicInputPolicy() noexcept
 {
@@ -227,7 +278,8 @@ pictview::wic::NativeViewerInputPolicy ReadWicInputPolicy() noexcept
             ShowWicHistogram, WM_USER_SETTINGCHANGE, ChooseWicZoom, ChooseWicPage,
             ShowWicProperties, ShowWicExif, CPrintDlg::PrintWic, CPrintDlg::ReleaseWicContext,
             wicStatusBarVisible.load(std::memory_order_relaxed), CMD_STATUSBAR,
-            CreateWicStatusBar, UpdateWicStatusBar, ReleaseWicStatusBar, StoreWicStatusBarVisible};
+            CreateWicStatusBar, UpdateWicStatusBar, ReleaseWicStatusBar, StoreWicStatusBarVisible,
+            MapWicCommand};
 }
 
 void PublishWicOptions() noexcept
