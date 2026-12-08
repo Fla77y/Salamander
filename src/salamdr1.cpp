@@ -26,6 +26,7 @@
 #include "dialogs.h"
 #include "gui.h"
 #include "tasklist.h"
+#include "common/pack_error_message.h"
 #include "common/win32_unicode_panel_name.h"
 #include "common/win32_archive_recovery_dialog.h"
 #include <uxtheme.h>
@@ -2961,18 +2962,19 @@ void InitDefaultDir()
 BOOL PackErrorHandler(HWND parent, const WORD err, ...)
 {
     va_list argList;
-    char buff[1000];
     BOOL ret = FALSE;
 
     parent = parent == NULL ? (MainWindow != NULL ? MainWindow->HWindow : NULL) : parent;
 
+    const char* format = LoadStr(err);
     va_start(argList, err);
-    FormatMessage(FORMAT_MESSAGE_FROM_STRING, LoadStr(err), 0, 0, buff, 1000, &argList);
-    if (err < IDS_PACKQRY_PREFIX)
-        SalMessageBox(parent, buff, LoadStr(IDS_PACKERR_TITLE), MB_OK | MB_ICONEXCLAMATION);
-    else
-        ret = SalMessageBox(parent, buff, LoadStr(IDS_PACKERR_TITLE), MB_OKCANCEL | MB_ICONQUESTION) == IDOK;
+    const auto formatted = Salamander::FormatPackErrorMessage(format, argList);
     va_end(argList);
+    const char* text = formatted ? formatted.get() : format;
+    if (err < IDS_PACKQRY_PREFIX)
+        SalMessageBox(parent, text, LoadStr(IDS_PACKERR_TITLE), MB_OK | MB_ICONEXCLAMATION);
+    else
+        ret = SalMessageBox(parent, text, LoadStr(IDS_PACKERR_TITLE), MB_OKCANCEL | MB_ICONQUESTION) == IDOK;
     return ret;
 }
 

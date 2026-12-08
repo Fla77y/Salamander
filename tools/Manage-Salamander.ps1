@@ -598,6 +598,7 @@ function Run-Tests {
         'tools\tests\legacy_find_utf16_identity.cpp',
         'tools\tests\plugin_module_path.cpp',
         'tools\tests\plugin_unicode_sdk.cpp',
+        'tools\tests\pack_error_message.cpp',
         'tools\tests\archive_publication.cpp',
         'tools\tests\archive_mutation_metadata.cpp',
         'tools\tests\archive_mutation_publication.cpp',

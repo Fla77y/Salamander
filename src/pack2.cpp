@@ -425,10 +425,8 @@ BOOL PackUniversalCompress(HWND parent, const char* command, TPackErrorTable* co
     // check if the command line is not too long
     if (!supportLongNames && strlen(cmdLine) >= 128)
     {
-        char buffer[1000];
-        strcpy(buffer, cmdLine);
         DeleteFile(tmpListNameBuf);
-        return (*PackErrorHandlerPtr)(parent, IDS_PACKERR_CMDLNLEN, buffer);
+        return (*PackErrorHandlerPtr)(parent, IDS_PACKERR_CMDLNLEN, cmdLine);
     }
 
     // construct the current directory
@@ -737,10 +735,8 @@ BOOL PackDelFromArc(HWND parent, CFilesWindow* panel, const char* archiveFileNam
     // check whether the command line is not too long
     if (!modifyTable->SupportLongNames && strlen(cmdLine) >= 128)
     {
-        char buffer[1000];
         DeleteFile(tmpListNameBuf);
-        strcpy(buffer, cmdLine);
-        return (*PackErrorHandlerPtr)(parent, IDS_PACKERR_CMDLNLEN, buffer);
+        return (*PackErrorHandlerPtr)(parent, IDS_PACKERR_CMDLNLEN, cmdLine);
     }
 
     // construct the current directory

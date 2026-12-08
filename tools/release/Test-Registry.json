@@ -662,6 +662,12 @@
       "Reason": ""
     },
     {
+      "Path": "tools/tests/pack_error_message.cpp",
+      "Kind": "Automatic",
+      "Owner": "tools/Manage-Salamander.ps1",
+      "Reason": "Legacy external archiver diagnostics retain the entire rejected command and literal argument text."
+    },
+    {
       "Path": "tools/tests/archive_publication.cpp",
       "Kind": "Automatic",
       "Owner": "tools/Manage-Salamander.ps1",

@@ -661,11 +661,7 @@ BOOL PackList(CFilesWindow* panel, const char* archiveFileName, CSalamanderDirec
 
     // check whether the command line is too long
     if (!browseTable->SupportLongNames && strlen(cmdLine) >= 128)
-    {
-        char buffer[1000];
-        strcpy(buffer, cmdLine);
-        return (*PackErrorHandlerPtr)(NULL, IDS_PACKERR_CMDLNLEN, buffer);
-    }
+        return (*PackErrorHandlerPtr)(NULL, IDS_PACKERR_CMDLNLEN, cmdLine);
 
     // we must inherit handles
     SECURITY_ATTRIBUTES sa;
@@ -1551,11 +1547,9 @@ BOOL PackUniversalUncompress(HWND parent, const char* command, TPackErrorTable* 
     // check if the command line is too long
     if (!supportLongNames && strlen(cmdLine) >= 128)
     {
-        char buffer[1000];
         DeleteFile(tmpListNameBuf);
         RemoveDirectory(tmpDirNameBuf);
-        strcpy(buffer, cmdLine);
-        return (*PackErrorHandlerPtr)(parent, IDS_PACKERR_CMDLNLEN, buffer);
+        return (*PackErrorHandlerPtr)(parent, IDS_PACKERR_CMDLNLEN, cmdLine);
     }
 
     // build the current directory
@@ -1854,10 +1848,8 @@ BOOL PackUnpackOneFile(CFilesWindow* panel, const char* archiveFileName,
     // check whether the command line is too long
     if (!browseTable->SupportLongNames && strlen(cmdLine) >= 128)
     {
-        char buffer[1000];
         RemoveTemporaryDir(tmpDirNameBuf);
-        strcpy(buffer, cmdLine);
-        return (*PackErrorHandlerPtr)(NULL, IDS_PACKERR_CMDLNLEN, buffer);
+        return (*PackErrorHandlerPtr)(NULL, IDS_PACKERR_CMDLNLEN, cmdLine);
     }
 
     // build the current directory
