@@ -94,6 +94,7 @@ HRESULT ParseClipboardDib(const void* data, std::size_t size,
         next.width = static_cast<UINT>(width);
         next.height = height;
         next.stride = static_cast<UINT>(outputStride);
+        next.sourceColors = {16777216, header.biBitCount, false};
         next.bgra.resize(static_cast<std::size_t>(outputBytes));
         for (UINT y = 0; y < height; ++y)
         {
