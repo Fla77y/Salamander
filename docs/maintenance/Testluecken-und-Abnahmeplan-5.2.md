@@ -1596,6 +1596,8 @@ der Shell-Properties steht noch aus.
 
 ### [ ] UP-06 – Shell, Zwischenablage, externe Programme, Dateiattribute (**P1**, OFFEN)
 
+**08.12.2026 – AUD-SHELL-0001 auf `a0502f23`.** Legacy-SalOpen erhält pro Start eine private schreibgeschützte Auswahl. x64/Win32-Prozessprobe mit zwei verzögerten Empfängern, Byte-/Längengrenzen und Fehlerfällen bestanden. Helfer und Host in vier Konfigurationen gebaut. Echter Shell-/DDE-Ablauf und durchgängige UTF-16-Abnahme separat offen.
+
 **08.12.2026 – Diagnose bei abgewiesener externer Kommandozeile auf `d10b4161`.** Speichergrenze der aufrufenden Fehlerpfade und des Formatierers korrigiert, isoliert unter x64/Win32 geprüft. Die ANSI-Grenze im Aufrufer bleibt offen.
 
 **08.12.2026 – SalSpawn auf `b24fab31`.** Ausgabelänge des Hilfetexts korrigiert, tatsächlicher Hilfepfad und UTF-16-Argumentübergabe in vier Konfigurationen PASS. Die ANSI-Grenze der aufrufenden Archiviererpfade in `pack1.cpp` und `pack3.cpp` bleibt offen.
@@ -2507,6 +2509,8 @@ Technische Maßnahmen: [AUD-TEST-PICTVIEW-0001](Code-Audit-und-Massnahmenkatalog
 ## 10. Weitere übergreifende Nachweise
 
 ### [ ] QA-01 – Fehler-/Abbruch- und Sicherheitsmatrix (**P0**, OFFEN)
+
+**08.12.2026 – AUD-SHELL-0001 auf `a0502f23`.** Nativer SalOpen-Gegenlauf mit fehlendem Programm, abgelehntem Schreibzugriff, fehlendem Terminator und zu langer Übergabe auf x86/x64 PASS. Die realen Helfer beider Plattformen lehnen ungültige Startargumente ab. Keine Zuordnungsänderung oder GUI-Abnahme.
 
 **08.12.2026 – `d10b4161`.** Automatisierter nativer RED/GREEN-Vertrag für vollständigen Text bei einer langen Archiviererdiagnose und wörtliches Prozent im normalen Argument. Kein GUI-Fall. Registry, Manager-Plan und Session-Adapter geprüft.
 

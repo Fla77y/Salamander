@@ -186,7 +186,7 @@
 | [AUD-WORKER-0004](#aud-worker-0004) | Synchrones Cross-Volume-F6 hat eine abweichende Quellfreigabe | P0 | IMPLEMENTED_UNVERIFIED | ADVANCED |
 | [AUD-WORKER-0005](#aud-worker-0005) | Unicode-F6-Worker muss ein vorgefundenes Ziel auch vor Metadatenänderung und Löschung schützen | P0 | IMPLEMENTED_UNVERIFIED | STANDARD |
 | [AUD-GUI-0001](#aud-gui-0001) | WIC-Fehlerdiagnose meldet historische PictView-Helfer als fehlend | P2 | IMPLEMENTED_UNVERIFIED | SIMPLE |
-| [AUD-SHELL-0001](#aud-shell-0001) | Auswahl an SalOpen pro Start unveränderlich übergeben | P1 | READY | ADVANCED |
+| [AUD-SHELL-0001](#aud-shell-0001) | Auswahl an SalOpen pro Start unveränderlich übergeben | P1 | IMPLEMENTED_UNVERIFIED | ADVANCED |
 | [AUD-ARCHIVER-0001](#aud-archiver-0001) | Externe Archiver ohne schmale Befehlszeilenkopie starten | P1 | OPEN | ADVANCED |
 
 Historische Verteilung des Erstkatalogs nach Priorität: P0 2, P1 15, P2 6, P3 0, P4 0. Nach Beweislage: CONFIRMED_RUNTIME 3, CONFIRMED_STATIC 10, REQUIREMENT_GAP 6, TEST_GAP 4. Nach Komplexität: ADVANCED 10, EXPERT_REQUIRED 1, SIMPLE 3, STANDARD 9. Historisch abgelöste Karten sind im Index gesondert markiert.
@@ -1282,6 +1282,8 @@ Im Audit wurden Archive weder heruntergeladen noch entpackt und keine Installer 
 <a id="aud-shell-0001"></a>
 
 ## AUD-SHELL-0001 – Auswahl an SalOpen pro Start unveränderlich übergeben
+
+**08.12.2026 – `a0502f23` (UP-06, QA-01).** Eigene versionierte Nur-Lese-Übergabe für jeden Legacy-Start, explizite Handleliste, bestehende Byte-Identität und W-Route. Statischer RED auf `fad5adf3`; native verzögerte Empfänger, Bytegrenzen und Fehlstart auf Windows x64/Win32 GREEN. Helfer und Host in vier Konfigurationen gebaut und Helferargumente vor der Shell-Aktion negativ geprüft. Reale Zuordnungs-/DDE-Abnahme und verbleibende W-Längengrenze offen.
 
 **P1 · CONFIRMED_STATIC · READY · ADVANCED · A0/A1/A2 · UP-06, QA-01.** Hohes Identitätsrisiko. Schätzung zwei bis vier Tage für Host, gemeinsam gebauten Helfer und isolierten Übergabetest. Keine SDK-Abhängigkeit.
 
