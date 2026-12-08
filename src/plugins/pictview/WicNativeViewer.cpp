@@ -658,10 +658,18 @@ bool ImagePoint(const WindowState& state, POINT client, POINT& source,
     auto y = static_cast<std::int64_t>(client.y) - originY;
     if (!clampOutside && (x < 0 || y < 0 || x >= state.drawWidth || y >= state.drawHeight))
         return false;
-    x = std::clamp(x, std::int64_t{0}, static_cast<std::int64_t>(state.drawWidth - 1));
-    y = std::clamp(y, std::int64_t{0}, static_cast<std::int64_t>(state.drawHeight - 1));
-    source = {static_cast<LONG>(x * state.image.width / state.drawWidth),
-              static_cast<LONG>(y * state.image.height / state.drawHeight)};
+    // Captured drags beyond the image must reach its true last source
+    // pixel even when one displayed pixel represents many source pixels.
+    const auto map = [](std::int64_t coordinate, int extent, UINT pixels)
+    {
+        if (coordinate < 0)
+            return LONG{0};
+        if (coordinate >= extent)
+            return static_cast<LONG>(pixels - 1);
+        return static_cast<LONG>(coordinate * pixels / extent);
+    };
+    source = {map(x, state.drawWidth, state.image.width),
+              map(y, state.drawHeight, state.image.height)};
     return true;
 }
 
@@ -811,8 +819,10 @@ void SetViewerTool(HWND hwnd, WindowState& state, ViewerTool tool) noexcept
 
 void StartRegionDrag(HWND hwnd, WindowState& state, POINT point) noexcept
 {
+    if (state.regionDragging)
+        return;
     POINT source{};
-    if (!ImagePoint(state, point, source, state.tool == ViewerTool::Zoom))
+    if (!ImagePoint(state, point, source, true))
         return;
     if (state.tool == ViewerTool::Select)
         state.selection = {};
@@ -837,6 +847,7 @@ void UpdateRegionDrag(HWND hwnd, WindowState& state, POINT point, bool shift, bo
     POINT source{};
     if (!state.regionDragging || !ImagePoint(state, point, source, true))
         return;
+    const RECT previous = WorkingRegion(state);
     if (!state.regionMoved)
     {
         const auto dx = static_cast<std::int64_t>(point.x) - state.regionPress.x;
@@ -880,7 +891,9 @@ void UpdateRegionDrag(HWND hwnd, WindowState& state, POINT point, bool shift, bo
         }
     }
     state.regionLast = source;
-    InvalidateRect(hwnd, nullptr, FALSE);
+    const RECT current = WorkingRegion(state);
+    if (!EqualRect(&previous, &current))
+        InvalidateRect(hwnd, nullptr, FALSE);
 }
 
 void FinishRegionDrag(HWND hwnd, WindowState& state, POINT point) noexcept
@@ -1454,8 +1467,12 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
         if (state && state->regionTimer && wParam == state->regionTimer)
         {
             POINT point{};
-            if (state->regionDragging && GetCapture() == hwnd &&
-                GetCursorPos(&point) && ScreenToClient(hwnd, &point))
+            if (GetCapture() != hwnd)
+            {
+                CancelRegionDrag(hwnd, *state, false);
+                return 0;
+            }
+            if (state->regionDragging && GetCursorPos(&point) && ScreenToClient(hwnd, &point))
             {
                 if (point.x < 0)
                     ScrollImage(hwnd, *state, true, SB_LINEUP);
@@ -1476,8 +1493,11 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
             if (state->animationPlaying && state->frameCount > 1)
             {
                 const UINT next = state->frame + 1 < state->frameCount ? state->frame + 1 : 0;
+                const UINT oldWidth = state->image.width, oldHeight = state->image.height;
                 if (LoadFrame(*state, next))
                 {
+                    if (state->image.width != oldWidth || state->image.height != oldHeight)
+                        CancelRegionDrag(hwnd, *state);
                     RefreshLayout(hwnd, *state);
                     UpdateWindow(hwnd);
                     ArmAnimation(hwnd, *state);
