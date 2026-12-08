@@ -725,6 +725,22 @@ public:
     // Read-only mapping from legacy disk-panel names to original UTF-16 names.
     // Never put this state into the plug-in-visible CFileData structure.
     Salamander::UnicodePanelNameCache UnicodeDiskNames;
+
+    // A cross-thread WM_COMMAND can be dispatched by Win32 while a disk
+    // refresh is rebuilding Files/Dirs. Retain the exact old focused row
+    // identity, not a pointer into either mutable listing.
+    struct CFocusedCopyRefreshState
+    {
+        std::wstring Directory;
+        std::wstring Name;
+        int Index = -1;
+        bool IsDirectory = false;
+        bool Pending = false;
+        CCopyFocusedNameModeEnum Mode = cfnmShort;
+        DWORD Sequence = 0;
+    };
+    CFocusedCopyRefreshState* FocusedCopyRefresh = nullptr; // GUI-thread scoped
+
     CViewTemplate* ViewTemplate;            // pointer to the template defining mode, name and visibility
                                             // of the standard Salamander columns VIEW_SHOW_xxxx
     BOOL NarrowedNameColumn;                // TRUE = Name column smart mode is enabled and it had to be narrowed
@@ -1625,6 +1641,10 @@ public:
     // places the name of the selected file or directory on the clipboard (optionally with full path or in UNC form)
     // in case mode==cfnmUNC, it tries to convert the path from "x:\" to UNC and if it fails, an error is displayed
     BOOL CopyFocusedNameToClipboard(CCopyFocusedNameModeEnum mode);
+    // TRUE means the in-progress disk refresh has consumed the command.
+    // Publication is allowed only after the same row is verified again.
+    bool DeferFocusedCopyDuringRefresh(CCopyFocusedNameModeEnum mode);
+    void CompleteDeferredFocusedCopy(const CFocusedCopyRefreshState& state);
 
     // places the full current path on the clipboard (active in the panel)
     BOOL CopyCurrentPathToClipboard();
