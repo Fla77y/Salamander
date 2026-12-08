@@ -52,12 +52,21 @@ struct NativeViewerStatus
 // these values without exposing resource dependencies to standalone callers.
 enum class NativeViewerCommand
 {
-    None, Open, Reload, Properties, Exif, Histogram, Print, Exit,
+    None, Open, Reload, SaveCopy, Properties, Exif, Histogram, Print, Exit,
     Copy, Paste, SelectAll, Deselect, Crop, RotateLeft, RotateRight, Rotate180,
     FlipHorizontal, FlipVertical, ZoomIn, ZoomOut, ZoomMax, ChooseZoom, Fit,
     Width, Original, FullScreen, PreviousPage, NextPage, FirstPage, LastPage,
     ChoosePage, Hand, ZoomTool, SelectTool, Pipette, PreviousFile, NextFile,
     PreviousSelected, NextSelected, FirstFile, LastFile, ToggleSourceSelection
+};
+
+// Menu state is read on the owning viewer thread, never via mutable globals.
+struct NativeViewerMenuState
+{
+    bool image = false, file = false, exif = false, selection = false, crop = false;
+    bool paste = false, navigation = false, toggleSelection = false;
+    bool previousPage = false, nextPage = false, statusAvailable = false;
+    bool statusVisible = false, fullScreen = false, pipette = false;
 };
 
 // The plugin supplies a thread-safe snapshot of the existing input policy.
@@ -112,6 +121,13 @@ struct NativeViewerInputPolicy
     void (*releaseStatusBar)(void* context) noexcept = nullptr;
     void (*storeStatusBarVisible)(bool visible) noexcept = nullptr;
     NativeViewerCommand (*mapCommand)(UINT id) noexcept = nullptr;
+    HWND (*createMenuBar)(HWND owner, void** context) noexcept = nullptr;
+    int (*layoutMenuBar)(void* context, int width, int height, bool visible) noexcept = nullptr;
+    bool (*menuMessage)(void* context, const MSG* message) noexcept = nullptr;
+    bool (*menuNotification)(void* context, UINT message, WPARAM wParam, LPARAM lParam,
+                             const NativeViewerMenuState& state) noexcept = nullptr;
+    void (*releaseMenuBar)(void* context) noexcept = nullptr;
+    UINT menuInitMessage = 0;
 };
 using ViewerInputPolicyProvider = NativeViewerInputPolicy (*)() noexcept;
 

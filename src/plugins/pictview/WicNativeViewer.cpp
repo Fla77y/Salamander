@@ -61,7 +61,7 @@ struct WindowState
     ZoomLayout layout = ZoomLayout::Fit;
     int zoom = kZoomScale;
     int drawWidth = 0, drawHeight = 0;
-    int pageWidth = 0, pageHeight = 0;
+    int pageWidth = 0, pageHeight = 0, viewportTop = 0;
     int scrollX = 0, scrollY = 0;
     bool updatingLayout = false;
     bool draggingImage = false;
@@ -74,6 +74,9 @@ struct WindowState
     void* printContext = nullptr;
     void (*releasePrintContext)(void*) noexcept = nullptr;
     HWND statusBar = nullptr, horizontalBar = nullptr, verticalBar = nullptr;
+    HWND menuBar = nullptr;
+    void* menuContext = nullptr;
+    void (*releaseMenuBar)(void*) noexcept = nullptr;
     void* statusContext = nullptr;
     bool statusVisible = false;
     void (*releaseStatusBar)(void*) noexcept = nullptr;
@@ -81,6 +84,7 @@ struct WindowState
     {
         if (printContext && releasePrintContext) releasePrintContext(printContext);
         if (statusContext && releaseStatusBar) releaseStatusBar(statusContext);
+        if (menuContext && releaseMenuBar) releaseMenuBar(menuContext);
     }
     char pipetteText[512]{}; // borrowed by the original tooltip window
     RECT selection{}; // half-open, in original image pixels
@@ -610,6 +614,21 @@ void InitializeStatusChrome(HWND owner, WindowState& state) noexcept
     state.horizontalBar = h;
     state.verticalBar = v;
     ShowScrollBar(owner, SB_BOTH, FALSE);
+    // Only attach top chrome when child scrollbars are available, so the
+    // vertical scroll track can be kept inside the actual image viewport.
+    if (policy.createMenuBar && policy.layoutMenuBar && policy.releaseMenuBar)
+    {
+        void* menuContext = nullptr;
+        HWND menu = policy.createMenuBar(owner, &menuContext);
+        if (menu && menuContext)
+        {
+            state.menuBar = menu;
+            state.menuContext = menuContext;
+            state.releaseMenuBar = policy.releaseMenuBar;
+        }
+        else if (menuContext)
+            policy.releaseMenuBar(menuContext);
+    }
 }
 
 int LayoutStatusBar(WindowState& state, const RECT& client) noexcept
@@ -660,6 +679,15 @@ void UpdateLayout(HWND hwnd, WindowState& state) noexcept
 
     const bool childBars = HasChildScrollBars(state);
     const int statusHeight = childBars ? LayoutStatusBar(state, client) : 0;
+    int menuHeight = 0;
+    if (state.menuContext && state.readInputPolicy)
+    {
+        const auto policy = state.readInputPolicy();
+        if (policy.layoutMenuBar)
+            menuHeight = std::clamp(policy.layoutMenuBar(state.menuContext, client.right,
+                client.bottom - statusHeight, !state.fullScreen), 0,
+                (std::max)(0, static_cast<int>(client.bottom) - statusHeight - 1));
+    }
     const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
     const UINT dpi = GetDpiForWindow(hwnd);
     const int barW = dpi ? GetSystemMetricsForDpi(SM_CXVSCROLL, dpi)
@@ -668,7 +696,7 @@ void UpdateLayout(HWND hwnd, WindowState& state) noexcept
                          : GetSystemMetrics(SM_CYHSCROLL);
     const std::int64_t baseW64 = static_cast<std::int64_t>(client.right) +
                                  ((!childBars && (style & WS_VSCROLL)) ? barW : 0);
-    const std::int64_t baseH64 = static_cast<std::int64_t>(client.bottom) - statusHeight +
+    const std::int64_t baseH64 = static_cast<std::int64_t>(client.bottom) - statusHeight - menuHeight +
                                  ((!childBars && (style & WS_HSCROLL)) ? barH : 0);
     if (baseW64 <= 0 || baseH64 <= 0 || baseW64 > INT_MAX || baseH64 > INT_MAX)
         return;
@@ -708,12 +736,12 @@ void UpdateLayout(HWND hwnd, WindowState& state) noexcept
         client.right = baseW - (vertical ? barW : 0);
         client.bottom = baseH - (horizontal ? barH : 0);
         if (horizontal)
-            SetWindowPos(state.horizontalBar, nullptr, 0, client.bottom, client.right, barH,
+            SetWindowPos(state.horizontalBar, nullptr, 0, menuHeight + client.bottom, client.right, barH,
                          SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW);
         else
             ShowWindow(state.horizontalBar, SW_HIDE);
         if (vertical)
-            SetWindowPos(state.verticalBar, nullptr, client.right, 0, barW, client.bottom,
+            SetWindowPos(state.verticalBar, nullptr, client.right, menuHeight, barW, client.bottom,
                          SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW);
         else
             ShowWindow(state.verticalBar, SW_HIDE);
@@ -747,6 +775,7 @@ void UpdateLayout(HWND hwnd, WindowState& state) noexcept
     state.drawHeight = h;
     state.pageWidth = client.right;
     state.pageHeight = client.bottom;
+    state.viewportTop = menuHeight;
 
     SCROLLINFO info{};
     info.cbSize = sizeof(info);
@@ -867,7 +896,7 @@ void ZoomAtPoint(HWND hwnd, WindowState& state, POINT point, bool increase) noex
                           std::int64_t{0}, static_cast<std::int64_t>(extent - 1));
     };
     const auto x = sourceOffset(point.x, oldWidth, state.pageWidth, state.scrollX);
-    const auto y = sourceOffset(point.y, oldHeight, state.pageHeight, state.scrollY);
+    const auto y = sourceOffset(point.y - state.viewportTop, oldHeight, state.pageHeight, state.scrollY);
     const auto oldLayout = state.layout;
     const int oldZoom = state.zoom;
     StepZoom(hwnd, state, increase);
@@ -892,9 +921,10 @@ bool ImagePoint(const WindowState& state, POINT client, POINT& source,
     const int originY = state.drawHeight <= state.pageHeight
         ? (state.pageHeight - state.drawHeight) / 2 : -state.scrollY;
     auto x = static_cast<std::int64_t>(client.x) - originX;
-    auto y = static_cast<std::int64_t>(client.y) - originY;
-    if (!clampOutside && (client.x < 0 || client.y < 0 || client.x >= state.pageWidth ||
-                          client.y >= state.pageHeight || x < 0 || y < 0 ||
+    const auto viewportY = static_cast<std::int64_t>(client.y) - state.viewportTop;
+    auto y = viewportY - originY;
+    if (!clampOutside && (client.x < 0 || viewportY < 0 || client.x >= state.pageWidth ||
+                          viewportY >= state.pageHeight || x < 0 || y < 0 ||
                           x >= state.drawWidth || y >= state.drawHeight))
         return false;
     // Captured drags beyond the image must reach its true last source
@@ -1859,9 +1889,11 @@ void DrawImage(WindowState& state, HWND hwnd, HDC dc)
             return;
         FillRect(dc, &client, reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1));
         client.right = (std::min)(client.right, static_cast<LONG>(state.pageWidth));
-        client.bottom = (std::min)(client.bottom, static_cast<LONG>(state.pageHeight));
-        if (client.right <= 0 || client.bottom <= 0 ||
-            IntersectClipRect(dc, 0, 0, client.right, client.bottom) == ERROR)
+        client.top = state.viewportTop;
+        client.bottom = (std::min)(client.bottom, static_cast<LONG>(
+            static_cast<std::int64_t>(state.viewportTop) + state.pageHeight));
+        if (client.right <= 0 || client.bottom <= client.top ||
+            IntersectClipRect(dc, 0, client.top, client.right, client.bottom) == ERROR)
             return;
     }
     const COLORREF oldColor = SetDCBrushColor(dc, WorkspaceColor(state.colors, state.fullScreen));
@@ -1878,8 +1910,9 @@ void DrawImage(WindowState& state, HWND hwnd, HDC dc)
     {
         const int x = state.drawWidth <= client.right
                     ? (client.right - state.drawWidth) / 2 : -state.scrollX;
-        const int y = state.drawHeight <= client.bottom
-                    ? (client.bottom - state.drawHeight) / 2 : -state.scrollY;
+        const int height = client.bottom - client.top;
+        const int y = client.top + (state.drawHeight <= height
+                    ? (height - state.drawHeight) / 2 : -state.scrollY);
         destination = {x, y, x + state.drawWidth, y + state.drawHeight};
     }
     else if (!FitImage(state.image.width, state.image.height, client, destination, false))
@@ -2039,6 +2072,17 @@ bool ExecuteViewerCommand(HWND hwnd, WindowState& state,
     case Command::None: return false;
     case Command::Open: OpenSource(hwnd, state); return true;
     case Command::Reload: ReloadSource(hwnd, state); return true;
+    case Command::SaveCopy:
+    {
+        state.fileDialogActive = true;
+        HidePipette(state);
+        DisarmAnimation(hwnd, state);
+        SaveCopy(hwnd, state);
+        state.fileDialogActive = false;
+        if (IsWindow(hwnd))
+            ArmAnimation(hwnd, state);
+        return true;
+    }
     case Command::Properties: ShowProperties(hwnd, state); return true;
     case Command::Exif: ShowExif(hwnd, state); return true;
     case Command::Histogram: ShowHistogram(hwnd, state); return true;
@@ -2153,6 +2197,33 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
         return DefWindowProcW(hwnd, message, wParam, lParam);
     }
 
+    if (state && state->menuContext && state->readInputPolicy)
+    {
+        const auto policy = state->readInputPolicy();
+        if (policy.menuNotification && (message == policy.menuInitMessage ||
+            message == policy.histogramSettingsMessage))
+        {
+            NativeViewerMenuState menu;
+            menu.image = state->image.width != 0;
+            menu.file = menu.image && state->hasFileSource;
+            menu.exif = menu.file && state->image.source.exifKind != ImageExifKind::None;
+            menu.selection = !IsRectEmpty(&state->selection);
+            menu.crop = menu.selection && !(state->frameDelayMs && state->frameCount > 1);
+            menu.paste = IsClipboardFormatAvailable(CF_DIB) != FALSE;
+            menu.navigation = menu.file && state->navigation.navigate && state->navigation.sourceUID >= 0;
+            menu.toggleSelection = menu.file && state->navigation.toggleSelection &&
+                state->navigation.sourceUID >= 0 && state->navigation.index >= 0;
+            menu.previousPage = state->frame > 0;
+            menu.nextPage = state->frameCount > 0 && state->frame < state->frameCount - 1;
+            menu.statusAvailable = state->statusContext != nullptr;
+            menu.statusVisible = state->statusVisible;
+            menu.fullScreen = state->fullScreen;
+            menu.pipette = menu.image && policy.pipetteClass && policy.formatPipette;
+            if (policy.menuNotification(state->menuContext, message, wParam, lParam, menu))
+                return 0;
+        }
+    }
+
     if (state && state->colorChangeMessage && message == state->colorChangeMessage)
     {
         RefreshColors(hwnd, *state);
@@ -2249,9 +2320,10 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                     ScrollImage(hwnd, *state, true, SB_LINEUP);
                 else if (point.x >= state->pageWidth)
                     ScrollImage(hwnd, *state, true, SB_LINEDOWN);
-                if (point.y < 0)
+                if (point.y < state->viewportTop)
                     ScrollImage(hwnd, *state, false, SB_LINEUP);
-                else if (point.y >= state->pageHeight)
+                else if (static_cast<std::int64_t>(point.y) >=
+                         static_cast<std::int64_t>(state->viewportTop) + state->pageHeight)
                     ScrollImage(hwnd, *state, false, SB_LINEDOWN);
                 UpdateRegionDrag(hwnd, *state, point, GetKeyState(VK_SHIFT) < 0,
                                  GetKeyState(VK_SPACE) < 0);
@@ -2697,17 +2769,9 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
             case 'S':
                 if (GetKeyState(VK_CONTROL) < 0)
                 {
-                    // Common dialogs run a nested message loop. Freeze the
-                    // exported frame and reject nested keyboard commands.
-                    state->fileDialogActive = true;
-                    HidePipette(*state);
                     if (state->draggingImage)
                         EndImageDrag(hwnd, *state);
-                    DisarmAnimation(hwnd, *state);
-                    SaveCopy(hwnd, *state);
-                    state->fileDialogActive = false;
-                    if (IsWindow(hwnd))
-                        ArmAnimation(hwnd, *state);
+                    ExecuteViewerCommand(hwnd, *state, NativeViewerCommand::SaveCopy);
                     return 0;
                 }
                 SetViewerTool(hwnd, *state, ViewerTool::Select);
@@ -2980,6 +3044,14 @@ static unsigned RunNativeViewerImpl(const char* path, const wchar_t* widePath, H
         MSG message{};
         while (GetMessageW(&message, nullptr, 0, 0) > 0)
         {
+            if (state.menuContext && state.readInputPolicy && !state.fullScreen &&
+                !state.fileDialogActive && !state.draggingImage && !state.regionDragging &&
+                IsWindowEnabled(hwnd))
+            {
+                const auto policy = state.readInputPolicy();
+                if (policy.menuMessage && policy.menuMessage(state.menuContext, &message))
+                    continue;
+            }
             TranslateMessage(&message);
             DispatchMessageW(&message);
         }

@@ -23,6 +23,7 @@
 #include "WicNativeViewer.h"
 #include "WicImageDecoder.h"
 #include "../shared/spl_unicode.h"
+#include <algorithm>
 #include <atomic>
 #include <new>
 #include <string>
@@ -218,6 +219,7 @@ pictview::wic::NativeViewerCommand MapWicCommand(UINT id) noexcept
     {
     case CMD_OPEN: return Command::Open;
     case CMD_RELOAD: return Command::Reload;
+    case CMD_SAVEAS: return Command::SaveCopy;
     case CMD_IMG_PROP: return Command::Properties;
     case CMD_IMG_EXIF: return Command::Exif;
     case CMD_IMG_HISTOGRAM: return Command::Histogram;
@@ -261,6 +263,13 @@ pictview::wic::NativeViewerCommand MapWicCommand(UINT id) noexcept
     }
 }
 
+HWND CreateWicMenuBar(HWND owner, void** context) noexcept;
+int LayoutWicMenuBar(void* context, int width, int height, bool visible) noexcept;
+bool ProcessWicMenuMessage(void* context, const MSG* message) noexcept;
+bool NotifyWicMenu(void* context, UINT message, WPARAM wParam, LPARAM lParam,
+                   const pictview::wic::NativeViewerMenuState& state) noexcept;
+void ReleaseWicMenuBar(void* context) noexcept;
+
 // Both mouse-wheel queries are documented as callable from viewer threads.
 pictview::wic::NativeViewerInputPolicy ReadWicInputPolicy() noexcept
 {
@@ -279,7 +288,8 @@ pictview::wic::NativeViewerInputPolicy ReadWicInputPolicy() noexcept
             ShowWicProperties, ShowWicExif, CPrintDlg::PrintWic, CPrintDlg::ReleaseWicContext,
             wicStatusBarVisible.load(std::memory_order_relaxed), CMD_STATUSBAR,
             CreateWicStatusBar, UpdateWicStatusBar, ReleaseWicStatusBar, StoreWicStatusBarVisible,
-            MapWicCommand};
+            MapWicCommand, CreateWicMenuBar, LayoutWicMenuBar, ProcessWicMenuMessage,
+            NotifyWicMenu, ReleaseWicMenuBar, WM_USER_INITMENUPOPUP};
 }
 
 void PublishWicOptions() noexcept
@@ -590,6 +600,209 @@ MENU_TEMPLATE_ITEM MenuTemplate[] =
 
         {MNTT_PE}, // terminator
 };
+
+namespace
+{
+// Keep the original localized menu template, SDK rendering and rebar. Each
+// command gets its own enabler: sharing a legacy renderer enabler would
+// incorrectly enable operations that have not yet been migrated to WIC.
+constexpr size_t WicMenuRows = sizeof(MenuTemplate) / sizeof(MenuTemplate[0]);
+struct WicMenuChrome
+{
+    HWND rebar = nullptr;
+    CGUIMenuPopupAbstract* popup = nullptr;
+    CGUIMenuBarAbstract* bar = nullptr;
+    HIMAGELIST normal = nullptr, hot = nullptr;
+    DWORD enablers[WicMenuRows + 1]{};
+    ~WicMenuChrome()
+    {
+        if (bar) SalamanderGUI->DestroyMenuBar(bar);
+        if (popup) SalamanderGUI->DestroyMenuPopup(popup);
+        if (rebar && IsWindow(rebar)) DestroyWindow(rebar);
+        if (normal) ImageList_Destroy(normal);
+        if (hot) ImageList_Destroy(hot);
+    }
+};
+
+bool WicMenuEnabled(DWORD id, const pictview::wic::NativeViewerMenuState& s) noexcept
+{
+    using Command = pictview::wic::NativeViewerCommand;
+    if (id == CMD_STATUSBAR) return s.statusAvailable;
+    switch (MapWicCommand(id))
+    {
+    case Command::None: return false;
+    case Command::Open:
+    case Command::Exit: return true;
+    case Command::Reload: return s.file;
+    case Command::Exif: return s.exif;
+    case Command::Paste: return s.paste;
+    case Command::Deselect: return s.selection;
+    case Command::Crop: return s.crop;
+    case Command::PreviousPage:
+    case Command::FirstPage: return s.previousPage;
+    case Command::NextPage:
+    case Command::LastPage: return s.nextPage;
+    case Command::ChoosePage: return s.previousPage || s.nextPage;
+    case Command::PreviousFile:
+    case Command::NextFile:
+    case Command::PreviousSelected:
+    case Command::NextSelected:
+    case Command::FirstFile:
+    case Command::LastFile: return s.navigation;
+    case Command::ToggleSourceSelection: return s.toggleSelection;
+    case Command::Pipette: return s.pipette;
+    default: return s.image;
+    }
+}
+
+HWND CreateWicMenuBar(HWND owner, void** context) noexcept
+{
+    if (!context) return nullptr;
+    *context = nullptr;
+    auto* chrome = new (std::nothrow) WicMenuChrome;
+    if (!chrome) return nullptr;
+    try
+    {
+        struct Bitmaps
+        {
+            HBITMAP color = nullptr, gray = nullptr, mask = nullptr;
+            ~Bitmaps()
+            {
+                if (mask) DeleteObject(mask);
+                if (gray) DeleteObject(gray);
+                if (color) DeleteObject(color);
+            }
+        } bitmaps;
+        bitmaps.color = LoadBitmap(DLLInstance, MAKEINTRESOURCE(
+            SalamanderGeneral->CanUse256ColorsBitmap() ? IDB_TOOLBAR256 : IDB_TOOLBAR16));
+        if (bitmaps.color && SalamanderGUI->CreateGrayscaleAndMaskBitmaps(
+                bitmaps.color, RGB(255, 0, 255), bitmaps.gray, bitmaps.mask) &&
+            bitmaps.gray && bitmaps.mask)
+        {
+            chrome->normal = ImageList_Create(16, 16, ILC_MASK | ILC_COLORDDB, IDX_TB_COUNT, 1);
+            chrome->hot = ImageList_Create(16, 16, ILC_MASK | ILC_COLORDDB, IDX_TB_COUNT, 1);
+            if (!chrome->normal || !chrome->hot ||
+                ImageList_Add(chrome->normal, bitmaps.gray, bitmaps.mask) < 0 ||
+                ImageList_Add(chrome->hot, bitmaps.color, bitmaps.mask) < 0 ||
+                ImageList_GetImageCount(chrome->normal) < IDX_TB_COUNT ||
+                ImageList_GetImageCount(chrome->hot) < IDX_TB_COUNT)
+            {
+                if (chrome->normal) ImageList_Destroy(chrome->normal);
+                if (chrome->hot) ImageList_Destroy(chrome->hot);
+                chrome->normal = chrome->hot = nullptr;
+            }
+        }
+        MENU_TEMPLATE_ITEM rows[WicMenuRows];
+        memcpy(rows, MenuTemplate, sizeof(rows));
+        for (size_t i = 0; i < WicMenuRows; ++i)
+            if (rows[i].RowType == MNTT_IT)
+                rows[i].Enabler = reinterpret_cast<DWORD*>(static_cast<ULONG_PTR>(i + 1));
+        chrome->popup = SalamanderGUI->CreateMenuPopup();
+        if (chrome->popup && chrome->popup->LoadFromTemplate(HLanguage, rows,
+                chrome->enablers, chrome->normal, chrome->hot))
+        {
+            chrome->bar = SalamanderGUI->CreateMenuBar(chrome->popup, owner);
+            chrome->rebar = CreateWindowExW(WS_EX_TOOLWINDOW, REBARCLASSNAMEW, L"",
+                WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS | RBS_VARHEIGHT |
+                CCS_NODIVIDER | RBS_BANDBORDERS | CCS_NOPARENTALIGN | RBS_AUTOSIZE,
+                0, 0, 0, 0, owner, nullptr, DLLInstance, nullptr);
+            if (chrome->bar && chrome->rebar)
+            {
+                SalamanderGUI->DisableWindowVisualStyles(chrome->rebar);
+                if (chrome->bar->CreateWnd(chrome->rebar))
+                {
+                    REBARBANDINFOW band{};
+                    band.cbSize = sizeof(band);
+                    band.fMask = RBBIM_CHILD | RBBIM_CHILDSIZE | RBBIM_STYLE | RBBIM_ID;
+                    band.cxMinChild = chrome->bar->GetNeededWidth();
+                    band.cyMinChild = chrome->bar->GetNeededHeight();
+                    band.fStyle = RBBS_NOGRIPPER;
+                    band.hwndChild = chrome->bar->GetHWND();
+                    band.wID = 1; // original BANDID_MENU
+                    if (SendMessageW(chrome->rebar, RB_INSERTBANDW, 0,
+                                     reinterpret_cast<LPARAM>(&band)))
+                    {
+                        *context = chrome;
+                        return chrome->rebar;
+                    }
+                }
+            }
+        }
+    }
+    catch (...) {}
+    delete chrome;
+    return nullptr;
+}
+
+int LayoutWicMenuBar(void* context, int width, int height, bool visible) noexcept
+{
+    auto* chrome = static_cast<WicMenuChrome*>(context);
+    if (!chrome || !IsWindow(chrome->rebar)) return 0;
+    if (!visible || width <= 0 || height <= 1)
+    {
+        ShowWindow(chrome->rebar, SW_HIDE);
+        return 0;
+    }
+    // Rebar computes its band height; never consume the entire viewport.
+    const int minimumHeight = (std::max)(1, chrome->bar->GetNeededHeight());
+    if (!SetWindowPos(chrome->rebar, nullptr, 0, 0, width, minimumHeight,
+                      SWP_NOZORDER | SWP_NOACTIVATE))
+    {
+        ShowWindow(chrome->rebar, SW_HIDE);
+        return 0;
+    }
+    const LRESULT measured = SendMessageW(chrome->rebar, RB_GETBARHEIGHT, 0, 0);
+    if (measured <= 0 || measured >= height ||
+        !SetWindowPos(chrome->rebar, nullptr, 0, 0, width, static_cast<int>(measured),
+                      SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW))
+    {
+        ShowWindow(chrome->rebar, SW_HIDE);
+        return 0;
+    }
+    return static_cast<int>(measured);
+}
+
+bool ProcessWicMenuMessage(void* context, const MSG* message) noexcept
+{
+    auto* chrome = static_cast<WicMenuChrome*>(context);
+    if (!chrome || !IsWindow(chrome->rebar)) return false;
+    try { return chrome->bar->IsMenuBarMessage(message) != FALSE; }
+    catch (...) { return false; }
+}
+
+bool NotifyWicMenu(void* context, UINT message, WPARAM wParam, LPARAM lParam,
+                   const pictview::wic::NativeViewerMenuState& state) noexcept
+{
+    auto* chrome = static_cast<WicMenuChrome*>(context);
+    if (!chrome || !IsWindow(chrome->rebar)) return false;
+    try
+    {
+        if (message == WM_USER_SETTINGCHANGE)
+        {
+            chrome->bar->SetFont();
+            return false; // viewer must also update other controls
+        }
+        if (message != WM_USER_INITMENUPOPUP || !wParam) return false;
+        for (size_t i = 0; i < WicMenuRows; ++i)
+            if (MenuTemplate[i].RowType == MNTT_IT)
+                chrome->enablers[i + 1] = WicMenuEnabled(MenuTemplate[i].ID, state) ? TRUE : FALSE;
+        auto* popup = reinterpret_cast<CGUIMenuPopupAbstract*>(wParam);
+        popup->UpdateItemsState();
+        if (HIWORD(lParam) == CML_VIEW)
+        {
+            popup->CheckItem(CMD_STATUSBAR, FALSE, state.statusVisible);
+            popup->CheckItem(CMD_FULLSCREEN, FALSE, state.fullScreen);
+        }
+        return true;
+    }
+    catch (...) { return false; }
+}
+
+void ReleaseWicMenuBar(void* context) noexcept
+{
+    delete static_cast<WicMenuChrome*>(context);
+}
+}
 
 MENU_TEMPLATE_ITEM PopupMenuTemplate[] =
     {
