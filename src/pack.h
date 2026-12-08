@@ -721,6 +721,10 @@ DWORD PreparePackSpawnCommand(const char* command, const char* currentDir,
 // reject commands that cannot round-trip through the current ACP.
 bool PackSpawnFitsDosLimit(const std::wstring& fullCommand) noexcept;
 
+// Copy the actual executable token for the existing ANSI error callback,
+// without a MAX_PATH truncation or a second macro expansion.
+bool ExtractPackProgramName(const char* command, std::string& program) noexcept;
+
 // setting error handling
 void PackSetErrorHandler(BOOL (*handler)(HWND parent, const WORD errNum, ...));
 
