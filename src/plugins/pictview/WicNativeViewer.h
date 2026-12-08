@@ -51,6 +51,7 @@ struct NativeViewerInputPolicy
     UINT zoomOutCursor = 0;
     UINT openFilter = 0;
     NativeViewerZoom configuredZoom = NativeViewerZoom::ShrinkToFit;
+    UINT selectionCursor = 0;
 };
 using ViewerInputPolicyProvider = NativeViewerInputPolicy (*)() noexcept;
 
