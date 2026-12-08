@@ -36,6 +36,7 @@ struct WindowState
     DecodedImage image;
     std::vector<std::uint8_t> opaque;
     std::wstring path;
+    std::wstring caption; // last successfully published title
     bool hasFileSource = true;
     UINT frame = 0;
     UINT frameCount = 0;
@@ -113,15 +114,20 @@ void RefreshColors(HWND hwnd, WindowState& state) noexcept
     }
 }
 
+std::wstring ViewerString(HINSTANCE module, UINT id)
+{
+    LPWSTR resource = nullptr;
+    const int length = module && id
+        ? LoadStringW(module, id, reinterpret_cast<LPWSTR>(&resource), 0) : 0;
+    return length > 0 && resource
+        ? std::wstring(resource, static_cast<std::size_t>(length)) : std::wstring{};
+}
+
 // Only presentation strips the Win32 extended prefix. The decoder and host
 // callbacks continue to receive the original exact identity.
-std::wstring ViewerTitle(const WindowState& state)
+std::wstring DisplaySource(const WindowState& state, bool showFullPath)
 {
-    if (!state.hasFileSource)
-        return L"PictView - Clipboard (unsaved)";
-    if (!state.readInputPolicy)
-        return state.path;
-    if (!state.readInputPolicy().showFullPath)
+    if (!showFullPath)
     {
         const auto leaf = state.path.find_last_of(L'\\');
         return leaf == std::wstring::npos ? state.path : state.path.substr(leaf + 1);
@@ -134,12 +140,114 @@ std::wstring ViewerTitle(const WindowState& state)
     return state.path;
 }
 
-void RefreshTitle(HWND hwnd, const WindowState& state) noexcept
+std::wstring SourceColorLabel(const DecodedImage& image, const NativeViewerInputPolicy& policy)
+{
+    const auto& colors = image.sourceColors;
+    if (colors.cmyk)
+    {
+        auto label = ViewerString(policy.languageModule, policy.cmykLabel);
+        return label.empty() ? L"CMYK" : label;
+    }
+    if (colors.colorCount)
+    {
+        std::wstring label;
+        if (policy.formatColorCount && policy.formatColorCount(colors.colorCount, label))
+            return label;
+        return std::to_wstring(colors.colorCount) +
+               (colors.colorCount == 1 ? L" color" : L" colors");
+    }
+    if (colors.bitsPerPixel)
+        return std::to_wstring(colors.bitsPerPixel) + L" bpp";
+    return L"BGRA";
+}
+
+// The original language templates contain ordered %s/%d/%i and %%.
+// Substitute typed values rather than using a fixed MAX_PATH printf buffer
+// or letting an unexpected translation format consume a wrong vararg type.
+bool ExpandViewerTitle(const std::wstring& pattern, const wchar_t* expected,
+                       const std::vector<std::wstring>& values, std::wstring& result)
+{
+    std::wstring next;
+    std::size_t argument = 0;
+    for (std::size_t i = 0; i < pattern.size(); ++i)
+    {
+        if (pattern[i] != L'%')
+        {
+            next.push_back(pattern[i]);
+            continue;
+        }
+        if (++i == pattern.size())
+            return false;
+        const wchar_t type = pattern[i];
+        if (type == L'%')
+        {
+            next.push_back(L'%');
+            continue;
+        }
+        if (argument >= values.size() ||
+            (expected[argument] == L's' ? type != L's' :
+             type != L'd' && type != L'i' && type != L'u'))
+            return false;
+        next.append(values[argument++]);
+    }
+    if (argument != values.size())
+        return false;
+    result.swap(next);
+    return true;
+}
+
+std::wstring ViewerTitle(const WindowState& state)
+{
+    if (!state.readInputPolicy)
+        return state.hasFileSource ? state.path : L"PictView - Clipboard (unsaved)";
+    const auto policy = state.readInputPolicy();
+    std::wstring name = state.hasFileSource ? DisplaySource(state, policy.showFullPath) :
+        ViewerString(policy.languageModule, policy.clipboardLabel);
+    if (name.empty() && !state.hasFileSource)
+        name = L"<Clipboard>";
+    // A caller that only supplies input settings has not opted into the
+    // plug-in's localized title templates.
+    if (!policy.titleSingle)
+        return state.hasFileSource ? name : L"PictView - Clipboard (unsaved)";
+    auto plugin = ViewerString(policy.languageModule, policy.pluginName);
+    if (plugin.empty())
+        plugin = L"PictView";
+    const std::int64_t zoomPercent = state.layout == ZoomLayout::Percent
+        ? state.zoom / (kZoomScale / 100) :
+          state.drawWidth > 0 && state.image.width
+              ? static_cast<std::int64_t>(state.drawWidth) * 100 / state.image.width : 100;
+    std::vector<std::wstring> values{
+        std::move(name), std::to_wstring(state.image.width), std::to_wstring(state.image.height),
+        SourceColorLabel(state.image, policy)};
+    const bool multiple = state.frameCount > 1;
+    if (multiple)
+    {
+        values.push_back(std::to_wstring(static_cast<std::uint64_t>(state.frame) + 1));
+        values.push_back(std::to_wstring(state.frameCount));
+    }
+    values.push_back(std::to_wstring(zoomPercent));
+    values.push_back(std::move(plugin));
+    const auto pattern = ViewerString(policy.languageModule,
+                                      multiple ? policy.titleMulti : policy.titleSingle);
+    const wchar_t* types = multiple ? L"sddsddis" : L"sddsis";
+    std::wstring title;
+    if (!ExpandViewerTitle(pattern, types, values, title))
+    {
+        const std::wstring fallback = multiple
+            ? L"%s (%d x %d x %s [%d of %d] - %i%%) - %s"
+            : L"%s (%d x %d x %s - %i%%) - %s";
+        ExpandViewerTitle(fallback, types, values, title);
+    }
+    return title;
+}
+
+void RefreshTitle(HWND hwnd, WindowState& state) noexcept
 {
     try
     {
-        const auto title = ViewerTitle(state);
-        SetWindowTextW(hwnd, title.c_str());
+        auto title = ViewerTitle(state);
+        if (title != state.caption && SetWindowTextW(hwnd, title.c_str()))
+            state.caption.swap(title);
     }
     catch (...)
     {
@@ -535,6 +643,8 @@ void UpdateLayout(HWND hwnd, WindowState& state) noexcept
 void RefreshLayout(HWND hwnd, WindowState& state) noexcept
 {
     UpdateLayout(hwnd, state);
+    if (!state.updatingLayout)
+        RefreshTitle(hwnd, state);
     InvalidateRect(hwnd, nullptr, FALSE);
 }
 
@@ -2075,7 +2185,10 @@ static unsigned RunNativeViewerImpl(const char* path, const wchar_t* widePath, H
         }
         state.onClose = onClose;
 
+        // Keep the CREATESTRUCT caption storage alive during any nested
+        // initial WM_SIZE that refreshes state.caption.
         const auto title = ViewerTitle(state);
+        state.caption = title;
         hwnd = CreateWindowExW(alwaysOnTop ? WS_EX_TOPMOST : 0,
                                kViewerClass, title.c_str(),
                                WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
