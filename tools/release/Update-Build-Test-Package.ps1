@@ -226,17 +226,18 @@ $checksums = foreach ($package in $packages) {
     '{0} *{1}' -f (Get-FileHash -LiteralPath $package.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $package.Name
 }
 # Publish only hashes of redistributable Release outputs. The full internal
-# manifest above retains Debug hashes for developer-owned test packages.
+# manifest retains Debug hashes for developer-owned test packages. Project the
+# public hashes from the same snapshot that artifact provenance rechecks.
 $publicNames = @('OpenSalamander-Release-x64.7z')
 if (-not $SkipInstaller) {
     $publicNames += 'OpenSalamander-Release-x64-Setup.exe'
 }
 $publicHashes = foreach ($name in $publicNames) {
-    $package = Join-Path $artifactDir $name
-    if (-not (Test-Path -LiteralPath $package -PathType Leaf)) {
-        throw "Release artifact missing before checksum generation: $package"
+    $entry = @($checksums | Where-Object { $_.EndsWith(" *$name", [StringComparison]::Ordinal) })
+    if ($entry.Count -ne 1) {
+        throw "Expected one checksum for Release artifact: $name"
     }
-    '{0} *{1}' -f (Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash.ToLowerInvariant(), $name
+    $entry[0]
 }
 # Compute both inventories' checksums before publishing either manifest.
 # If publication itself fails, do not leave a success marker for this run.

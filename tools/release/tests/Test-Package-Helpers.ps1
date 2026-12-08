@@ -783,6 +783,40 @@ try {
         throw 'Full inventory must contain exactly the four current artifacts.'
     }
 
+    # Run the production checksum preparation in isolation. If it reads the
+    # Release archive twice, simulate different bytes at the second read.
+    $start = $packagingScript.IndexOf('$artifactManifest =', [StringComparison]::Ordinal)
+    $end = $packagingScript.IndexOf('# Compute both inventories'' checksums', [StringComparison]::Ordinal)
+    if ($start -lt 0 -or $end -le $start) { throw 'Distribution checksum preparation not found.' }
+    $prepareChecksums = [scriptblock]::Create($packagingScript.Substring($start, $end - $start))
+    foreach ($skipInstaller in @($true, $false)) {
+        & {
+            $artifactDir = $inventoryRoot
+            $releaseArchive = Join-Path $artifactDir 'OpenSalamander-Release-x64.7z'
+            $releaseReads = [ref]0
+            function Get-FileHash {
+                param([string]$LiteralPath, [string]$Algorithm)
+                if ($LiteralPath -ceq $releaseArchive) {
+                    $releaseReads.Value++
+                    if ($releaseReads.Value -eq 2) {
+                        $LiteralPath = Join-Path $artifactDir 'Previous-Version.7z'
+                    }
+                }
+                Microsoft.PowerShell.Utility\Get-FileHash -LiteralPath $LiteralPath -Algorithm $Algorithm
+            }
+            . $prepareChecksums
+            $expectedPublicNames = @('OpenSalamander-Release-x64.7z')
+            if (-not $skipInstaller) { $expectedPublicNames += 'OpenSalamander-Release-x64-Setup.exe' }
+            $expectedPublicHashes = foreach ($name in $expectedPublicNames) {
+                '{0} *{1}' -f $preserved[$name].ToLowerInvariant(), $name
+            }
+            if (($publicHashes -join "`n") -cne ($expectedPublicHashes -join "`n")) {
+                throw 'Public checksums differ from the selected artifact snapshot.'
+            }
+        }
+    }
+    Write-Host 'PASS: public package checksums share the selected artifact snapshot in both installer modes.'
+
     Clear-DistributionSuccessManifests -Directory $inventoryRoot
     foreach ($name in $manifests) {
         if (Test-Path -LiteralPath (Join-Path $inventoryRoot $name)) {
