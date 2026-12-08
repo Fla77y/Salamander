@@ -485,3 +485,85 @@ function Test-RecursiveUnicodeFileCompressionGui {
         }
     }
 }
+
+# Independent real-host ACL fixtures and exact saved Copy Security options.
+function Test-RecursiveUnicodeCopySecurityGui {
+    param([object]$Fixture, [string]$Source, [bool]$PreserveSecurity)
+    $sections = [Security.AccessControl.AccessControlSections]::Access -bor
+        [Security.AccessControl.AccessControlSections]::Owner -bor
+        [Security.AccessControl.AccessControlSections]::Group
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    try { $userSid = $identity.User } finally { $identity.Dispose() }
+    $authenticated = [Security.Principal.SecurityIdentifier]::new('S-1-5-11')
+    $everyone = [Security.Principal.SecurityIdentifier]::new('S-1-1-0')
+    $system = [Security.Principal.SecurityIdentifier]::new('S-1-5-18')
+    $allow = [Security.AccessControl.AccessControlType]::Allow
+    function Read-FixtureAcl([string]$Path) {
+        if ([IO.Directory]::Exists($Path)) {
+            return [IO.FileSystemAclExtensions]::GetAccessControl([IO.DirectoryInfo]::new($Path), $sections)
+        }
+        [IO.FileSystemAclExtensions]::GetAccessControl([IO.FileInfo]::new($Path), $sections)
+    }
+    function Get-FixtureSignature([string]$Path) {
+        $acl = Read-FixtureAcl $Path
+        $rules = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) |
+            ForEach-Object {
+                '{0}|{1}|{2}|{3}|{4}|{5}' -f $_.IdentityReference.Value, [int]$_.FileSystemRights,
+                    [int]$_.AccessControlType, [int]$_.InheritanceFlags, [int]$_.PropagationFlags, $_.IsInherited
+            } | Sort-Object)
+        @($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value,
+          $acl.GetGroup([Security.Principal.SecurityIdentifier]).Value,
+          [string]$acl.AreAccessRulesProtected, ($rules -join ';')) -join ':'
+    }
+    function Set-FixtureAcl([string]$Path, [Security.Principal.SecurityIdentifier]$Other) {
+        $directory = [IO.Directory]::Exists($Path)
+        $acl = if ($directory) { [Security.AccessControl.DirectorySecurity]::new() } else { [Security.AccessControl.FileSecurity]::new() }
+        $inherit = if ($directory) {
+            [Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit
+        } else { [Security.AccessControl.InheritanceFlags]::None }
+        $acl.SetAccessRuleProtection($true, $false)
+        $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+            $userSid, [Security.AccessControl.FileSystemRights]::FullControl, $inherit,
+            [Security.AccessControl.PropagationFlags]::None, $allow))
+        $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+            $Other, [Security.AccessControl.FileSystemRights]::Read, $inherit,
+            [Security.AccessControl.PropagationFlags]::None, $allow))
+        if ($directory) {
+            [IO.FileSystemAclExtensions]::SetAccessControl([IO.DirectoryInfo]::new($Path), $acl)
+        } else {
+            [IO.FileSystemAclExtensions]::SetAccessControl([IO.FileInfo]::new($Path), $acl)
+        }
+        Assert-True ((Read-FixtureAcl $Path).AreAccessRulesProtected) "Protected fixture DACL: $Path"
+        $actual = @((Read-FixtureAcl $Path).GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier]) |
+            Where-Object { $_.IdentityReference.Value -eq $Other.Value })
+        Assert-True ($actual.Count -eq 1) "Distinct explicit fixture ACE: $Path"
+    }
+    Set-FixtureAcl $Fixture.Target $everyone
+    Set-FixtureAcl $Fixture.Root $authenticated
+    Set-FixtureAcl (Join-Path $Fixture.Root $Fixture.Dirs[1]) $system
+    Set-FixtureAcl (Join-Path $Fixture.Root $Fixture.Keep) $authenticated
+    $relative = @('') + $Fixture.Dirs + @($Fixture.Keep)
+    $expected = [ordered]@{}
+    foreach ($name in $relative) {
+        $path = if ($name -eq '') { $Fixture.Root } else { Join-Path $Fixture.Root $name }
+        $expected[$name] = Get-FixtureSignature $path
+    }
+    Assert-True (-not (Read-FixtureAcl (Join-Path $Fixture.Root $Fixture.Dirs[0])).AreAccessRulesProtected) 'Source child inherits security'
+    Assert-True ($expected[''] -cne (Get-FixtureSignature $Fixture.Target)) 'Distinct source and destination parent ACLs'
+    Test-RecursiveUnicodeFilterGui -Fixture $Fixture -Mode 'KeepEmpty' -Source $Source
+    $copyRoot = Join-Path $Fixture.Target $Fixture.Name
+    foreach ($name in $relative) {
+        $original = if ($name -eq '') { $Fixture.Root } else { Join-Path $Fixture.Root $name }
+        $copied = if ($name -eq '') { $copyRoot } else { Join-Path $copyRoot $name }
+        Assert-True ((Get-FixtureSignature $original) -ceq $expected[$name]) "Source security unchanged: $name"
+        if ($PreserveSecurity) {
+            Assert-True ((Get-FixtureSignature $copied) -ceq $expected[$name]) "Exact owner/group/DACL including inheritance: $name"
+        } else {
+            $acl = Read-FixtureAcl $copied
+            Assert-True (-not $acl.AreAccessRulesProtected) "Default destination inheritance: $name"
+            $inherited = @($acl.GetAccessRules($false, $true, [Security.Principal.SecurityIdentifier]) |
+                Where-Object { $_.IdentityReference.Value -eq $everyone.Value -and $_.IsInherited })
+            Assert-True ($inherited.Count -ge 1) "Default destination inherits its parent ACE: $name"
+        }
+    }
+}

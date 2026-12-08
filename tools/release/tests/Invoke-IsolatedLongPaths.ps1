@@ -4,7 +4,7 @@
 [CmdletBinding()]
 param(
     [ValidateSet('Debug','Release')][string]$Configuration = 'Release',
-    [Parameter(Mandatory)][ValidateSet('History','Clipboard','RecycleFile','RecycleDirectory','PermanentDirectoryDelete','SavedUnicodeCopyFilter','SavedUnicodeRecursiveFilterKeepEmpty','SavedUnicodeRecursiveFilterSkipEmpty','SavedUnicodeRecursiveFilterPreserveTime','SavedUnicodeRecursiveFilterAttributes','SavedUnicodeRecursiveIgnoreAds','SavedUnicodeRecursiveDirectoryStreams','SavedUnicodeRecursiveReadOnlyIndexing','SavedUnicodeRecursiveTargetIdentity','SavedUnicodeRecursiveFileAttributesDefault','SavedUnicodeRecursiveFileAttributesPreserve','SavedUnicodeRecursiveDirectoryCompressionDefault','SavedUnicodeRecursiveDirectoryCompressionPreserve','SavedUnicodeRecursiveFileCompressionDefault','SavedUnicodeRecursiveFileCompressionPreserve','SavedUnicodeIgnoreAds','SavedUnicodeCopySpeed','SavedUnicodeCopyAttributes','SavedUnicodeCopySecurity','SavedUnicodeStartOnIdle')][string]$Scenario
+    [Parameter(Mandatory)][ValidateSet('History','Clipboard','RecycleFile','RecycleDirectory','PermanentDirectoryDelete','SavedUnicodeCopyFilter','SavedUnicodeRecursiveFilterKeepEmpty','SavedUnicodeRecursiveFilterSkipEmpty','SavedUnicodeRecursiveFilterPreserveTime','SavedUnicodeRecursiveFilterAttributes','SavedUnicodeRecursiveIgnoreAds','SavedUnicodeRecursiveDirectoryStreams','SavedUnicodeRecursiveReadOnlyIndexing','SavedUnicodeRecursiveTargetIdentity','SavedUnicodeRecursiveFileAttributesDefault','SavedUnicodeRecursiveFileAttributesPreserve','SavedUnicodeRecursiveDirectoryCompressionDefault','SavedUnicodeRecursiveDirectoryCompressionPreserve','SavedUnicodeRecursiveFileCompressionDefault','SavedUnicodeRecursiveFileCompressionPreserve','SavedUnicodeRecursiveSecurityDefault','SavedUnicodeRecursiveSecurityPreserve','SavedUnicodeIgnoreAds','SavedUnicodeCopySpeed','SavedUnicodeCopyAttributes','SavedUnicodeCopySecurity','SavedUnicodeStartOnIdle')][string]$Scenario
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -69,6 +69,14 @@ $mode = switch ($Scenario) {
     }
     SavedUnicodeRecursiveFileCompressionPreserve {
         $additionalDriverOptions = @('-SavedUnicodeRecursiveFilter','FileCompressionPreserve')
+        '-ShortUnicodeMultiSelectOnly'
+    }
+    SavedUnicodeRecursiveSecurityDefault {
+        $additionalDriverOptions = @('-SavedUnicodeRecursiveFilter','SecurityDefault')
+        '-ShortUnicodeMultiSelectOnly'
+    }
+    SavedUnicodeRecursiveSecurityPreserve {
+        $additionalDriverOptions = @('-SavedUnicodeRecursiveFilter','SecurityPreserve')
         '-ShortUnicodeMultiSelectOnly'
     }
     SavedUnicodeRecursiveTargetIdentity {

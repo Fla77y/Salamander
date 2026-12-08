@@ -1476,6 +1476,10 @@ BOOL CFilesWindow::TryUnicodeSingleDirectoryCopy(CActionType type, CFilesWindow*
     }
     CloseHandle(targetParent);
 
+    bool copySecurity = filters.Options.CopySecurity != FALSE;
+    if (!ConfirmUnicodeCopySecurity(HWindow, targetDirectoryExtended, copySecurity))
+        return TRUE;
+
     const std::wstring prompt =
         L"Copy this Unicode directory and its contents to the other panel?\n\n" +
         originalName + L"\n\nDestination: " + targetDirectory +
@@ -1539,6 +1543,7 @@ BOOL CFilesWindow::TryUnicodeSingleDirectoryCopy(CActionType type, CFilesWindow*
     policy.preserveDirectoryCompression = filters.Options.CopyAttrs != FALSE;
     policy.copyFileCompression = true;
     policy.preserveFileCompression = filters.Options.CopyAttrs != FALSE;
+    policy.copySecurity = copySecurity;
     policy.ignoreAlternateStreams = filters.Options.IgnoreADS != FALSE;
     policy.preserveNamedStreams = true;
     policy.clearReadOnly = clearReadOnly;

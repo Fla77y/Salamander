@@ -8,6 +8,7 @@
 
 #include <windows.h>
 #include <winioctl.h>
+#include <aclapi.h>
 #include <algorithm>
 #include <new>
 #include <string>
@@ -16,6 +17,8 @@
 #include <cstring>
 #include <cwchar>
 #include <vector>
+
+#pragma comment(lib, "advapi32.lib")
 
 namespace Salamander
 {
@@ -290,11 +293,155 @@ inline bool PrepareVerifiedCopyCompression(HANDLE staged, bool writable,
     return true;
 }
 
+// Copy Security matches the original worker's owner/group/DACL contract.
+// Capture from an already pinned source, never an ANSI name. SACLs and
+// mandatory labels are not part of this legacy Copy Security option.
+class CopySecuritySnapshot
+{
+    PSECURITY_DESCRIPTOR descriptor = nullptr;
+    PSID owner = nullptr, group = nullptr;
+    PACL acl = nullptr;
+    SECURITY_DESCRIPTOR_CONTROL control{};
+
+    bool SameDacl(const CopySecuritySnapshot& other) const noexcept
+    {
+        const bool protectedDacl = (control & SE_DACL_PROTECTED) != 0;
+        if ((control & SE_DACL_PROTECTED) != (other.control & SE_DACL_PROTECTED) ||
+            (acl == nullptr) != (other.acl == nullptr))
+            return false;
+        if (!acl)
+            return true;
+        // An unprotected destination recalculates its inherited ACEs from
+        // its own parent. Its explicit ACEs must retain their exact order.
+        const auto next = [protectedDacl](PACL list, DWORD& index,
+                                           const ACE_HEADER*& ace) noexcept
+        {
+            ace = nullptr;
+            while (index < list->AceCount)
+            {
+                LPVOID raw = nullptr;
+                if (!GetAce(list, index++, &raw))
+                    return false;
+                const auto* entry = static_cast<const ACE_HEADER*>(raw);
+                if (protectedDacl || !(entry->AceFlags & INHERITED_ACE))
+                {
+                    ace = entry;
+                    break;
+                }
+            }
+            return true;
+        };
+        DWORD left = 0, right = 0;
+        for (;;)
+        {
+            const ACE_HEADER* a = nullptr;
+            const ACE_HEADER* b = nullptr;
+            if (!next(acl, left, a) || !next(other.acl, right, b))
+                return false;
+            if (!a || !b)
+                return !a && !b;
+            if (a->AceSize != b->AceSize || std::memcmp(a, b, a->AceSize) != 0)
+                return false;
+        }
+    }
+
+public:
+    CopySecuritySnapshot() = default;
+    CopySecuritySnapshot(const CopySecuritySnapshot&) = delete;
+    CopySecuritySnapshot& operator=(const CopySecuritySnapshot&) = delete;
+    ~CopySecuritySnapshot() { if (descriptor) LocalFree(descriptor); }
+
+    DWORD Read(HANDLE source) noexcept
+    {
+        if (descriptor)
+            return ERROR_INVALID_PARAMETER;
+        const DWORD error = GetSecurityInfo(source, SE_FILE_OBJECT,
+            OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+            &owner, &group, nullptr, nullptr, &descriptor);
+        if (error != ERROR_SUCCESS)
+            return error;
+        if (!descriptor || !IsValidSecurityDescriptor(descriptor) ||
+            !owner || !group || !IsValidSid(owner) || !IsValidSid(group))
+            return ERROR_INVALID_DATA;
+        BOOL present = FALSE, defaulted = FALSE;
+        DWORD revision = 0;
+        if (!GetSecurityDescriptorDacl(descriptor, &present, &acl, &defaulted) ||
+            !GetSecurityDescriptorControl(descriptor, &control, &revision))
+            return GetLastError();
+        // An absent DACL must never silently become a permissive NULL DACL.
+        return present && (!acl || IsValidAcl(acl)) ? ERROR_SUCCESS : ERROR_INVALID_DATA;
+    }
+
+    DWORD Verify(HANDLE target) const noexcept
+    {
+        if (!descriptor)
+            return ERROR_INVALID_PARAMETER;
+        CopySecuritySnapshot actual;
+        const DWORD error = actual.Read(target);
+        if (error != ERROR_SUCCESS)
+            return error;
+        return EqualSid(owner, actual.owner) && EqualSid(group, actual.group) &&
+            SameDacl(actual) ? ERROR_SUCCESS : ERROR_INVALID_DATA;
+    }
+
+    DWORD Apply(HANDLE target) const noexcept
+    {
+        if (!descriptor)
+            return ERROR_INVALID_PARAMETER;
+        CopySecuritySnapshot current;
+        DWORD error = current.Read(target);
+        if (error != ERROR_SUCCESS)
+            return error;
+        // Do not request WRITE_OWNER to assign an already matching SID.
+        // Set owner/group first; inheritance may depend on CREATOR OWNER.
+        SECURITY_INFORMATION fields = 0;
+        if (!EqualSid(owner, current.owner))
+            fields |= OWNER_SECURITY_INFORMATION;
+        if (!EqualSid(group, current.group))
+            fields |= GROUP_SECURITY_INFORMATION;
+        if (fields)
+        {
+            error = SetSecurityInfo(target, SE_FILE_OBJECT, fields,
+                (fields & OWNER_SECURITY_INFORMATION) ? owner : nullptr,
+                (fields & GROUP_SECURITY_INFORMATION) ? group : nullptr,
+                nullptr, nullptr);
+            if (error != ERROR_SUCCESS)
+                return error;
+        }
+        const SECURITY_INFORMATION protection = (control & SE_DACL_PROTECTED) ?
+            PROTECTED_DACL_SECURITY_INFORMATION : UNPROTECTED_DACL_SECURITY_INFORMATION;
+        error = SetSecurityInfo(target, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION | protection,
+            nullptr, nullptr, acl, nullptr);
+        return error == ERROR_SUCCESS ? Verify(target) : error;
+    }
+};
+
+// Obtain security rights on the original verified staging handle. If
+// WRITE_OWNER is not granted, matching owner/group can still be preserved.
+// Do not change the process token or use a path-based ACL setter.
+inline HANDLE OpenCopyTargetWithSecurity(const wchar_t* path, DWORD access,
+                                         DWORD sharing, DWORD flags, bool security)
+{
+    if (security)
+    {
+        access |= READ_CONTROL | WRITE_DAC;
+        const HANDLE full = CreateFileW(path, access | WRITE_OWNER, sharing,
+            nullptr, OPEN_EXISTING, flags, nullptr);
+        if (full != INVALID_HANDLE_VALUE)
+            return full;
+        const DWORD error = GetLastError();
+        if (error != ERROR_ACCESS_DENIED && error != ERROR_PRIVILEGE_NOT_HELD)
+            return INVALID_HANDLE_VALUE;
+    }
+    return CreateFileW(path, access, sharing, nullptr, OPEN_EXISTING, flags, nullptr);
+}
+
 inline bool PublishVerifiedCopy(const std::wstring& temporary, const std::wstring& destination,
                                 const BY_HANDLE_FILE_INFORMATION& expected, DWORD& error,
                                 HANDLE* retainDestination = nullptr, bool onlyPrimaryStream = false,
                                 bool clearReadOnly = false, DWORD basicMask = 0, DWORD basicDesired = 0,
-                                const CopyCompressionPolicy* compression = nullptr)
+                                const CopyCompressionPolicy* compression = nullptr,
+                                const CopySecuritySnapshot* security = nullptr)
 {
     // A cross-volume move retains this exact published file for byte/stream
     // verification. Request read access before publication, not by releasing
@@ -307,14 +454,14 @@ inline bool PublishVerifiedCopy(const std::wstring& temporary, const std::wstrin
     {
         // Prefer a single, fully exclusive data-write handle. A readonly
         // staging file may require a metadata handle and a second data lock.
-        guard.handle = CreateFileW(temporary.c_str(), access | GENERIC_READ | GENERIC_WRITE,
-            FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        guard.handle = OpenCopyTargetWithSecurity(temporary.c_str(), access | GENERIC_READ | GENERIC_WRITE,
+            FILE_SHARE_READ, FILE_FLAG_OPEN_REPARSE_POINT, security != nullptr);
         writable = guard.handle != INVALID_HANDLE_VALUE;
     }
     if (guard.handle == INVALID_HANDLE_VALUE)
-        guard.handle = CreateFileW(temporary.c_str(), access,
-            FILE_SHARE_READ | (compression ? FILE_SHARE_WRITE : 0), nullptr,
-            OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        guard.handle = OpenCopyTargetWithSecurity(temporary.c_str(), access,
+            FILE_SHARE_READ | (compression ? FILE_SHARE_WRITE : 0),
+            FILE_FLAG_OPEN_REPARSE_POINT, security != nullptr);
     const HANDLE staged = guard.handle;
     if (staged == INVALID_HANDLE_VALUE)
     {
@@ -339,6 +486,13 @@ inline bool PublishVerifiedCopy(const std::wstring& temporary, const std::wstrin
 
     if (onlyPrimaryStream && !VerifyOnlyPrimaryCopyStream(staged, error))
         return false;
+
+    if (security)
+    {
+        error = security->Apply(staged);
+        if (error != ERROR_SUCCESS)
+            return false;
+    }
 
     if (clearReadOnly)
     {
@@ -420,11 +574,12 @@ inline bool TryCopyUnicodeFileNoOverwrite(const Utf16DiskPath& source,
                                           bool ignoreAlternateStreams = false,
                                           bool clearReadOnly = false,
                                           DWORD basicMask = 0, DWORD basicDesired = 0,
-                                          const UnicodeFileOperationsDetail::CopyCompressionPolicy* compression = nullptr)
+                                          const UnicodeFileOperationsDetail::CopyCompressionPolicy* compression = nullptr,
+                                          const UnicodeFileOperationsDetail::CopySecuritySnapshot* security = nullptr)
 {
     if (compression && compression->retainedGuard)
         *compression->retainedGuard = INVALID_HANDLE_VALUE;
-    if (((ignoreAlternateStreams || clearReadOnly || basicMask || compression) && expectedSource == nullptr) ||
+    if (((ignoreAlternateStreams || clearReadOnly || basicMask || compression || security) && expectedSource == nullptr) ||
         (compression && retainDestination && !compression->retainedGuard))
     {
         if (retainDestination)
@@ -513,7 +668,7 @@ inline bool TryCopyUnicodeFileNoOverwrite(const Utf16DiskPath& source,
             }
             return UnicodeFileOperationsDetail::PublishVerifiedCopy(temporary, destinationPath, check.staging,
                                                                      error, retainDestination, ignoreAlternateStreams, clearReadOnly,
-                                                                     basicMask, basicDesired, compression);
+                                                                     basicMask, basicDesired, compression, security);
         }
 
         if (MoveFileExW(temporary.c_str(), destinationPath.c_str(), 0))

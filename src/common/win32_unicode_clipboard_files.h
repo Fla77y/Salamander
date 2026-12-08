@@ -333,6 +333,7 @@ struct UnicodeTreeCopyPolicy
     bool preserveDirectoryCompression = false; // CopyAttrs: apply before creating descendants
     bool copyFileCompression = false; // F5: legacy destination inheritance or CopyAttrs
     bool preserveFileCompression = false;
+    bool copySecurity = false; // original owner/group/DACL option
 };
 
 inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16DiskPath& parent,
@@ -406,7 +407,8 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
     const bool preserveCompression = policy && policy->preserveDirectoryCompression;
     const bool copyFileCompression = policy && policy->copyFileCompression;
     const bool preserveFileCompression = copyFileCompression && policy->preserveFileCompression;
-    const bool retainDirectories = preserveTime || copyBasicAttributes || preserveStreams || preserveCompression || copyFileCompression;
+    const bool copySecurity = policy && policy->copySecurity;
+    const bool retainDirectories = preserveTime || copyBasicAttributes || preserveStreams || preserveCompression || copyFileCompression || copySecurity;
     const auto matches = [&](std::wstring_view name, const WIN32_FILE_ATTRIBUTE_DATA& attributes)
     {
         return !policy || !policy->matchesFile ||
@@ -506,6 +508,43 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
             return true; // successful no-op, no staging directory created
         }
     }
+
+    // Capture requested security before any staging allocation. A UI caller
+    // may explicitly disable Copy Security after confirming a non-ACL target;
+    // a direct caller must not silently lose requested security.
+    std::vector<UnicodeFileOperationsDetail::CopySecuritySnapshot> security(copySecurity ? tree.size() : 0);
+    if (copySecurity)
+    {
+        DWORD flags = 0;
+        if (!GetVolumeInformationByHandleW(targetGuard.handle, nullptr, 0, nullptr, nullptr,
+                                           &flags, nullptr, 0))
+        {
+            error = GetLastError();
+            return false;
+        }
+        if (!(flags & FILE_PERSISTENT_ACLS))
+        {
+            error = ERROR_NOT_SUPPORTED;
+            return false;
+        }
+        for (std::size_t index = 0; index < tree.size(); ++index)
+        {
+            if (!tree[index].included)
+                continue;
+            error = security[index].Read(locked.handles[index]);
+            if (error != ERROR_SUCCESS)
+                return false;
+        }
+    }
+    const auto applySecurity = [&](std::size_t index, HANDLE target)
+    {
+        if (!copySecurity)
+            return true;
+        error = security[index].Verify(locked.handles[index]);
+        if (error == ERROR_SUCCESS)
+            error = security[index].Apply(target);
+        return error == ERROR_SUCCESS;
+    };
 
     // Account only for included entries after pruning. Keep both stream
     // metadata and aggregate named-stream count bounded before any staging.
@@ -712,10 +751,12 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
         error = GetLastError();
         return false;
     }
-    const HANDLE stage = CreateFileW(stagePath.c_str(), FILE_READ_ATTRIBUTES |
+    const HANDLE stage = UnicodeFileOperationsDetail::OpenCopyTargetWithSecurity(
+        stagePath.c_str(), FILE_READ_ATTRIBUTES |
         (tree.front().streams.empty() ? 0 : GENERIC_WRITE) |
-        (preserveCompression ? GENERIC_READ | GENERIC_WRITE : 0), FILE_SHARE_READ | FILE_SHARE_WRITE,
-        nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        (preserveCompression ? GENERIC_READ | GENERIC_WRITE : 0) |
+        (copySecurity ? DELETE | FILE_WRITE_ATTRIBUTES : 0), FILE_SHARE_READ | FILE_SHARE_WRITE,
+        FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, copySecurity);
     if (stage == INVALID_HANDLE_VALUE)
     {
         error = GetLastError();
@@ -746,6 +787,9 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
         if (!copyDirectoryStreams(0, stage))
             return false;
     }
+    // Match DoCreateDir: apply security before descendants acquire inherited ACEs.
+    if (!applySecurity(0, stage))
+        return false;
     for (std::size_t index = 1; index < tree.size(); ++index)
     {
         const auto& entry = tree[index];
@@ -764,11 +808,12 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
             if (retainDirectories)
             {
                 auto& directory = directories.values[index];
-                directory = CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES |
+                directory = UnicodeFileOperationsDetail::OpenCopyTargetWithSecurity(
+                    path.c_str(), FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES |
                     (entry.streams.empty() ? 0 : GENERIC_WRITE) |
                     (preserveCompression ? GENERIC_READ | GENERIC_WRITE : 0),
-                    FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
-                    FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+                    FILE_SHARE_READ | FILE_SHARE_WRITE,
+                    FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, copySecurity);
                 if (directory == INVALID_HANDLE_VALUE)
                 {
                     error = GetLastError();
@@ -789,7 +834,7 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
                 if (preserveCompression && !SetVerifiedTreeDirectoryCompression(
                         directory, (entry.info.dwFileAttributes & FILE_ATTRIBUTE_COMPRESSED) != 0, error))
                     return false;
-                if (!copyDirectoryStreams(index, directory))
+                if (!copyDirectoryStreams(index, directory) || !applySecurity(index, directory))
                     return false;
             }
         }
@@ -831,10 +876,17 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
             DWORD desired = entry.info.dwFileAttributes & basicMask;
             if (basicMask && !policy->preserveFileArchive)
                 desired |= FILE_ATTRIBUTE_ARCHIVE;
+            if (copySecurity)
+            {
+                error = security[index].Verify(locked.handles[index]);
+                if (error != ERROR_SUCCESS)
+                    return false;
+            }
             if (!TryCopyUnicodeFileNoOverwrite(entry.path, staged[index], error, &entry.info,
                     preserveStreams ? &copied : nullptr, policy && policy->ignoreAlternateStreams,
                     policy && policy->clearReadOnly, basicMask, desired,
-                    copyFileCompression ? &compression : nullptr))
+                    copyFileCompression ? &compression : nullptr,
+                    copySecurity ? &security[index] : nullptr))
                 return false;
             if (preserveStreams && (copied == INVALID_HANDLE_VALUE || !checkStreams(index, copied)))
             {
@@ -844,8 +896,17 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
             }
         }
     }
-    const auto applyMetadata = [&](HANDLE directory, const BY_HANDLE_FILE_INFORMATION& sourceInfo)
+    const auto applyMetadata = [&](std::size_t index, HANDLE directory)
     {
+        const auto& sourceInfo = tree[index].info;
+        if (copySecurity)
+        {
+            error = security[index].Verify(directory);
+            if (error == ERROR_SUCCESS)
+                error = security[index].Verify(locked.handles[index]);
+            if (error != ERROR_SUCCESS)
+                return false;
+        }
         if (preserveCompression)
         {
             BY_HANDLE_FILE_INFORMATION current{};
@@ -889,21 +950,26 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
             const HANDLE directory = directories.values[index - 1];
             if (directory != INVALID_HANDLE_VALUE &&
                 ((preserveStreams && !checkStreams(index - 1, directory)) ||
-                 !applyMetadata(directory, tree[index - 1].info)))
+                 !applyMetadata(index - 1, directory)))
                 return false;
         }
         // Some filesystems reject renaming with open descendant handles.
         directories.Close();
     }
-    CloseHandle(stageGuard.handle);
-    stageGuard.handle = CreateFileW(stagePath.c_str(),
-        DELETE | FILE_READ_ATTRIBUTES | (retainDirectories ? FILE_WRITE_ATTRIBUTES : 0), FILE_SHARE_READ,
-        nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-    if (stageGuard.handle == INVALID_HANDLE_VALUE)
+    if (!copySecurity)
     {
-        error = GetLastError();
-        return false;
+        CloseHandle(stageGuard.handle);
+        stageGuard.handle = CreateFileW(stagePath.c_str(),
+            DELETE | FILE_READ_ATTRIBUTES | (retainDirectories ? FILE_WRITE_ATTRIBUTES : 0), FILE_SHARE_READ,
+            nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        if (stageGuard.handle == INVALID_HANDLE_VALUE)
+        {
+            error = GetLastError();
+            return false;
+        }
     }
+    // With Copy Security, keep the original DELETE/ACL handle through root
+    // publication: reopening after installing the requested DACL may fail.
     BY_HANDLE_FILE_INFORMATION published{};
     if (!GetFileInformationByHandle(stageGuard.handle, &published))
     {
@@ -920,7 +986,7 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
     }
     if (preserveStreams && !checkStreams(0, stageGuard.handle))
         return false;
-    if (retainDirectories && !applyMetadata(stageGuard.handle, tree.front().info))
+    if (retainDirectories && !applyMetadata(0, stageGuard.handle))
         return false;
     // Recheck the named parent against the retained identity before the
     // no-overwrite publication; this is not a handle-relative traversal.

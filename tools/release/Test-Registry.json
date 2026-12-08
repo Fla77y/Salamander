@@ -458,6 +458,12 @@
       "Reason": ""
     },
     {
+      "Path": "tools/tests/unicode_tree_copy_security.cpp",
+      "Kind": "Automatic",
+      "Owner": "tools/Manage-Salamander.ps1",
+      "Reason": ""
+    },
+    {
       "Path": "tools/tests/unicode_tree_file_compression.cpp",
       "Kind": "Automatic",
       "Owner": "tools/Manage-Salamander.ps1",
