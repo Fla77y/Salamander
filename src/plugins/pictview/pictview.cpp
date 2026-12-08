@@ -113,6 +113,39 @@ pictview::wic::NativeViewerColors ReadWicColors() noexcept
     return colors;
 }
 
+// Use the original localized plural contract. The SDK explicitly permits
+// ExpandPluralString on viewer threads.
+bool FormatWicColorCount(UINT count, std::wstring& result) noexcept
+{
+    try
+    {
+        if (count > INT_MAX)
+            return false;
+        char format[128]{}, text[256]{};
+        const CQuadWord colors(count, 0);
+        const int length = SalamanderGeneral->ExpandPluralString(
+            format, sizeof(format), LoadStr(IDS_NCOLORS), 1, &colors);
+        if (length <= 0 || length >= static_cast<int>(sizeof(format)) ||
+            _snprintf_s(text, _TRUNCATE, format, static_cast<int>(count)) < 0)
+            return false;
+        const int wideLength = MultiByteToWideChar(CP_ACP, MB_ERR_INVALID_CHARS,
+                                                  text, -1, nullptr, 0);
+        if (wideLength <= 1)
+            return false;
+        std::wstring wide(static_cast<std::size_t>(wideLength), L'\0');
+        if (MultiByteToWideChar(CP_ACP, MB_ERR_INVALID_CHARS, text, -1,
+                               wide.data(), wideLength) != wideLength)
+            return false;
+        wide.resize(static_cast<std::size_t>(wideLength - 1));
+        result.swap(wide);
+        return true;
+    }
+    catch (...)
+    {
+        return false;
+    }
+}
+
 // Both mouse-wheel queries are documented as callable from viewer threads.
 pictview::wic::NativeViewerInputPolicy ReadWicInputPolicy() noexcept
 {
@@ -124,7 +157,8 @@ pictview::wic::NativeViewerInputPolicy ReadWicInputPolicy() noexcept
             DLLInstance, HLanguage, IDC_HAND1, IDC_HAND2, IDC_ZOOMIN, IDC_ZOOMOUT,
             IDS_OPENFILTER,
             static_cast<pictview::wic::NativeViewerZoom>((options >> kInitialZoomShift) & 3ULL),
-            IDC_SELECT};
+            IDC_SELECT, IDS_TITLE, IDS_TITLE_MULTI, IDS_PLUGINNAME, IDS_NCOLORS_CMYK,
+            IDS_CLIPBOARD_TITLE, FormatWicColorCount};
 }
 
 void PublishWicOptions() noexcept
