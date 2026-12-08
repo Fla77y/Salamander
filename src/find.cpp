@@ -792,26 +792,12 @@ catch (const std::bad_alloc&)
     return FALSE;
 }
 
-BOOL AddFindIgnoreRule(const char* path)
+BOOL AddFindIgnoreRule(std::wstring_view path)
 try
 {
-    // The existing Find Log enables Ignore only for exact ACP labels.
-    // Reject a failed conversion or round-trip instead of storing an alias.
-    if (path == NULL || *path == '\0')
+    if (!IsFindIgnorePathValid(path))
         return FALSE;
-    const int units = MultiByteToWideChar(CP_ACP, MB_ERR_INVALID_CHARS, path, -1, NULL, 0);
-    if (units <= 1 || units > Salamander::kFindIgnoreTextLimit + 1)
-        return FALSE;
-    std::wstring wide(units, L'\0');
-    if (MultiByteToWideChar(CP_ACP, MB_ERR_INVALID_CHARS, path, -1, wide.data(), units) != units)
-        return FALSE;
-    wide.pop_back();
-    std::string exact(strlen(path) + 1, '\0');
-    if (!TryFindTextToAnsi(wide, exact.data(), static_cast<int>(exact.size())) ||
-        strcmp(exact.c_str(), path) != 0 || !IsFindIgnorePathValid(wide))
-        return FALSE;
-
-    FindIgnoreRules.EnableOrAppend(std::move(wide), [](std::wstring_view left, std::wstring_view right) {
+    FindIgnoreRules.EnableOrAppend(std::wstring(path), [](std::wstring_view left, std::wstring_view right) {
         if (right.empty())
             return false;
         if (!left.empty() && left.back() == L'\\')
@@ -1045,6 +1031,8 @@ BOOL CDuplicateCandidates::GetMD5Digest(CGrepData* data, CFoundFilesData* file,
 {
     const auto label = FindResultLabel(file->Path, file->Name);
     const char* fullPath = label.c_str();
+    const auto identity = file->UnicodeIdentity.FullPath();
+    const std::wstring widePath(identity.begin(), identity.end());
 
     data->SearchingText->Set(fullPath); // set the current file
 
@@ -1069,7 +1057,7 @@ BOOL CDuplicateCandidates::GetMD5Digest(CGrepData* data, CFoundFilesData* file,
                 FIND_LOG_ITEM log;
                 log.Flags = FLI_ERROR;
                 log.Text = buf;
-                log.Path = fullPath;
+                log.Path = widePath.c_str();
                 SendMessage(data->HWindow, WM_USER_ADDLOG, (WPARAM)&log, 0);
 
                 return FALSE;
@@ -1121,7 +1109,7 @@ BOOL CDuplicateCandidates::GetMD5Digest(CGrepData* data, CFoundFilesData* file,
         FIND_LOG_ITEM log;
         log.Flags = FLI_ERROR;
         log.Text = buf;
-        log.Path = fullPath;
+        log.Path = widePath.c_str();
         SendMessage(data->HWindow, WM_USER_ADDLOG, (WPARAM)&log, 0);
 
         return FALSE;
@@ -1426,7 +1414,7 @@ int SearchForward(CGrepData* data, char* txt, int size, int off)
 // ****************************************************************************
 
 BOOL TestFileContentAux(BOOL& ok, CQuadWord& fileOffset, const CQuadWord& totalSize,
-                        DWORD viewSize, const char* path, char* txt, CGrepData* data)
+                        DWORD viewSize, const wchar_t* path, char* txt, CGrepData* data)
 {
     __try
     {
@@ -1599,6 +1587,8 @@ BOOL TestFileContentAux(BOOL& ok, CQuadWord& fileOffset, const CQuadWord& totalS
 BOOL TestFileContent(DWORD sizeLow, DWORD sizeHigh, const char* path,
                      const Salamander::LegacyFindUtf16Identity& identity, CGrepData* data, BOOL isLink)
 {
+    const auto fullPath = identity.FullPath();
+    const std::wstring widePath(fullPath.begin(), fullPath.end());
     CQuadWord totalSize(sizeLow, sizeHigh);
     CQuadWord fileOffset(0, 0);
     DWORD viewSize = 0;
@@ -1641,7 +1631,7 @@ BOOL TestFileContent(DWORD sizeLow, DWORD sizeHigh, const char* path,
                             // let the file view be searched
                             DWORD diff = (DWORD)(fileOffset - mapFileOffset).Value;
                             BOOL err2 = !TestFileContentAux(ok, fileOffset, totalSize, viewSize - diff,
-                                                            path, txt + diff, data);
+                                                            widePath.c_str(), txt + diff, data);
                             HANDLES(UnmapViewOfFile(txt));
                             if (err2 || ok)
                                 break;
@@ -1670,7 +1660,7 @@ BOOL TestFileContent(DWORD sizeLow, DWORD sizeHigh, const char* path,
             FIND_LOG_ITEM log;
             log.Flags = FLI_ERROR;
             log.Text = buf;
-            log.Path = path;
+            log.Path = widePath.c_str();
             SendMessage(data->HWindow, WM_USER_ADDLOG, (WPARAM)&log, 0);
         }
     }
@@ -1751,11 +1741,11 @@ BOOL AddFoundItem(const char* path, const char* name, DWORD sizeLow, DWORD sizeH
     return TRUE;
 }
 
-static void ReportFindPathError(CGrepData* data, const char* path, DWORD error, bool allowIgnore)
+static void ReportFindPathError(CGrepData* data, const wchar_t* path, DWORD error, bool allowIgnore)
 {
     char message[2 * MAX_PATH];
     _snprintf_s(message, _TRUNCATE, LoadStr(IDS_DIRERRORFORMAT), GetErrorText(error));
-    FIND_LOG_ITEM log = {static_cast<DWORD>(FLI_ERROR | (allowIgnore ? FLI_IGNORE : 0)), message, path};
+    FIND_LOG_ITEM log = {static_cast<DWORD>(FLI_ERROR | FLI_DIRECTORY | (allowIgnore ? FLI_IGNORE : 0)), message, path};
     SendMessage(data->HWindow, WM_USER_ADDLOG, reinterpret_cast<WPARAM>(&log), 0);
 }
 
@@ -1858,7 +1848,7 @@ static void SearchDirectory(const std::wstring& root, const Salamander::LegacyFi
         TryGetFindDirectoryLabel(directory, label);
         if (next.IsLink && !CanDescendFindLink(directory, next.ParentLength, rootLength))
         {
-            ReportFindPathError(data, label.c_str(), ERROR_CANT_RESOLVE_FILENAME, false);
+            ReportFindPathError(data, directory.c_str(), ERROR_CANT_RESOLVE_FILENAME, false);
             continue;
         }
         if (ignoreList != NULL)
@@ -1866,8 +1856,7 @@ static void SearchDirectory(const std::wstring& root, const Salamander::LegacyFi
             const std::wstring withSlash = directory.back() == L'\\' ? directory : directory + L'\\';
             if (ignoreList->Contains(withSlash, startPathLen))
             {
-                const std::string ignored = label.empty() || label.back() == '\\' ? label : label + '\\';
-                FIND_LOG_ITEM log = {FLI_INFO, LoadStr(IDS_FINDLOG_SKIP), ignored.c_str()};
+                FIND_LOG_ITEM log = {FLI_INFO | FLI_DIRECTORY, LoadStr(IDS_FINDLOG_SKIP), withSlash.c_str()};
                 SendMessage(data->HWindow, WM_USER_ADDLOG, reinterpret_cast<WPARAM>(&log), 0);
                 continue;
             }
@@ -1880,7 +1869,7 @@ static void SearchDirectory(const std::wstring& root, const Salamander::LegacyFi
         std::wstring extended;
         if (!Salamander::TryMakeExtendedLengthPath(pattern.c_str(), extended, error))
         {
-            ReportFindPathError(data, label.c_str(), error, false);
+            ReportFindPathError(data, directory.c_str(), error, false);
             continue;
         }
 
@@ -1890,7 +1879,7 @@ static void SearchDirectory(const std::wstring& root, const Salamander::LegacyFi
         {
             error = GetLastError();
             if (error != ERROR_FILE_NOT_FOUND && error != ERROR_NO_MORE_FILES)
-                ReportFindPathError(data, label.c_str(), error, !label.empty());
+                ReportFindPathError(data, directory.c_str(), error, true);
             continue;
         }
         FindEnumeration enumeration{handle};
@@ -1926,7 +1915,7 @@ static void SearchDirectory(const std::wstring& root, const Salamander::LegacyFi
             if (!Salamander::LegacyFindUtf16Identity::TryCreate(utf16Directory,
                     std::u16string(name.begin(), name.end()), identity, pathError))
             {
-                ReportFindPathError(data, label.c_str(),
+                ReportFindPathError(data, directory.c_str(),
                     pathError == Salamander::Utf16PathError::PathTooLong ?
                         ERROR_FILENAME_EXCED_RANGE : ERROR_INVALID_NAME, false);
                 continue;
@@ -1943,7 +1932,7 @@ static void SearchDirectory(const std::wstring& root, const Salamander::LegacyFi
         {
             error = GetLastError();
             if (error != ERROR_NO_MORE_FILES)
-                ReportFindPathError(data, label.c_str(), error, false);
+                ReportFindPathError(data, directory.c_str(), error, false);
         }
         // Visit child directories depth-first in their enumeration order.
         std::reverse(pending.begin() + childBegin, pending.end());
@@ -2104,9 +2093,7 @@ try
                 DWORD ignoreError = ERROR_SUCCESS;
                 if (!ignoreList.PreparePublishedRules(ignoreError))
                 {
-                    char label[MAX_PATH];
-                    const bool hasLabel = TryFindTextToAnsi(query->Directory, label, _countof(label));
-                    ReportFindPathError(data, hasLabel ? label : NULL, ignoreError, false);
+                    ReportFindPathError(data, query->Directory.c_str(), ignoreError, false);
                     continue;
                 }
 

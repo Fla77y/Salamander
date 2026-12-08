@@ -14,11 +14,12 @@
 #define FLI_INFO 0x00000000   // INFORMATION item
 #define FLI_ERROR 0x00000001  // ERROR item
 #define FLI_IGNORE 0x00000002 // allow the Ignore button on this item
+#define FLI_DIRECTORY 0x00000004 // exact Path names a directory
 struct FIND_LOG_ITEM
 {
     DWORD Flags;      // FLI_xxx
     const char* Text; // message text, must not be NULL
-    const char* Path; // path to a file or directory, may be NULL
+    const wchar_t* Path; // exact UTF-16 path, may be NULL
 };
 
 #define WM_USER_ADDLOG WM_APP + 210     // add an item to the log [FIND_LOG_ITEM* item, 0]
@@ -295,7 +296,7 @@ protected:
 
 BOOL SaveFindIgnoreRules(HKEY hKey);
 BOOL LoadFindIgnoreRules(HKEY hKey, DWORD cfgVersion);
-BOOL AddFindIgnoreRule(const char* path); // exact ACP-only diagnostic bridge
+BOOL AddFindIgnoreRule(std::wstring_view path);
 BOOL IsFindIgnorePathValid(std::wstring_view path);
 void PublishFindIgnoreRules(Salamander::WideLegacyFindIgnoreRules rules);
 
@@ -413,7 +414,7 @@ struct CFindLogItem
 {
     DWORD Flags;
     char* Text;
-    char* Path;
+    wchar_t* Path; // malloc-owned; TDirectArray requires relocatable elements
 };
 
 class CFindLog
@@ -430,7 +431,7 @@ public:
 
     void Clean(); // releases all held items
 
-    BOOL Add(DWORD flags, const char* text, const char* path);
+    BOOL Add(DWORD flags, const char* text, const wchar_t* path);
     int GetCount() { return Items.Count; }
     int GetSkippedCount() { return SkippedErrors; }
     const CFindLogItem* Get(int index);

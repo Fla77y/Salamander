@@ -15,6 +15,7 @@
 #include "plugins.h"
 #include "fileswnd.h"
 #include "common/win32_unicode_panel_name.h"
+#include "common/win32_long_path.h"
 #include "dialogs.h"
 
 //****************************************************************************
@@ -1887,7 +1888,7 @@ void CFindLog::Clean()
     InfoCount = 0;
 }
 
-BOOL CFindLog::Add(DWORD flags, const char* text, const char* path)
+BOOL CFindLog::Add(DWORD flags, const char* text, const wchar_t* path)
 {
     CFindLogItem item;
 
@@ -1910,7 +1911,12 @@ BOOL CFindLog::Add(DWORD flags, const char* text, const char* path)
         return FALSE;
     }
 
-    item.Path = DupStr(path == NULL ? "" : path);
+    if (path == NULL)
+        path = L"";
+    const size_t pathBytes = (wcslen(path) + 1) * sizeof(wchar_t);
+    item.Path = static_cast<wchar_t*>(malloc(pathBytes));
+    if (item.Path != NULL)
+        memcpy(item.Path, path, pathBytes);
     if (item.Path == NULL)
     {
         TRACE_E(LOW_MEMORY);
@@ -2018,7 +2024,10 @@ void CFindLogDialog::Transfer(CTransferInfo& ti)
                     buff[j] = ' ';
 
             ListView_SetItemText(HListView, i, 1, buff);
-            ListView_SetItemText(HListView, i, 2, item->Path);
+            LVITEMW wideItem{};
+            wideItem.iSubItem = 2;
+            wideItem.pszText = item->Path;
+            SendMessageW(HListView, LVM_SETITEMTEXTW, i, reinterpret_cast<LPARAM>(&wideItem));
         }
 
         if (Log->GetSkippedCount() > 0)
@@ -2044,17 +2053,44 @@ void CFindLogDialog::Transfer(CTransferInfo& ti)
     }
 }
 
+// A diagnostic may name a root or a nonexistent object; only a validated
+// parent/leaf pair can be sent to the panel's existing exact Find focus path.
+static bool GetFindLogFocusParts(const CFindLogItem* item,
+                                 std::wstring& directory, std::wstring& name)
+{
+    if (item == NULL || item->Path == NULL)
+        return false;
+    std::wstring_view path(item->Path);
+    while (path.size() > 3 && path.back() == L'\\')
+        path.remove_suffix(1);
+    const size_t separator = path.find_last_of(L'\\');
+    if (separator == std::wstring_view::npos || separator + 1 == path.size())
+        return false;
+    const auto parent = path.substr(0, separator == 2 ? 3 : separator);
+    const auto leaf = path.substr(separator + 1);
+    Salamander::LegacyFindUtf16Identity identity;
+    Salamander::Utf16PathError error;
+    if (!Salamander::LegacyFindUtf16Identity::TryCreate(
+            std::u16string(parent.begin(), parent.end()),
+            std::u16string(leaf.begin(), leaf.end()), identity, error))
+        return false;
+    directory.assign(parent);
+    name.assign(leaf);
+    return true;
+}
+
 void CFindLogDialog::OnFocusFile()
+try
 {
     CALL_STACK_MESSAGE1("CFindLogDialog::OnFocusFile()");
     const CFindLogItem* item = GetSelectedItem();
-    if (item == NULL || item->Path == NULL || *item->Path == '\0' || strlen(item->Path) >= MAX_PATH)
+    std::wstring directory, name;
+    if (!GetFindLogFocusParts(item, directory, name))
         return;
 
     if (SalamanderBusy)
     {
-        Sleep(200); // give Salamander time - if we switched from the main window,
-                    // the menu message queue might still be processing
+        Sleep(200); // give Salamander time to finish its main-window message
         if (SalamanderBusy)
         {
             SalMessageBox(HWindow, LoadStr(IDS_SALAMANDBUSY2),
@@ -2062,44 +2098,94 @@ void CFindLogDialog::OnFocusFile()
             return;
         }
     }
-    static char FocusPath[2 * MAX_PATH];
-    lstrcpyn(FocusPath, item->Path, _countof(FocusPath));
-    char buffEmpty[] = "";
-    char* p = buffEmpty;
-    if (FocusPath[0] != 0)
-    {
-        if (FocusPath[strlen(FocusPath) - 1] == '\\')
-            FocusPath[strlen(FocusPath) - 1] = 0;
-        p = strrchr(FocusPath, '\\');
-        if (p == NULL)
-        {
-            TRACE_E("p == NULL");
-            return;
-        }
-        *p = 0;
-    }
 
-    SendMessage(MainWindow->GetActivePanel()->HWindow, WM_USER_FOCUSFILE, (WPARAM)p + 1, (LPARAM)FocusPath);
+    std::wstring path = directory;
+    if (path.back() != L'\\')
+        path.push_back(L'\\');
+    path += name;
+    std::wstring extended;
+    DWORD error;
+    const bool isDirectory = (item->Flags & FLI_DIRECTORY) != 0;
+    bool exact = false;
+    if (Salamander::TryMakeExtendedLengthPath(path.c_str(), extended, error))
+    {
+        WIN32_FIND_DATAW found;
+        HANDLE handle = HANDLES_Q(FindFirstFileW(extended.c_str(), &found));
+        if (handle != INVALID_HANDLE_VALUE)
+        {
+            HANDLES(FindClose(handle));
+            exact = name == found.cFileName &&
+                ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) == isDirectory;
+        }
+    }
+    const CFocusFindResultData request{directory.c_str(), name.c_str(), isDirectory};
+    if (!exact || !SendMessage(MainWindow->GetActivePanel()->HWindow, WM_USER_FOCUSFINDRESULT,
+                               reinterpret_cast<WPARAM>(&request), 0))
+        SalMessageBox(HWindow, LoadStr(IDS_FOUNDITEMNOTFOUND), LoadStr(IDS_ERRORTITLE),
+                      MB_OK | MB_ICONEXCLAMATION);
+}
+catch (const std::bad_alloc&)
+{
+    SalMessageBox(HWindow, GetErrorText(ERROR_NOT_ENOUGH_MEMORY), LoadStr(IDS_ERRORTITLE),
+                  MB_OK | MB_ICONEXCLAMATION);
+}
+
+static std::wstring FindLogWideText(const char* text)
+{
+    const int units = MultiByteToWideChar(CP_ACP, 0, text, -1, NULL, 0);
+    if (units <= 0)
+        return {};
+    std::wstring wide(static_cast<size_t>(units), L'\0');
+    if (MultiByteToWideChar(CP_ACP, 0, text, -1, wide.data(), units) != units)
+        return {};
+    wide.pop_back();
+    return wide;
 }
 
 void CFindLogDialog::OnIgnore()
+try
 {
     CALL_STACK_MESSAGE1("CFindLogDialog::OnIgnore()");
     const CFindLogItem* item = GetSelectedItem();
-    if (item == NULL || item->Path == NULL || *item->Path == '\0' ||
-        strlen(item->Path) >= MAX_PATH || (item->Flags & FLI_IGNORE) == 0)
+    if (item == NULL || item->Path == NULL || (item->Flags & FLI_IGNORE) == 0 ||
+        !IsFindIgnorePathValid(item->Path))
         return;
 
-    CTruncatedString str;
-    str.Set(LoadStr(IDS_FINDLOG_IGNORE), item->Path);
-    CMessageBox msgBox(HWindow, MSGBOXEX_OKCANCEL | MSGBOXEX_ICONQUESTION,
-                       LoadStr(IDS_QUESTION), &str, NULL, NULL, NULL, 0, NULL, NULL, NULL, NULL);
-    if (msgBox.Execute() == IDOK)
+    // Own the exact identity across the modal question. Preserve the
+    // existing localized truncated-string dialog for legacy short paths.
+    const std::wstring path(item->Path);
+    char legacyPath[MAX_PATH];
+    int result = IDCANCEL;
+    if (TryFindTextToAnsi(path, legacyPath, _countof(legacyPath)))
     {
-        if (!AddFindIgnoreRule(item->Path))
-            SalMessageBox(HWindow, GetErrorText(ERROR_NOT_ENOUGH_MEMORY), LoadStr(IDS_ERRORTITLE),
-                          MB_OK | MB_ICONEXCLAMATION);
+        CTruncatedString str;
+        str.Set(LoadStr(IDS_FINDLOG_IGNORE), legacyPath);
+        CMessageBox msgBox(HWindow, MSGBOXEX_OKCANCEL | MSGBOXEX_ICONQUESTION,
+                           LoadStr(IDS_QUESTION), &str, NULL, NULL, NULL, 0, NULL, NULL, NULL, NULL);
+        result = msgBox.Execute();
     }
+    else
+    {
+        // Use the same resource for the W confirmation. Substitute the
+        // filename as data, not a printf format or an ACP alias.
+        std::wstring question = FindLogWideText(LoadStr(IDS_FINDLOG_IGNORE));
+        const auto placeholder = question.find(L"%s");
+        if (placeholder != std::wstring::npos)
+            question.replace(placeholder, 2, path);
+        else
+            question += L"\r\n" + path;
+        const std::wstring title = FindLogWideText(LoadStr(IDS_QUESTION));
+        result = MessageBoxW(HWindow, question.c_str(), title.c_str(), MB_OKCANCEL | MB_ICONQUESTION);
+    }
+
+    if (result == IDOK && !AddFindIgnoreRule(path))
+        SalMessageBox(HWindow, GetErrorText(ERROR_NOT_ENOUGH_MEMORY), LoadStr(IDS_ERRORTITLE),
+                      MB_OK | MB_ICONEXCLAMATION);
+}
+catch (const std::bad_alloc&)
+{
+    SalMessageBox(HWindow, GetErrorText(ERROR_NOT_ENOUGH_MEMORY), LoadStr(IDS_ERRORTITLE),
+                  MB_OK | MB_ICONEXCLAMATION);
 }
 
 const CFindLogItem*
@@ -2113,13 +2199,20 @@ CFindLogDialog::GetSelectedItem()
 }
 
 void CFindLogDialog::EnableControls()
+try
 {
     const CFindLogItem* item = GetSelectedItem();
-    BOOL path = item != NULL && item->Path != NULL && item->Path[0] != 0 &&
-        strlen(item->Path) < MAX_PATH;
-    TRACE_I("path=" << path);
-    EnableWindow(GetDlgItem(HWindow, IDC_FINDLOG_FOCUS), path);
-    EnableWindow(GetDlgItem(HWindow, IDC_FINDLOG_IGNORE), path && (item->Flags & FLI_IGNORE) != 0);
+    std::wstring directory, name;
+    const bool focus = GetFindLogFocusParts(item, directory, name);
+    const bool ignore = item != NULL && item->Path != NULL &&
+        (item->Flags & FLI_IGNORE) != 0 && IsFindIgnorePathValid(item->Path);
+    EnableWindow(GetDlgItem(HWindow, IDC_FINDLOG_FOCUS), focus);
+    EnableWindow(GetDlgItem(HWindow, IDC_FINDLOG_IGNORE), ignore);
+}
+catch (const std::bad_alloc&)
+{
+    EnableWindow(GetDlgItem(HWindow, IDC_FINDLOG_FOCUS), FALSE);
+    EnableWindow(GetDlgItem(HWindow, IDC_FINDLOG_IGNORE), FALSE);
 }
 
 INT_PTR
