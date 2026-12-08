@@ -1011,33 +1011,13 @@ void CFindIgnoreDialog::Transfer(CTransferInfo& ti)
     }
 }
 
-BOOL IsIgnorePathValid(const char* path)
-{
-    // the path must not contain '?' or '*' -- masks are not supported
-    BOOL foundChar = FALSE;
-    const char* p = path;
-    while (*p != 0)
-    {
-        if (*p == '?' || *p == '*')
-            return FALSE;
-        if (*p == '\\')
-            foundChar = TRUE;
-        if (LowerCase[*p] >= 'a' && LowerCase[*p] <= 'z')
-            foundChar = TRUE;
-        p++;
-    }
-    if (!foundChar)
-        return FALSE;
-    return TRUE;
-}
-
 void CFindIgnoreDialog::Validate(CTransferInfo& ti)
 {
     int i;
     for (i = 0; i < IgnoreList->GetCount(); i++)
     {
         CFindIgnoreItem* item = IgnoreList->At(i);
-        if (item->Enabled && !IsIgnorePathValid(item->Path))
+        if (item->Enabled && !IsFindIgnorePathValid(item->Path))
         {
             SalMessageBox(HWindow, LoadStr(IDS_ACBADDRIVE), LoadStr(IDS_ERRORTITLE),
                           MB_OK | MB_ICONEXCLAMATION);
@@ -1073,10 +1053,15 @@ CFindIgnoreDialog::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
     {
     case WM_INITDIALOG:
     {
-        EditLB = new CEditListBox(HWindow, IDC_FFI_NAMES, ELB_ITEMINDEXES | ELB_ENABLECOMMANDS | ELB_SHOWICON | ELB_SPACEASICONCLICK); // we need the enabler and icons
-        if (EditLB == NULL)
+        EditLB = new CEditListBox(HWindow, IDC_FFI_NAMES,
+            ELB_ITEMINDEXES | ELB_ENABLECOMMANDS | ELB_SHOWICON | ELB_SPACEASICONCLICK | ELB_WIDETEXT,
+            ooAllocated, Salamander::kFindIgnoreTextLimit);
+        if (EditLB == NULL || !EditLB->MakeHeader(IDC_FFI_NAMESLABEL))
+        {
             TRACE_E(LOW_MEMORY);
-        EditLB->MakeHeader(IDC_FFI_NAMESLABEL);
+            EndDialog(HWindow, IDCANCEL);
+            return TRUE;
+        }
         EditLB->EnableDrag(HWindow);
         int iconSize = IconSizes[ICONSIZE_16];
         HIMAGELIST hIL = CreateCheckboxImagelist(iconSize);
@@ -1142,40 +1127,41 @@ CFindIgnoreDialog::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
         {
             switch (nmhdr->code)
             {
-            case EDTLBN_GETDISPINFO:
+            case EDTLBN_GETDISPINFOW:
             {
-                EDTLB_DISPINFO* dispInfo = (EDTLB_DISPINFO*)lParam;
-                if (dispInfo->ToDo == edtlbGetData)
+                EDTLB_DISPINFOW* info = (EDTLB_DISPINFOW*)lParam;
+                if (info->ToDo == edtlbGetData)
                 {
-                    CFindIgnoreItem* item = IgnoreList->At((int)dispInfo->ItemID);
-                    strcpy(dispInfo->Buffer, item->Path);
-                    dispInfo->HIcon = item->Enabled ? HChecked : HUnchecked;
+                    if (info->ItemID < 0 || info->ItemID >= IgnoreList->GetCount())
+                        return TRUE;
+                    const CFindIgnoreItem* item = IgnoreList->At(static_cast<int>(info->ItemID));
+                    info->Text = item->Path.c_str();
+                    info->HIcon = item->Enabled ? HChecked : HUnchecked;
                     SetWindowLongPtr(HWindow, DWLP_MSGRESULT, FALSE);
                     return TRUE;
                 }
-                else
-                {
-                    if (dispInfo->ItemID == -1)
-                    {
-                        if (!IgnoreList->Add(TRUE, dispInfo->Buffer))
-                        {
-                            TRACE_E(LOW_MEMORY);
-                            SetWindowLongPtr(HWindow, DWLP_MSGRESULT, TRUE);
-                            return TRUE;
-                        }
-                        EditLB->SetItemData(IgnoreList->GetCount() - 1);
-                    }
-                    else
-                    {
-                        int index = (int)dispInfo->ItemID;
-                        CFindIgnoreItem* item = IgnoreList->At(index);
-                        IgnoreList->Set(index, item->Enabled, dispInfo->Buffer);
-                    }
 
-                    SetWindowLongPtr(HWindow, DWLP_MSGRESULT, TRUE);
-                    return TRUE;
+                bool saved = false;
+                if (info->ItemID == -1)
+                {
+                    if (IgnoreList->Add(TRUE, info->Text))
+                    {
+                        saved = EditLB->SetItemData(IgnoreList->GetCount() - 1) != FALSE;
+                        if (!saved)
+                            IgnoreList->Delete(IgnoreList->GetCount() - 1);
+                    }
                 }
-                break;
+                else if (info->ItemID >= 0 && info->ItemID < IgnoreList->GetCount())
+                {
+                    const int index = static_cast<int>(info->ItemID);
+                    const CFindIgnoreItem* item = IgnoreList->At(index);
+                    saved = IgnoreList->Set(index, item->Enabled, info->Text) != FALSE;
+                }
+
+                if (!saved)
+                    TRACE_E(LOW_MEMORY);
+                SetWindowLongPtr(HWindow, DWLP_MSGRESULT, saved ? FALSE : TRUE);
+                return TRUE;
             }
 
             case EDTLBN_ENABLECOMMANDS:

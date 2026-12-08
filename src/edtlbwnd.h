@@ -13,6 +13,7 @@
 #define EDTLBN_ENABLECOMMANDS (EDTLBN_FIRST - 6U)
 #define EDTLBN_MOVEITEM2 (EDTLBN_FIRST - 7U)
 #define EDTLBN_ICONCLICKED (EDTLBN_FIRST - 8U)
+#define EDTLBN_GETDISPINFOW (EDTLBN_FIRST - 9U) // opt-in UTF-16 text
 
 // itemID values are considered indexes and are handled as such during insert, move and delete
 #define ELB_ITEMINDEXES 0x00000001
@@ -20,6 +21,7 @@
 #define ELB_ENABLECOMMANDS 0x00000004   // the control will send EDTLBN_ENABLECOMMANDS
 #define ELB_SHOWICON 0x00000008         // each item has an icon
 #define ELB_SPACEASICONCLICK 0x00000010 // the Space key generates EDTLBN_ICONCLICKED
+#define ELB_WIDETEXT 0x00000020         // UTF-16 text/edit; other notifications are unchanged
 
 enum CEdtLBEnum
 {
@@ -43,6 +45,19 @@ typedef struct
     BYTE Enable;  // for EDTLBN_ENABLECOMMANDS, contains TLBHDRMASK_xxx
     int NewIndex; // for EDTLBN_MOVEITEM2
 } EDTLB_DISPINFO;
+
+// Synchronous notification only. GET returns a borrowed pointer to the
+// owning item; SET borrows the caller's edit buffer for the notification.
+struct EDTLB_DISPINFOW
+{
+    NMHDR Hdr{};
+    CEdtLBEnum ToDo = edtlbGetData;
+    const wchar_t* Text = L"";
+    HICON HIcon = NULL;
+    int Index = 0;
+    INT_PTR ItemID = -1;
+    BOOL Bold = FALSE;
+};
 
 //******************************************************************************
 //
@@ -78,6 +93,7 @@ protected:
     int ItemsCount;
     BOOL SaveDisabled;
     DWORD Flags;
+    int TextLimit;
     int DragAnchorIndex;
     HFONT HNormalFont;
     HFONT HBoldFont;
@@ -99,7 +115,8 @@ protected:
 public:
     // if the itemIndexes variable is set to TRUE, itemID values are treated as
     // indexes and are handled as such when inserting, moving and deleting
-    CEditListBox(HWND hDlg, int ctrlID, DWORD flags = 0, CObjectOrigin origin = ooAllocated);
+    CEditListBox(HWND hDlg, int ctrlID, DWORD flags = 0, CObjectOrigin origin = ooAllocated,
+                 int textLimit = MAX_PATH);
     ~CEditListBox();
 
     // adds an item and returns its index

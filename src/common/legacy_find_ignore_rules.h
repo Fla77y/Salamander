@@ -10,38 +10,45 @@
 
 namespace Salamander
 {
-struct LegacyFindIgnoreRule
+template <class String>
+struct BasicLegacyFindIgnoreRule
 {
     bool Enabled;
-    std::string Path;
+    String Path;
 };
 
+using LegacyFindIgnoreRule = BasicLegacyFindIgnoreRule<std::string>;
 using LegacyFindIgnoreRules = std::vector<LegacyFindIgnoreRule>;
+using WideLegacyFindIgnoreRule = BasicLegacyFindIgnoreRule<std::wstring>;
+using WideLegacyFindIgnoreRules = std::vector<WideLegacyFindIgnoreRule>;
 
 // Only owning copies leave the store. A writer prepares a complete replacement
 // before taking the lock, so readers see one valid list at a time.
-class LegacyFindIgnoreRuleStore
+template <class String>
+class BasicLegacyFindIgnoreRuleStore
 {
+    using RuleList = std::vector<BasicLegacyFindIgnoreRule<String>>;
+
 public:
-    explicit LegacyFindIgnoreRuleStore(LegacyFindIgnoreRules initial)
+    explicit BasicLegacyFindIgnoreRuleStore(RuleList initial)
         : Rules(std::move(initial))
     {
     }
 
-    LegacyFindIgnoreRules Snapshot() const
+    RuleList Snapshot() const
     {
         const std::lock_guard<std::mutex> lock(Mutex);
         return Rules;
     }
 
-    void Replace(LegacyFindIgnoreRules replacement)
+    void Replace(RuleList replacement)
     {
         const std::lock_guard<std::mutex> lock(Mutex);
         Rules.swap(replacement);
     }
 
     template <class SamePath>
-    void EnableOrAppend(std::string path, SamePath samePath)
+    void EnableOrAppend(String path, SamePath samePath)
     {
         const std::lock_guard<std::mutex> lock(Mutex);
         for (auto& rule : Rules)
@@ -57,6 +64,12 @@ public:
 
 private:
     mutable std::mutex Mutex;
-    LegacyFindIgnoreRules Rules;
+    RuleList Rules;
 };
+
+// Keep the narrow store contract for existing callers; the Find editor and
+// worker use the owning UTF-16 specialization of the same synchronized store.
+using LegacyFindIgnoreRuleStore = BasicLegacyFindIgnoreRuleStore<std::string>;
+using WideLegacyFindIgnoreRuleStore = BasicLegacyFindIgnoreRuleStore<std::wstring>;
+inline constexpr int kFindIgnoreTextLimit = 32767; // UTF-16 units excluding NUL
 } // namespace Salamander

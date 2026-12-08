@@ -6,6 +6,8 @@
 
 #include "edtlbwnd.h"
 #include "gui.h"
+#include <new>
+#include <string>
 
 //****************************************************************************
 //
@@ -13,7 +15,7 @@
 //
 
 CEditLBEdit::CEditLBEdit(CEditListBox* editLB)
-    : CWindow(ooAllocated)
+    : CWindow(ooAllocated, (editLB->Flags & ELB_WIDETEXT) != 0)
 {
     EditLB = editLB;
 }
@@ -101,12 +103,13 @@ CEditLBEdit::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
 // CEditListBox
 //
 
-CEditListBox::CEditListBox(HWND hDlg, int ctrlID, DWORD flags, CObjectOrigin origin)
-    : CWindow(hDlg, ctrlID, origin)
+CEditListBox::CEditListBox(HWND hDlg, int ctrlID, DWORD flags, CObjectOrigin origin, int textLimit)
+    : CWindow(hDlg, ctrlID, origin, (flags & ELB_WIDETEXT) != 0)
 {
     HDlg = hDlg;
     Header = NULL;
     Flags = flags;
+    TextLimit = textLimit;
     DeleteAllItems();
     EditLine = NULL;
     DragAnchorIndex = -1;
@@ -194,9 +197,15 @@ int CEditListBox::InsertItem(INT_PTR itemID, int index)
 BOOL CEditListBox::SetItemData(INT_PTR itemID)
 {
     int index = (int)SendMessage(HWindow, LB_ADDSTRING, 0, -1);
+    if (index == LB_ERR || index == LB_ERRSPACE)
+        return FALSE;
     if (Flags & ELB_ITEMINDEXES)
         itemID = ItemsCount;
-    SendMessage(HWindow, LB_SETITEMDATA, ItemsCount, itemID);
+    if (SendMessage(HWindow, LB_SETITEMDATA, ItemsCount, itemID) == LB_ERR)
+    {
+        SendMessage(HWindow, LB_DELETESTRING, index, 0);
+        return FALSE;
+    }
     ItemsCount++;
     return TRUE;
 }
@@ -471,21 +480,34 @@ void CEditListBox::OnBeginEdit(int start, int end)
     if (Flags & ELB_SHOWICON)
         iconWidth = IconSizes[ICONSIZE_16] + 2;
 
-    EditLine->Create("edit",
-                     "",
-                     WS_BORDER | WS_CHILDWINDOW | ES_AUTOHSCROLL | ES_LEFT,
-                     r.left + iconWidth,
-                     r.top,
-                     r.right - r.left - buttonWidth - iconWidth,
-                     r.bottom - r.top,
-                     HWindow,
-                     (HMENU)0,
-                     HInstance,
-                     EditLine);
+    const DWORD editStyle = WS_BORDER | WS_CHILDWINDOW | ES_AUTOHSCROLL | ES_LEFT;
+    const int width = r.right - r.left - buttonWidth - iconWidth;
+    const int height = r.bottom - r.top;
+    HWND edit = (Flags & ELB_WIDETEXT)
+        ? EditLine->CreateW(L"edit", L"", editStyle, r.left + iconWidth, r.top,
+                           width, height, HWindow, (HMENU)0, HInstance, EditLine)
+        : EditLine->Create("edit", "", editStyle, r.left + iconWidth, r.top,
+                          width, height, HWindow, (HMENU)0, HInstance, EditLine);
+    if (edit == NULL || EditLine->HWindow == NULL)
+    {
+        if (edit != NULL)
+            DestroyWindow(edit);
+        delete EditLine;
+        EditLine = NULL;
+        return;
+    }
 
     SendMessage(EditLine->HWindow, WM_SETFONT, SendMessage(HWindow, WM_GETFONT, 0, 0), TRUE);
     SetFocus(EditLine->HWindow);
-    if (index != ItemsCount)
+    if (index != ItemsCount && (Flags & ELB_WIDETEXT))
+    {
+        EDTLB_DISPINFOW info;
+        info.ItemID = (INT_PTR)SendMessage(HWindow, LB_GETITEMDATA, index, 0);
+        info.Index = index;
+        NotifyParent(&info, EDTLBN_GETDISPINFOW);
+        SetWindowTextW(EditLine->HWindow, info.Text);
+    }
+    else if (index != ItemsCount)
     {
         DispInfo.ToDo = edtlbGetData;
         DispInfo.ItemID = (INT_PTR)SendMessage(HWindow, LB_GETITEMDATA, index, 0);
@@ -497,7 +519,7 @@ void CEditListBox::OnBeginEdit(int start, int end)
         DispInfo.Buffer[MAX_PATH - 1] = 0;
         SetWindowText(EditLine->HWindow, Buffer);
     }
-    SendMessage(EditLine->HWindow, EM_SETLIMITTEXT, MAX_PATH, 0);
+    SendMessage(EditLine->HWindow, EM_SETLIMITTEXT, TextLimit, 0);
     SendMessage(EditLine->HWindow, EM_SETSEL, start, end);
     ShowWindow(EditLine->HWindow, SW_SHOW);
     if (Flags & ELB_RIGHTARROW)
@@ -525,7 +547,33 @@ BOOL CEditListBox::OnSaveEdit()
         return FALSE;
     BOOL oldSD = SaveDisabled;
     SaveDisabled = TRUE;
-    if (EditLine != NULL)
+    if (EditLine != NULL && (Flags & ELB_WIDETEXT))
+    {
+        try
+        {
+            const int length = GetWindowTextLengthW(EditLine->HWindow);
+            if (length > 0 && length <= TextLimit)
+            {
+                std::wstring text(static_cast<size_t>(length) + 1, L'\0');
+                if (GetWindowTextW(EditLine->HWindow, text.data(), length + 1) == length)
+                {
+                    EDTLB_DISPINFOW info;
+                    info.ToDo = edtlbSetData;
+                    info.ItemID = (INT_PTR)SendMessage(HWindow, LB_GETITEMDATA, index, 0);
+                    info.Index = index;
+                    info.Text = text.c_str();
+                    const BOOL ret = !NotifyParent(&info, EDTLBN_GETDISPINFOW);
+                    SaveDisabled = oldSD;
+                    return ret;
+                }
+            }
+        }
+        catch (const std::bad_alloc&)
+        {
+            TRACE_E(LOW_MEMORY);
+        }
+    }
+    else if (EditLine != NULL)
     {
         char buff[2];
         GetWindowText(EditLine->HWindow, buff, 2);
@@ -620,15 +668,27 @@ void CEditListBox::OnDrawItem(LPARAM lParam)
                 else
                     color = COLOR_WINDOWTEXT;
                 int oldColor = SetTextColor(lpdis->hDC, GetSysColor(color));
-                DispInfo.ToDo = edtlbGetData;
-                DispInfo.ItemID = itemID;
-                DispInfo.Index = lpdis->itemID;
-                DispInfo.Buffer = Buffer;
-                DispInfo.BufferLen = MAX_PATH - 1;
-                DispInfo.Buffer[0] = 0;
-                DispInfo.Bold = FALSE;
-                NotifyParent(&DispInfo, EDTLBN_GETDISPINFO);
-                DispInfo.Buffer[MAX_PATH - 1] = 0;
+                EDTLB_DISPINFOW wideInfo;
+                if (Flags & ELB_WIDETEXT)
+                {
+                    wideInfo.ItemID = itemID;
+                    wideInfo.Index = static_cast<int>(lpdis->itemID);
+                    NotifyParent(&wideInfo, EDTLBN_GETDISPINFOW);
+                    DispInfo.HIcon = wideInfo.HIcon;
+                    DispInfo.Bold = wideInfo.Bold;
+                }
+                else
+                {
+                    DispInfo.ToDo = edtlbGetData;
+                    DispInfo.ItemID = itemID;
+                    DispInfo.Index = lpdis->itemID;
+                    DispInfo.Buffer = Buffer;
+                    DispInfo.BufferLen = MAX_PATH - 1;
+                    DispInfo.Buffer[0] = 0;
+                    DispInfo.Bold = FALSE;
+                    NotifyParent(&DispInfo, EDTLBN_GETDISPINFO);
+                    DispInfo.Buffer[MAX_PATH - 1] = 0;
+                }
 
                 if (Flags & ELB_SHOWICON)
                 {
@@ -657,10 +717,13 @@ void CEditListBox::OnDrawItem(LPARAM lParam)
                     hOldFont = (HFONT)SelectObject(lpdis->hDC, HBoldFont);
                 else
                     hOldFont = (HFONT)SelectObject(lpdis->hDC, HNormalFont);
-                DrawTextEx(lpdis->hDC, Buffer,
-                           -1, &itemRect,
-                           DT_NOPREFIX | DT_SINGLELINE | DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS,
-                           &dtp);
+                const UINT format = DT_NOPREFIX | DT_SINGLELINE | DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS;
+                if (Flags & ELB_WIDETEXT)
+                    // DT_MODIFYSTRING is not set; the borrowed item text is read-only.
+                    DrawTextExW(lpdis->hDC, const_cast<wchar_t*>(wideInfo.Text), -1,
+                                &itemRect, format, &dtp);
+                else
+                    DrawTextEx(lpdis->hDC, Buffer, -1, &itemRect, format, &dtp);
                 SelectObject(lpdis->hDC, hOldFont);
                 SetTextColor(lpdis->hDC, oldColor);
                 SetBkMode(lpdis->hDC, oldBkMode);
@@ -820,7 +883,12 @@ CEditListBox::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
             {
                 OnBeginEdit();
                 if (EditLine != NULL)
-                    PostMessage(EditLine->HWindow, WM_CHAR, wParam, lParam);
+                {
+                    if (Flags & ELB_WIDETEXT)
+                        PostMessageW(EditLine->HWindow, WM_CHAR, wParam, lParam);
+                    else
+                        PostMessage(EditLine->HWindow, WM_CHAR, wParam, lParam);
+                }
             }
         }
         return 0;

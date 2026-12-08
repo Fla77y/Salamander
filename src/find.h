@@ -253,7 +253,7 @@ class CFindIgnoreItem
 {
 public:
     BOOL Enabled;
-    char* Path;
+    std::wstring Path;
 
     // the following data are not saved; they are initialized in Prepare()
     CFindIgnoreItemType Type;
@@ -261,7 +261,6 @@ public:
 
 public:
     CFindIgnoreItem();
-    ~CFindIgnoreItem();
 };
 
 // A private editor list or the compiled rules for one search root.
@@ -269,13 +268,13 @@ class CFindIgnore
 {
     TIndirectArray<CFindIgnoreItem> Items;
 
-    BOOL Prepare(const Salamander::LegacyFindIgnoreRules& rules, DWORD& error);
+    BOOL Prepare(const Salamander::WideLegacyFindIgnoreRules& rules, DWORD& error);
 
 public:
     CFindIgnore();
 
     BOOL LoadPublishedRules();
-    BOOL CopyRules(Salamander::LegacyFindIgnoreRules& rules);
+    BOOL CopyRules(Salamander::WideLegacyFindIgnoreRules& rules);
     BOOL PreparePublishedRules(DWORD& error);
 
     // The full path must have a trailing slash.
@@ -285,8 +284,8 @@ protected:
     void Reset(); // clears existing items and adds default values
 
     int GetCount() { return Items.Count; }
-    BOOL Add(BOOL enabled, const char* path);
-    BOOL Set(int index, BOOL enabled, const char* path);
+    BOOL Add(BOOL enabled, std::wstring_view path);
+    BOOL Set(int index, BOOL enabled, std::wstring_view path);
     CFindIgnoreItem* At(int i) { return Items[i]; }
     void Delete(int i) { Items.Delete(i); }
     BOOL Move(int srcIndex, int dstIndex);
@@ -296,8 +295,9 @@ protected:
 
 BOOL SaveFindIgnoreRules(HKEY hKey);
 BOOL LoadFindIgnoreRules(HKEY hKey, DWORD cfgVersion);
-BOOL AddFindIgnoreRule(const char* path);
-void PublishFindIgnoreRules(Salamander::LegacyFindIgnoreRules rules);
+BOOL AddFindIgnoreRule(const char* path); // exact ACP-only diagnostic bridge
+BOOL IsFindIgnorePathValid(std::wstring_view path);
+void PublishFindIgnoreRules(Salamander::WideLegacyFindIgnoreRules rules);
 
 //*********************************************************************************
 //
@@ -358,7 +358,7 @@ class CFindIgnoreDialog : public CCommonDialog
 protected:
     CEditListBox* EditLB;
     CFindIgnore* IgnoreList; // our working copy of the data
-    Salamander::LegacyFindIgnoreRules PendingRules; // validated before publication
+    Salamander::WideLegacyFindIgnoreRules PendingRules; // validated before publication
     BOOL DisableNotification;
     HICON HChecked;
     HICON HUnchecked;

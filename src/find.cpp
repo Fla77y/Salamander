@@ -19,11 +19,11 @@ char* FindGrepHistory[FIND_GREP_HISTORY_SIZE];
 static std::mutex FindTextHistoryMutex;
 
 CFindOptions FindOptions;
-static Salamander::LegacyFindIgnoreRules DefaultFindIgnoreRules()
+static Salamander::WideLegacyFindIgnoreRules DefaultFindIgnoreRules()
 {
-    return {{true, "\\System Volume Information"}, {false, "Local Settings\\Temporary Internet Files"}};
+    return {{true, L"\\System Volume Information"}, {false, L"Local Settings\\Temporary Internet Files"}};
 }
-static Salamander::LegacyFindIgnoreRuleStore FindIgnoreRules(DefaultFindIgnoreRules());
+static Salamander::WideLegacyFindIgnoreRuleStore FindIgnoreRules(DefaultFindIgnoreRules());
 CFindDialogQueue FindDialogQueue("Find Dialogs");
 
 HANDLE FindDialogContinue = NULL;
@@ -41,7 +41,7 @@ const wchar_t* FINDOPTIONSITEM_NAMED_REG = L"Named";
 const wchar_t* FINDOPTIONSITEM_LOOKIN_REG = L"LookIn";
 const char* FINDOPTIONSITEM_GREP_REG = "Grep";
 
-const char* FINDIGNOREITEM_PATH_REG = "Path";
+const wchar_t* FINDIGNOREITEM_PATH_REG = L"Path";
 const char* FINDIGNOREITEM_ENABLED_REG = "Enabled";
 
 // following variable was used up to Altap Salamander 2.5,
@@ -441,14 +441,7 @@ BOOL CFindOptions::Add(CFindOptionsItem* item)
 CFindIgnoreItem::CFindIgnoreItem()
 {
     Enabled = TRUE;
-    Path = NULL;
     Type = fiitUnknow;
-}
-
-CFindIgnoreItem::~CFindIgnoreItem()
-{
-    if (Path != NULL)
-        free(Path);
 }
 
 //*********************************************************************************
@@ -472,7 +465,8 @@ BOOL SaveFindIgnoreRules(HKEY hKey)
 try
 {
     const auto rules = FindIgnoreRules.Snapshot();
-    ClearKey(hKey);
+    if (!ClearKey(hKey))
+        return FALSE;
 
     int index = 0;
     for (const auto& rule : rules)
@@ -483,13 +477,15 @@ try
         if (!CreateKey(hKey, buf, subKey))
             return FALSE;
 
-        SetValue(subKey, FINDIGNOREITEM_PATH_REG, REG_SZ, rule.Path.c_str(), -1);
-        if (!rule.Enabled)
+        bool saved = SaveFindText(subKey, FINDIGNOREITEM_PATH_REG, rule.Path);
+        if (saved && !rule.Enabled)
         {
             const DWORD enabled = FALSE; // save only when disabled
-            SetValue(subKey, FINDIGNOREITEM_ENABLED_REG, REG_DWORD, &enabled, sizeof(enabled));
+            saved = SetValue(subKey, FINDIGNOREITEM_ENABLED_REG, REG_DWORD, &enabled, sizeof(enabled)) != FALSE;
         }
         CloseKey(subKey);
+        if (!saved)
+            return FALSE;
     }
     return TRUE;
 }
@@ -502,25 +498,39 @@ catch (const std::bad_alloc&)
 BOOL LoadFindIgnoreRules(HKEY hKey, DWORD cfgVersion)
 try
 {
-    Salamander::LegacyFindIgnoreRules rules;
-    HKEY subKey;
-    char buf[30];
-    int index = 1;
-    strcpy(buf, "1");
-    while (OpenKey(hKey, buf, subKey))
+    Salamander::WideLegacyFindIgnoreRules rules;
+    for (int index = 1; ; ++index)
     {
-        char path[MAX_PATH];
-        if (!GetValue(subKey, FINDIGNOREITEM_PATH_REG, REG_SZ, path, MAX_PATH))
-            path[0] = 0;
+        HKEY subKey;
+        wchar_t number[30];
+        swprintf_s(number, _countof(number), L"%d", index);
+        const LSTATUS opened = HANDLES_Q(RegOpenKeyExW(hKey, number, 0, KEY_READ, &subKey));
+        if (opened == ERROR_FILE_NOT_FOUND)
+            break;
+        if (opened != ERROR_SUCCESS)
+            return FALSE;
+
+        std::wstring path;
+        const bool loaded = LoadFindText(subKey, FINDIGNOREITEM_PATH_REG, path,
+                                        Salamander::kFindIgnoreTextLimit + 1);
         DWORD enabled = TRUE;
-        if (!GetValue(subKey, FINDIGNOREITEM_ENABLED_REG, REG_DWORD, &enabled, sizeof(enabled)))
+        DWORD bytes = sizeof(enabled);
+        const LSTATUS enabledStatus = RegGetValueW(subKey, NULL, L"Enabled",
+            RRF_RT_REG_DWORD, NULL, &enabled, &bytes);
+        HANDLES(RegCloseKey(subKey));
+        if (!loaded || (enabledStatus != ERROR_SUCCESS && enabledStatus != ERROR_FILE_NOT_FOUND))
+        {
+            TRACE_E("Cannot load Find ignore rule " << index);
+            return FALSE; // do not publish a truncated or partial list
+        }
+        if (enabledStatus == ERROR_FILE_NOT_FOUND)
             enabled = TRUE; // saved only when disabled
-        CloseKey(subKey);
         // Keep this old default rule but clear its checkbox for migrated profiles.
-        if (cfgVersion < 32 && strcmp(path, "Local Settings\\Temporary Internet Files") == 0)
+        if (cfgVersion < 32 && path == L"Local Settings\\Temporary Internet Files")
             enabled = FALSE;
-        rules.push_back({enabled != FALSE, path});
-        itoa(++index, buf, 10);
+        rules.push_back({enabled != FALSE, std::move(path)});
+        if (index == INT_MAX)
+            return FALSE;
     }
 
     FindIgnoreRules.Replace(std::move(rules));
@@ -546,10 +556,10 @@ catch (const std::bad_alloc&)
     return FALSE;
 }
 
-BOOL CFindIgnore::CopyRules(Salamander::LegacyFindIgnoreRules& rules)
+BOOL CFindIgnore::CopyRules(Salamander::WideLegacyFindIgnoreRules& rules)
 try
 {
-    Salamander::LegacyFindIgnoreRules copy;
+    Salamander::WideLegacyFindIgnoreRules copy;
     copy.reserve(Items.Count);
     for (int i = 0; i < Items.Count; ++i)
         copy.push_back({At(i)->Enabled != FALSE, At(i)->Path});
@@ -562,7 +572,7 @@ catch (const std::bad_alloc&)
     return FALSE;
 }
 
-void PublishFindIgnoreRules(Salamander::LegacyFindIgnoreRules rules)
+void PublishFindIgnoreRules(Salamander::WideLegacyFindIgnoreRules rules)
 {
     FindIgnoreRules.Replace(std::move(rules));
 }
@@ -578,67 +588,102 @@ catch (const std::bad_alloc&)
     return FALSE;
 }
 
-BOOL CFindIgnore::Prepare(const Salamander::LegacyFindIgnoreRules& rules, DWORD& error)
+// Preserve rule spelling in the editor and registry. Only the worker's
+// private compiled copy gets the historical leading/trailing separators.
+static bool PrepareFindIgnorePath(std::wstring_view input, std::wstring& path,
+                                  CFindIgnoreItemType& type, DWORD& error)
+{
+    path.clear();
+    if (input.size() > Salamander::kFindIgnoreTextLimit)
+    {
+        error = ERROR_FILENAME_EXCED_RANGE;
+        return false;
+    }
+    const size_t first = input.find_first_not_of(L' ');
+    if (first == std::wstring_view::npos || input.find(L'\0') != std::wstring_view::npos)
+    {
+        error = ERROR_INVALID_NAME;
+        return false;
+    }
+    input.remove_prefix(first);
+    const auto driveLetter = [](wchar_t ch) {
+        return (ch >= L'a' && ch <= L'z') || (ch >= L'A' && ch <= L'Z');
+    };
+    // Match the ordinary UTF-16 spelling used by SearchDirectory; accept
+    // only the two supported explicit extended disk namespaces.
+    if (input.substr(0, 4) == L"\\\\?\\")
+    {
+        if (input.size() >= 8 &&
+            CompareStringOrdinal(input.data() + 4, 4, L"UNC\\", 4, TRUE) == CSTR_EQUAL)
+        {
+            path = L"\\\\";
+            input.remove_prefix(8);
+        }
+        else if (input.size() >= 7 && driveLetter(input[4]) &&
+                 input[5] == L':' && input[6] == L'\\')
+            input.remove_prefix(4);
+        else
+        {
+            error = ERROR_INVALID_NAME;
+            return false;
+        }
+    }
+    if (input.empty() || input.find_first_of(L"?*") != std::wstring_view::npos)
+    {
+        error = ERROR_INVALID_NAME;
+        return false;
+    }
+    path.append(input);
+    type = fiitRelative;
+    if (path.compare(0, 2, L"\\\\") == 0 ||
+        (path.size() >= 2 && driveLetter(path[0]) && path[1] == L':'))
+        type = fiitFull;
+    else if (path.front() == L'\\')
+        type = fiitRooted;
+    else
+        path.insert(path.begin(), L'\\');
+
+    if (path.back() != L'\\')
+        path.push_back(L'\\');
+    error = ERROR_SUCCESS;
+    return true;
+}
+
+BOOL IsFindIgnorePathValid(std::wstring_view path)
+try
+{
+    std::wstring prepared;
+    CFindIgnoreItemType type;
+    DWORD error;
+    return PrepareFindIgnorePath(path, prepared, type, error);
+}
+catch (const std::bad_alloc&)
+{
+    TRACE_E(LOW_MEMORY);
+    return FALSE;
+}
+
+BOOL CFindIgnore::Prepare(const Salamander::WideLegacyFindIgnoreRules& rules, DWORD& error)
 {
     for (const auto& rule : rules)
     {
         if (rule.Enabled)
         {
-            const char* path = rule.Path.c_str();
-            while (*path == ' ')
-                path++;
-            CFindIgnoreItemType type = fiitRelative;
-            if (path[0] == '\\' && path[1] != '\\')
-                type = fiitRooted;
-            else if ((path[0] == '\\' && path[1] == '\\') ||
-                     LowerCase[path[0]] >= 'a' && LowerCase[path[0]] <= 'z' && path[1] == ':')
-                type = fiitFull;
-
-            char buff[3 * MAX_PATH];
-            if (strlen(path) >= 2 * MAX_PATH)
-            {
-                error = ERROR_FILENAME_EXCED_RANGE;
+            CFindIgnoreItemType type;
+            std::wstring prepared;
+            if (!PrepareFindIgnorePath(rule.Path, prepared, type, error))
                 return FALSE;
-            }
-            if (type == fiitFull)
-            {
-                strcpy(buff, path);
-            }
-            else
-            {
-                if (path[0] == '\\')
-                    strcpy(buff, path);
-                else
-                {
-                    buff[0] = '\\';
-                    strcpy(buff + 1, path);
-                }
-            }
-            if (buff[strlen(buff) - 1] != '\\')
-                strcat(buff, "\\");
-            if (!Add(TRUE, buff))
+            if (!Add(TRUE, rule.Path))
             {
                 error = ERROR_NOT_ENOUGH_MEMORY;
                 return FALSE;
             }
             auto* item = Items[Items.Count - 1];
             item->Type = type;
-            const int units = MultiByteToWideChar(CP_ACP, MB_ERR_INVALID_CHARS, buff, -1, NULL, 0);
-            if (units <= 0)
-            {
-                error = GetLastError();
-                return FALSE;
-            }
-            item->PreparedPath.resize(units);
-            if (MultiByteToWideChar(CP_ACP, MB_ERR_INVALID_CHARS, buff, -1,
-                                    item->PreparedPath.data(), units) != units)
-            {
-                error = GetLastError();
-                return FALSE;
-            }
-            item->PreparedPath.pop_back();
+            item->PreparedPath = std::move(prepared);
         }
     }
+    error = ERROR_SUCCESS;
     return TRUE;
 }
 
@@ -724,47 +769,59 @@ BOOL CFindIgnore::Move(int srcIndex, int dstIndex)
     return TRUE;
 }
 
-BOOL CFindIgnore::Add(BOOL enabled, const char* path)
+BOOL CFindIgnore::Add(BOOL enabled, std::wstring_view path)
+try
 {
-    CFindIgnoreItem* item = new CFindIgnoreItem;
-    if (item == NULL)
-    {
-        TRACE_E(LOW_MEMORY);
+    std::unique_ptr<CFindIgnoreItem> item(new CFindIgnoreItem);
+    if (!item)
         return FALSE;
-    }
     item->Enabled = enabled;
-    item->Path = DupStr(path);
-    if (item->Path == NULL)
-    {
-        TRACE_E(LOW_MEMORY);
-        delete item;
-        return FALSE;
-    }
-    Items.Add(item);
+    item->Path.assign(path);
+    Items.Add(item.get());
     if (!Items.IsGood())
     {
         Items.ResetState();
-        delete item;
         return FALSE;
     }
+    item.release();
     return TRUE;
+}
+catch (const std::bad_alloc&)
+{
+    TRACE_E(LOW_MEMORY);
+    return FALSE;
 }
 
 BOOL AddFindIgnoreRule(const char* path)
 try
 {
-    if (*path == '\0')
+    // The existing Find Log enables Ignore only for exact ACP labels.
+    // Reject a failed conversion or round-trip instead of storing an alias.
+    if (path == NULL || *path == '\0')
+        return FALSE;
+    const int units = MultiByteToWideChar(CP_ACP, MB_ERR_INVALID_CHARS, path, -1, NULL, 0);
+    if (units <= 1 || units > Salamander::kFindIgnoreTextLimit + 1)
+        return FALSE;
+    std::wstring wide(units, L'\0');
+    if (MultiByteToWideChar(CP_ACP, MB_ERR_INVALID_CHARS, path, -1, wide.data(), units) != units)
+        return FALSE;
+    wide.pop_back();
+    std::string exact(strlen(path) + 1, '\0');
+    if (!TryFindTextToAnsi(wide, exact.data(), static_cast<int>(exact.size())) ||
+        strcmp(exact.c_str(), path) != 0 || !IsFindIgnorePathValid(wide))
         return FALSE;
 
-    FindIgnoreRules.EnableOrAppend(path, [](std::string_view left, std::string_view right) {
+    FindIgnoreRules.EnableOrAppend(std::move(wide), [](std::wstring_view left, std::wstring_view right) {
         if (right.empty())
             return false;
-        if (left.back() == '\\')
+        if (!left.empty() && left.back() == L'\\')
             left.remove_suffix(1);
-        if (right.back() == '\\')
+        if (right.back() == L'\\')
             right.remove_suffix(1);
         return left.size() == right.size() &&
-               StrNICmp(left.data(), right.data(), static_cast<int>(left.size())) == 0;
+               (left.empty() ||
+                CompareStringOrdinal(left.data(), static_cast<int>(left.size()),
+                                     right.data(), static_cast<int>(right.size()), TRUE) == CSTR_EQUAL);
     });
     return TRUE;
 }
@@ -774,25 +831,24 @@ catch (const std::bad_alloc&)
     return FALSE;
 }
 
-BOOL CFindIgnore::Set(int index, BOOL enabled, const char* path)
+BOOL CFindIgnore::Set(int index, BOOL enabled, std::wstring_view path)
+try
 {
     if (index < 0 || index >= Items.Count)
     {
         TRACE_E("Index is out of range");
         return FALSE;
     }
-    char* p = DupStr(path);
-    if (p == NULL)
-    {
-        TRACE_E(LOW_MEMORY);
-        return FALSE;
-    }
+    std::wstring copy(path);
     CFindIgnoreItem* item = Items[index];
-    if (item->Path != NULL)
-        free(item->Path);
-    item->Path = p;
+    item->Path.swap(copy);
     item->Enabled = enabled;
     return TRUE;
+}
+catch (const std::bad_alloc&)
+{
+    TRACE_E(LOW_MEMORY);
+    return FALSE;
 }
 
 //*********************************************************************************
