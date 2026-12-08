@@ -17,8 +17,13 @@ class ScopedFocusedCopyTrace
 {
     bool Previous;
 public:
-    ScopedFocusedCopyTrace() : Previous(FocusedCopyTraceActive)
+    explicit ScopedFocusedCopyTrace(bool enabled = true) : Previous(FocusedCopyTraceActive)
     {
+        if (!enabled)
+        {
+            FocusedCopyTraceActive = false;
+            return;
+        }
         const DWORD saved = GetLastError();
         wchar_t file[MAX_PATH];
         const DWORD length = GetEnvironmentVariableW(
