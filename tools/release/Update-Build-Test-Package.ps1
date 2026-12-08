@@ -113,8 +113,9 @@ Write-Host "Visual Studio: $vsDir"
 Write-Host "Build root: $env:OPENSAL_BUILD_DIR"
 Write-Host 'Rebuilding x64 Debug and Release...'
 
+$buildRecord = $null
 if ($SkipBuild) {
-    Assert-PackageBuildRecord -BuildRoot $buildRootFull -Source $source
+    $buildRecord = Assert-PackageBuildRecord -BuildRoot $buildRootFull -Source $source -PassThru
     Write-Host 'Rebuild übersprungen: Quellstand und deklarierte Build-Payload geprüft.'
 }
 if (-not $SkipBuild) {
@@ -147,6 +148,9 @@ if (-not $SkipBuild) {
         $variantPaths.Debug, $variantPaths.Release
     ) -Incremental:($BuildMode -eq 'Delta')
     Write-PackageBuildRecord -Repository $repository -BuildRoot $buildRootFull -Before $source -Mode $BuildMode
+    if (Test-Path -LiteralPath (Get-PackageBuildRecordPath -BuildRoot $buildRootFull) -PathType Leaf) {
+        $buildRecord = Assert-PackageBuildRecord -BuildRoot $buildRootFull -Source $source -PassThru
+    }
 }
 # The recorded help files are part of the verified payload on SkipBuild;
 # do not regenerate them from a different or subsequently modified checkout.
@@ -237,6 +241,19 @@ $publicHashes = foreach ($name in $publicNames) {
 # Compute both inventories' checksums before publishing either manifest.
 # If publication itself fails, do not leave a success marker for this run.
 try {
+    $afterPackaging = Get-PackageBuildSourceState -Repository $repository
+    if ($source.Revision -cne $afterPackaging.Revision -or $source.Clean -ne $afterPackaging.Clean) {
+        throw 'Source checkout changed during packaging.'
+    }
+    if ($null -ne $buildRecord) {
+        $finalRecord = Assert-PackageBuildRecord -BuildRoot $buildRootFull -Source $afterPackaging -PassThru
+        if ($buildRecord.Mode -cne $finalRecord.Mode -or
+            ($buildRecord.Payload -join "`n") -cne ($finalRecord.Payload -join "`n")) {
+            throw 'Verified build record changed during packaging.'
+        }
+    }
+    Write-PackageArtifactProvenance -Directory $artifactDir -Source $source -BuildRecord $buildRecord `
+        -Checksums $checksums -SkipBuild:$SkipBuild -SkipInstaller:$SkipInstaller
     $checksums | Set-Content -LiteralPath $artifactManifest -Encoding utf8
     $publicHashes | Set-Content -LiteralPath (Join-Path $artifactDir 'SHA256SUMS-Release.txt') -Encoding ascii
 }

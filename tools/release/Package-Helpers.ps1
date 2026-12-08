@@ -88,7 +88,8 @@ function Write-PackageBuildRecord {
 
 function Assert-PackageBuildRecord {
     param([Parameter(Mandatory)][string]$BuildRoot,
-          [Parameter(Mandatory)]$Source)
+          [Parameter(Mandatory)]$Source,
+          [switch]$PassThru)
     if (-not $Source.Clean) { throw 'SkipBuild requires a clean source checkout.' }
     $path = Get-PackageBuildRecordPath -BuildRoot $BuildRoot
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
@@ -109,6 +110,53 @@ function Assert-PackageBuildRecord {
         }
     }
     Write-Host "Verified reusable build source HEAD: $($record.Revision); declared payload hashes: $($actual.Count)"
+    if ($PassThru) { return $record }
+}
+
+# Internal evidence: bind the verified build record to the exact artifacts
+# selected for this run. Dirty and delta builds must never claim verified origin.
+function Write-PackageArtifactProvenance {
+    param([Parameter(Mandatory)][string]$Directory,
+          [Parameter(Mandatory)]$Source,
+          [AllowNull()]$BuildRecord,
+          [Parameter(Mandatory)][string[]]$Checksums,
+          [switch]$SkipBuild,
+          [switch]$SkipInstaller)
+    if ($null -ne $BuildRecord -and
+        (-not $Source.Clean -or $BuildRecord.Revision -cne $Source.Revision)) {
+        throw 'Verified build record does not match packaging source.'
+    }
+    if ($SkipBuild -and $null -eq $BuildRecord) {
+        throw 'SkipBuild requires verified artifact provenance.'
+    }
+    $expected = @(Get-CurrentDistributionPackages -Directory $Directory -SkipInstaller:$SkipInstaller)
+    $actual = @($expected | ForEach-Object {
+        '{0} *{1}' -f (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name
+    })
+    if ($actual.Count -ne $Checksums.Count -or
+        ($actual -join "`n") -cne ($Checksums -join "`n")) {
+        throw 'Artifact bytes or inventory changed before provenance publication.'
+    }
+    $provenance = [ordered]@{
+        Schema = 1
+        PackagingRevision = $Source.Revision
+        PackagingSourceClean = [bool]$Source.Clean
+        BuildVerified = ($null -ne $BuildRecord)
+        Build = $BuildRecord
+        SkipBuild = [bool]$SkipBuild
+        SkipInstaller = [bool]$SkipInstaller
+        Artifacts = $actual
+    }
+    $path = Join-Path $Directory 'package-artifact-provenance.json'
+    $temporary = "$path.$([Guid]::NewGuid().ToString('N')).tmp"
+    try {
+        $provenance | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $temporary -Encoding utf8 -ErrorAction Stop
+        [IO.File]::Move($temporary, $path)
+    }
+    finally {
+        if (Test-Path -LiteralPath $temporary) { Remove-Item -LiteralPath $temporary -Force }
+    }
+    Write-Host "Recorded artifact provenance: $path; verified build: $($provenance.BuildVerified)"
 }
 
 # Only files belonging to this invocation's selected configurations and
@@ -140,7 +188,7 @@ function Get-CurrentDistributionPackages {
 # package files. Never remove unrelated artifacts or a skipped installer.
 function Clear-DistributionSuccessManifests {
     param([Parameter(Mandatory)][string]$Directory)
-    foreach ($name in @('SHA256SUMS.txt', 'SHA256SUMS-Release.txt')) {
+    foreach ($name in @('SHA256SUMS.txt', 'SHA256SUMS-Release.txt', 'package-artifact-provenance.json')) {
         $path = Join-Path $Directory $name
         if (Test-Path -LiteralPath $path) {
             if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {

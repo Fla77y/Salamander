@@ -673,6 +673,52 @@ try {
     Assert-FixtureReuseRejected -Source $initial -Expected 'payload changed'
     [IO.File]::WriteAllBytes($changed, $original)
     Assert-PackageBuildRecord -BuildRoot $fixtureBuild -Source $initial
+    # AUD-PKG-0002: bind real fixture verification to the selected artifact bytes.
+    $verifiedRecord = Assert-PackageBuildRecord -BuildRoot $fixtureBuild -Source $initial -PassThru
+    $fixtureDist = Join-Path $sourceFixture 'dist'
+    New-Item -ItemType Directory -Path $fixtureDist -ErrorAction Stop | Out-Null
+    foreach ($name in @('OpenSalamander-Debug-x64.7z', 'OpenSalamander-Release-x64.7z',
+                         'OpenSalamander-Release-x64-Setup.exe')) {
+        [IO.File]::WriteAllText((Join-Path $fixtureDist $name), $name)
+    }
+    $fixtureChecksums = @(Get-CurrentDistributionPackages -Directory $fixtureDist -SkipInstaller | ForEach-Object {
+        '{0} *{1}' -f (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name
+    })
+    Write-PackageArtifactProvenance -Directory $fixtureDist -Source $initial -BuildRecord $verifiedRecord `
+        -Checksums $fixtureChecksums -SkipBuild -SkipInstaller
+    $provenancePath = Join-Path $fixtureDist 'package-artifact-provenance.json'
+    $evidence = Get-Content -LiteralPath $provenancePath -Raw | ConvertFrom-Json -AsHashtable
+    if (-not $evidence.BuildVerified -or -not $evidence.SkipBuild -or -not $evidence.SkipInstaller -or
+        $evidence.PackagingRevision -cne $initial.Revision -or $evidence.Build.Revision -cne $initial.Revision -or
+        ($evidence.Build.Payload -join "`n") -cne ($verifiedRecord.Payload -join "`n") -or
+        ($evidence.Artifacts -join "`n") -cne ($fixtureChecksums -join "`n")) {
+        throw 'Artifact provenance does not bind the selected packages to the verified build.'
+    }
+    Clear-DistributionSuccessManifests -Directory $fixtureDist
+    if (Test-Path -LiteralPath $provenancePath) { throw 'Stale artifact provenance survived invalidation.' }
+    $fixtureArchive = Join-Path $fixtureDist 'OpenSalamander-Release-x64.7z'
+    $artifactBytes = [IO.File]::ReadAllBytes($fixtureArchive)
+    [IO.File]::AppendAllText($fixtureArchive, 'changed')
+    $rejectedArtifact = $false
+    try {
+        Write-PackageArtifactProvenance -Directory $fixtureDist -Source $initial -BuildRecord $verifiedRecord `
+            -Checksums $fixtureChecksums -SkipBuild -SkipInstaller
+    }
+    catch {
+        if ($_.Exception.Message -notlike '*Artifact bytes or inventory changed*') { throw }
+        $rejectedArtifact = $true
+    }
+    if (-not $rejectedArtifact -or (Test-Path -LiteralPath $provenancePath)) {
+        throw 'Changed artifact received provenance.'
+    }
+    [IO.File]::WriteAllBytes($fixtureArchive, $artifactBytes)
+    Write-PackageArtifactProvenance -Directory $fixtureDist -Source $initial -BuildRecord $null `
+        -Checksums $fixtureChecksums -SkipInstaller
+    $evidence = Get-Content -LiteralPath $provenancePath -Raw | ConvertFrom-Json -AsHashtable
+    if ($evidence.BuildVerified -or $null -ne $evidence.Build) {
+        throw 'Unverified build received verified provenance.'
+    }
+    Write-Host 'PASS: internal artifact provenance binds verified source and exact selected package hashes, rejects byte changes and marks unverified builds.'
     [IO.File]::WriteAllText((Join-Path $fixtureRepo 'untracked.txt'), 'dirty')
     Assert-FixtureReuseRejected -Source (Get-PackageBuildSourceState -Repository $fixtureRepo) -Expected 'clean source'
     Remove-Item -LiteralPath (Join-Path $fixtureRepo 'untracked.txt')
