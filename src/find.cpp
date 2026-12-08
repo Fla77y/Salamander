@@ -893,7 +893,7 @@ protected:
     // the method returns TRUE, if the MD5 value was successfully read; the digest is stored at
     // (BYTE*)data->Group
     // the method returns FALSE on read errors or when the user aborts the operation
-    // (then, the variable data->StopSearch is set to TRUE)
+    // (then, cancellation is requested through data->StopRequested)
     BOOL GetMD5Digest(CGrepData* data, CFoundFilesData* file,
                       int* progress, CQuadWord* readSize, const CQuadWord* totalSize);
 };
@@ -1051,7 +1051,7 @@ BOOL CDuplicateCandidates::GetMD5Digest(CGrepData* data, CFoundFilesData* file,
             }
 
             // does the user want to stop the operation?
-            if (data->StopSearch)
+            if (data->StopRequested.load(std::memory_order_relaxed))
             {
                 HANDLES(CloseHandle(hFile));
                 return FALSE;
@@ -1273,7 +1273,7 @@ void CDuplicateCandidates::Examine(CGrepData* data)
                 {
                     if (!GetMD5Digest(data, file, &progress, &readSize, &totalSize))
                     {
-                        if (data->StopSearch)
+                        if (data->StopRequested.load(std::memory_order_relaxed))
                         {
                             // the user wants to stop searching
                             // trim the unprocessed items
@@ -1380,7 +1380,7 @@ int SearchForward(CGrepData* data, char* txt, int size, int off)
         return -1;
     int curOff = off, curSize = min(SEARCH_SIZE, size - curOff);
     int found;
-    while (!data->StopSearch)
+    while (!data->StopRequested.load(std::memory_order_relaxed))
     {
         if (curSize >= data->SearchData.GetLength())
             found = data->SearchData.SearchForward(txt + curOff, curSize, 0); // find
@@ -1415,7 +1415,7 @@ BOOL TestFileContentAux(BOOL& ok, CQuadWord& fileOffset, const CQuadWord& totalS
             beg = txt;
             totalEnd = txt + viewSize;
 
-            while (!data->StopSearch && beg < totalEnd)
+            while (!data->StopRequested.load(std::memory_order_relaxed) && beg < totalEnd)
             {
                 end = beg;
                 endLimit = beg + GREP_LINE_LEN;
@@ -1545,7 +1545,7 @@ BOOL TestFileContentAux(BOOL& ok, CQuadWord& fileOffset, const CQuadWord& totalS
                 else
                     break; // not found or terminated
             }
-            if (!ok && !data->StopSearch) // not found and not interrupted
+            if (!ok && !data->StopRequested.load(std::memory_order_relaxed)) // not found and not interrupted
             {
                 if (fileOffset + CQuadWord(viewSize, 0) < totalSize &&
                     CQuadWord(data->SearchData.GetLength() + 1, 0) < CQuadWord(viewSize, 0))
@@ -1597,7 +1597,7 @@ static BOOL TestFileContent(DWORD sizeLow, DWORD sizeHigh,
                 if (mFile != NULL)
                 {
                     CQuadWord allocGran(AllocationGranularity, 0);
-                    while (!data->StopSearch && fileOffset < totalSize)
+                    while (!data->StopRequested.load(std::memory_order_relaxed) && fileOffset < totalSize)
                     {
                         // ensure the offset is aligned to the allocation granularity
                         CQuadWord mapFileOffset(fileOffset);
@@ -1722,7 +1722,7 @@ BOOL AddFoundItem(const char* path, const char* name, DWORD sizeLow, DWORD sizeH
         log.Path = NULL;
         SendMessage(data->HWindow, WM_USER_ADDLOG, (WPARAM)&log, 0);
 
-        data->StopSearch = TRUE;
+        data->StopRequested.store(true, std::memory_order_relaxed);
         return FALSE;
     }
     return TRUE;
@@ -1818,7 +1818,7 @@ static void SearchDirectory(const std::wstring& root, const Salamander::LegacyFi
     const size_t rootLength = directory.size();
     const size_t startPathLen = rootLength + (directory.back() != L'\\');
     std::vector<PendingFindDirectory> pending{{L"", rootLength, false}};
-    while (!pending.empty() && !data->StopSearch)
+    while (!pending.empty() && !data->StopRequested.load(std::memory_order_relaxed))
     {
         PendingFindDirectory next = std::move(pending.back());
         pending.pop_back();
@@ -1914,8 +1914,8 @@ static void SearchDirectory(const std::wstring& root, const Salamander::LegacyFi
                              file.dwFileAttributes, &file.ftLastWriteTime, isDir,
                              data, duplicateCandidates, std::move(identity));
             }
-        } while (!data->StopSearch && FindNextFileW(handle, &file));
-        if (!data->StopSearch)
+        } while (!data->StopRequested.load(std::memory_order_relaxed) && FindNextFileW(handle, &file));
+        if (!data->StopRequested.load(std::memory_order_relaxed))
         {
             error = GetLastError();
             if (error != ERROR_NO_MORE_FILES)
@@ -1932,7 +1932,7 @@ static void RefineData(const Salamander::LegacyFindMasks& masks, CGrepData* data
     int oldProgress = -1;
 
     int i;
-    for (i = 0; i < refineCount && !data->StopSearch; i++)
+    for (i = 0; i < refineCount && !data->StopRequested.load(std::memory_order_relaxed); i++)
     {
         if (!data->Grep)
         {
@@ -2065,14 +2065,14 @@ try
             if (duplicateCandidates == NULL)
             {
                 TRACE_E(LOW_MEMORY); // the algorithm will run even without the stack
-                data->StopSearch = TRUE;
+                data->StopRequested.store(true, std::memory_order_relaxed);
             }
         }
 
-        if (!data->StopSearch)
+        if (!data->StopRequested.load(std::memory_order_relaxed))
         {
             int i;
-            for (i = 0; i < data->Data->Count && !data->StopSearch; i++)
+            for (i = 0; i < data->Data->Count && !data->StopRequested.load(std::memory_order_relaxed); i++)
             {
                 CSearchForData* query = data->Data->At(i);
                 CFindIgnore ignoreList;
@@ -2089,12 +2089,12 @@ try
         }
         if (duplicateCandidates != NULL)
         {
-            if (!data->StopSearch)
+            if (!data->StopRequested.load(std::memory_order_relaxed))
                 duplicateCandidates->Examine(data);
         }
     }
 
-    data->SearchStopped = data->StopSearch;
+    data->SearchStopped = data->StopRequested.load(std::memory_order_relaxed);
     SendMessage(data->HWindow, WM_USER_ADDFILE, 0, 0); // update the listview
     PostMessage(data->HWindow, WM_COMMAND, IDC_FIND_STOP, 0);
     TRACE_I("End");
@@ -2103,7 +2103,7 @@ try
 catch (const std::bad_alloc&)
 {
     auto* data = static_cast<CGrepData*>(ptr);
-    data->StopSearch = TRUE;
+    data->StopRequested.store(true, std::memory_order_relaxed);
     data->SearchStopped = TRUE;
     FIND_LOG_ITEM log = {FLI_ERROR, LoadStr(IDS_CANTSHOWRESULTS), NULL};
     SendMessage(data->HWindow, WM_USER_ADDLOG, reinterpret_cast<WPARAM>(&log), 0);

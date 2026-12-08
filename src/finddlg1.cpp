@@ -2144,7 +2144,7 @@ void CFindDialog::StartSearch(WORD command)
     SetFocus(FoundFilesListView->HWindow);
 
     GrepData.Data = &SearchForData;
-    GrepData.StopSearch = FALSE;
+    GrepData.StopRequested.store(false, std::memory_order_relaxed);
     GrepData.HWindow = HWindow;
 
     // advanced search
@@ -2206,7 +2206,7 @@ void CFindDialog::UpdateSearchCaption(bool showCount)
 void CFindDialog::StopSearch()
 {
     CALL_STACK_MESSAGE1("CFindDialog::StopSearch()");
-    GrepData.StopSearch = TRUE;
+    GrepData.StopRequested.store(true, std::memory_order_relaxed);
 #ifdef OPENSAL_ENABLE_ISOLATED_TEST_CONFIG
     SignalIsolatedFindCancellation();
 #endif

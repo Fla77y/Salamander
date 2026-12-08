@@ -2490,6 +2490,8 @@ Technische Maßnahmen: [AUD-FIND-0001](Code-Audit-und-Massnahmenkatalog-5.2.md#a
 
 ### [ ] FIND-05 – Nebenläufigkeit und Fehlerpfade (**P2**, OFFEN)
 
+**08.12.2026 – Atomare Abbruchanforderung, IMPLEMENTED_UNVERIFIED.** Der vorhandene `Cancel`-Fall erhält einen zweiten deterministischen Stop vor der Enumeration bei aktivem Regex. Nach erneutem Start prüft er den exakten Unicode-Ergebnispfad und die Quelldaten. Der automatisierte Quellvertrag verlangt atomare Übergabe beim Threadstart, Stop und Workerabschluss. Der Manager erfasst den Fall über die isolierte Find-Suite. Der Session-Runner weist diese Suite weiterhin wegen ihrer Startprofile und Instrumentierung als BLOCKED aus. Keine Windows-/MSVC-/GUI-/CI-Ausführung.
+
 **08.12.2026 – `65f222a0`.** Suchregel-Snapshots und Suchabbruch nativ unter x64/Win32 PASS, ebenso Ressourcen-/Quellvertrag des Legacy-Dialogs. Parallele Originaldialoge und Fehleraufbereitung im aktiven Worker weiterhin offen.
 
 **05.12.2026 – AUD-FIND-0003.** Indexstatus auf implementiert/teilverifiziert nachgeführt. Die vorhandenen Snapshot- und Originaldialognachweise stehen in J-20261204-17. Parallele Dialoge und Filterfehler im echten Worker bleiben offen.

@@ -46,6 +46,11 @@ $checks = [ordered]@{
         $source2 -match 'PublishFindIgnoreRules\(std::move\(PendingRules\)\)'
     LegacyWorkerPresent = $worker -match 'GrepThreadFBody' -and
         $worker -match 'SearchDirectory\('
+    CancellationIsAtomic = $header -match 'std::atomic<bool>\s+StopRequested\{false\}' -and
+        $source1 -match '(?s)GrepData\.StopRequested\.store\(false, std::memory_order_relaxed\);.*?CreateThread\([^\r\n]*GrepThreadF' -and
+        $source1 -match '(?s)void CFindDialog::StopSearch\(\).*?GrepData\.StopRequested\.store\(true, std::memory_order_relaxed\);' -and
+        $worker -match 'data->SearchStopped = data->StopRequested\.load\(std::memory_order_relaxed\);' -and
+        $worker -notmatch 'data->StopSearch\b'
     OriginalDialogDefault = $ctrlLetters -match "case 'F':\s+cmd = CM_FINDFILE;" -and
         $mainDispatch -match 'activePanel->FindFile\(LOWORD\(wParam\) == CM_FINDUNICODEFILE\)' -and
         $dispatch -match 'if \(!unicodeDialog\)\s*\{\s*OpenFindDialog\(owner, wideRoot\);\s*return;'

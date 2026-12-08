@@ -7,6 +7,7 @@
 #include "common/legacy_find_utf16_identity.h"
 #include "common/legacy_find_masks.h"
 #include "common/legacy_find_ignore_rules.h"
+#include <atomic>
 #include <vector>
 
 // structure for adding messages to the Find Log; sent as the message parameter
@@ -163,8 +164,9 @@ struct CGrepData
     DWORD AttributesValue; // then compare
     CFilterCriteria Criteria;
     // control and data
-    BOOL StopSearch;    // the main thread sets this to terminate the grep thread
-    BOOL SearchStopped; // has it been terminated or not?
+    // Both threads may request cancellation. The flag carries no other data.
+    std::atomic<bool> StopRequested{false};
+    BOOL SearchStopped; // worker result, read after joining the worker
     HWND HWindow;       // window the grep thread communicates with
     TIndirectArray<CSearchForData>* Data;
     CFoundFilesListView* FoundFilesListView; // found files are loaded here

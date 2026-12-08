@@ -1441,6 +1441,20 @@ function Test-LegacyFindCancellation {
     # Assert: join finishes, the controls recover and the next search works.
     Assert-LegacyFindCount -Expected 0 -Description 'Stopping before enumeration publishes no results'
     Invoke-LegacyFindQuery -Expected 1 -Description 'A new search works after an active cancellation'
+
+    $regexFile = Join-Path $Fixture 'cancel-東京-😀.txt'
+    [IO.File]::WriteAllText($regexFile, 'needle42')
+    Set-LegacyFindQuery -SearchRoot $Fixture -Mask '*.txt' -Content 'needle[0-9]+$' -Mode Regex
+    [void]$findTestReached.Reset()
+    [void]$findTestCancelled.Reset()
+    [SalamanderGuiNative]::LegacyFindCommand($legacyWindow, $ownerPid, 2288, $false)
+    Wait-Until { $findTestReached.WaitOne(0) } 'a second search reached the worker checkpoint'
+    [SalamanderGuiNative]::LegacyFindCommand($legacyWindow, $ownerPid, 2521, $true)
+    Wait-Until { $findTestCancelled.WaitOne(0) } 'a fresh Stop command cancelled the regex search'
+    Assert-LegacyFindCount -Expected 0 -Description 'Cancelled regex search publishes no results'
+    Invoke-LegacyFindQuery -Expected 1 -Description 'Regex search completes after the second cancellation'
+    Assert-True ((Read-LegacyFindResult -Index 0) -ceq $regexFile) 'Only the exact matching Unicode file is returned'
+    Assert-True ([IO.File]::ReadAllText($regexFile) -ceq 'needle42') 'The restarted search preserves the source bytes'
 }
 
 function Test-LegacyFindDistinctUnicodeResults {

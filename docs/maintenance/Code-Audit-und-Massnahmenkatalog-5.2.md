@@ -440,6 +440,8 @@ Der Dialog übernimmt das Suchfeld als UTF-16, zerlegt mehrere Wurzeln mit der h
 
 ## AUD-FIND-0003 · Eigentum und Synchronisierung der Ignore-Regeln absichern
 
+**08.12.2026 – Angrenzender Worker-Befund bei FIND-05, IMPLEMENTED_UNVERIFIED.** Auf `2951c28df3d43c4dabffc867fc7cb4a4b88e06a7` liest der Worker `CGrepData::StopSearch` während der Ausführung, während `CFindDialog::StopSearch` den gewöhnlichen BOOL-Wert schreibt. Der Flagzugriff ist nun atomar und verwendet Relaxed-Semantik für das eigenständige Signal. Die Fertigmeldung und der Join des Workerthreads bleiben für den Ergebniszustand maßgeblich. Quellvertrag und wiederholter Stop-/Neustartfall im Originaldialog sind ergänzt. Parallelfenster, Fehleraufbereitung im Worker und Unterbrechung innerhalb einer laufenden Dateioperation bleiben offene Nachweise.
+
 **08.12.2026 – `65f222a0`.** Der direkte native Test der vollständigen Regel-Snapshots und der Legacy-Find-Quellvertrag bestanden erneut auf x86/x64 beziehungsweise in PowerShell. Tests paralleler Originaldialoge und der Fehleraufbereitung im aktiven Worker bleiben offen.
 
 **05.12.2026 – Statusabgleich auf `5295096829b2cca1af02d5cc1c6aed0020fd4ae3`.** Der bisherige Status READY im Index stammt vom ursprünglichen Befund. Besitz und Austausch der Snapshots sind seit `158258b366c2bca1e322618b50a33c96b543c74a` umgesetzt. Der zugehörige Journalnachweis J-20261204-17 enthält native x86/x64-Snapshottests und vier reale GUI-Erfolge für Baseline und UnicodeRootIgnore mit prozesslokalem TEMP. Die Integrationsnachweise für die Fehleraufbereitung im aktiven Worker und gleichzeitige Originaldialoge bleiben offen. Die UTF-16-Migration der gespeicherten Regeln gehört weiterhin zu AUD-FIND-0002.
