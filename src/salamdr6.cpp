@@ -329,6 +329,40 @@ BOOL WINAPI TogglePluginViewerSelectionW(void* context, int sourceUID, int* inde
     }
 }
 
+// The existing request channel holds the exact W identity until the source
+// thread responds or the request is cancelled; never query by an ANSI alias.
+BOOL WINAPI QueryPluginViewerSelectionW(void* context, int sourceUID, int* index,
+                                        const WCHAR* current, BOOL* selected)
+{
+    if (!context || sourceUID < 0 || !index || *index < 0 ||
+        !current || !*current || !selected)
+        return FALSE;
+    try
+    {
+        size_t units = 0;
+        while (units < 32768 && current[units] != 0)
+            ++units;
+        if (units >= 32768)
+            return FALSE;
+        const std::u16string last(current, current + units);
+        std::u16string unused;
+        int candidate = *index;
+        BOOL value = FALSE;
+        if (!GetFileNameForViewer(fnertIsSelected, sourceUID, &candidate,
+                                  NULL, FALSE, FALSE, NULL, NULL, NULL,
+                                  static_cast<CPluginInterfaceAbstract*>(context),
+                                  &value, FALSE, &last, &unused))
+            return FALSE;
+        *index = candidate;
+        *selected = value;
+        return TRUE;
+    }
+    catch (...)
+    {
+        return FALSE;
+    }
+}
+
 BOOL GetNextFileNameForViewer(int srcUID, int* lastFileIndex, const char* lastFileName,
                               BOOL preferSelected, BOOL onlyAssociatedExtensions, char* fileName,
                               BOOL* noMoreFiles, BOOL* srcBusy,

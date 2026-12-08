@@ -47,6 +47,8 @@ struct WindowState
     UINT_PTR nextTimerId = 0;
     bool autoRotate = false;
     NativeViewerNavigation navigation;
+    bool sourceSelectionKnown = false, sourceSelected = false;
+    bool viewerReady = false;
     ViewerInputPolicyProvider readInputPolicy = nullptr;
     NativeViewerColors colors;
     ViewerColorProvider readColors = nullptr;
@@ -1391,6 +1393,25 @@ void FinishRegionDrag(HWND hwnd, WindowState& state, POINT point) noexcept
         centerY * state.drawHeight / (2LL * state.image.height) - state.pageHeight / 2);
 }
 
+// Read selection only at explicit interaction boundaries, never on every
+// animation frame or paint. Failure means unknown, not an unchecked source.
+void RefreshSourceSelection(WindowState& state) noexcept
+{
+    state.sourceSelectionKnown = false;
+    state.sourceSelected = false;
+    auto& navigation = state.navigation;
+    if (!state.viewerReady || !state.hasFileSource || !navigation.querySelection ||
+        navigation.sourceUID < 0 || navigation.index < 0)
+        return;
+    BOOL selected = FALSE;
+    if (navigation.querySelection(navigation.context, navigation.sourceUID,
+                                  &navigation.index, state.path.c_str(), &selected))
+    {
+        state.sourceSelectionKnown = true;
+        state.sourceSelected = selected != FALSE;
+    }
+}
+
 // The candidate is complete before replacing displayed pixels. Reload keeps
 // the old cache lock; switching files releases it only after the old
 // decoder has been disposed of.
@@ -1413,6 +1434,7 @@ void CommitSource(HWND hwnd, WindowState& state, WindowState& candidate,
     state.animationPlaying = candidate.animationPlaying;
     state.scrollX = state.scrollY = 0;
     state.drawWidth = state.drawHeight = 0;
+    RefreshSourceSelection(state);
     RefreshTitle(hwnd, state);
     RefreshLayout(hwnd, state);
     ArmAnimation(hwnd, state);
@@ -1637,6 +1659,8 @@ void PasteClipboard(HWND hwnd, WindowState& state) noexcept
                 state.path = std::move(clipboardPath);
                 state.hasFileSource = false;
                 state.navigation.sourceUID = -1;
+                state.navigation.index = -1;
+                RefreshSourceSelection(state);
                 state.image = std::move(image);
                 state.opaque = std::move(opaque);
                 state.selection = {};
@@ -1958,6 +1982,8 @@ NativeViewerMenuState MenuState(const WindowState& state, const NativeViewerInpu
     menu.navigation = menu.file && state.navigation.navigate && state.navigation.sourceUID >= 0;
     menu.toggleSelection = menu.file && state.navigation.toggleSelection &&
         state.navigation.sourceUID >= 0 && state.navigation.index >= 0;
+    menu.sourceSelectionKnown = menu.file && state.sourceSelectionKnown;
+    menu.sourceSelected = menu.sourceSelectionKnown && state.sourceSelected;
     menu.previousPage = state.frame > 0;
     menu.nextPage = state.frameCount > 0 && state.frame < state.frameCount - 1;
     menu.statusAvailable = state.statusContext != nullptr;
@@ -2239,8 +2265,13 @@ bool ExecuteViewerCommand(HWND hwnd, WindowState& state,
     case Command::ToggleSourceSelection:
         if (state.hasFileSource && state.navigation.toggleSelection &&
             state.navigation.sourceUID >= 0 && state.navigation.index >= 0)
+        {
+            // Toggle exactly once, even if the subsequent read fails.
             state.navigation.toggleSelection(state.navigation.context,
                 state.navigation.sourceUID, &state.navigation.index, state.path.c_str());
+            RefreshSourceSelection(state);
+            UpdateToolbar(state);
+        }
         return true;
     }
     return false;
@@ -2258,6 +2289,7 @@ bool ShowViewerContextMenu(HWND hwnd, WindowState& state, POINT screen) noexcept
     state.fileDialogActive = true;
     HidePipette(state);
     DisarmAnimation(hwnd, state);
+    RefreshSourceSelection(state);
     const UINT command = policy.contextMenu(state.menuContext, screen, MenuState(state, policy));
     state.fileDialogActive = false;
     if (IsWindow(hwnd))
@@ -2311,6 +2343,8 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                 HidePipette(*state);
                 DisarmAnimation(hwnd, *state);
             }
+            if (message == policy.menuInitMessage && !state->fileDialogActive)
+                RefreshSourceSelection(*state);
             LRESULT result = 0;
             const bool handled = policy.menuNotification(state->menuContext, message, wParam,
                 lParam, MenuState(*state, policy), &result);
@@ -2497,7 +2531,12 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
         }
         return 0;
     case WM_ACTIVATE:
-        if (state) UpdateToolbar(*state);
+        if (state)
+        {
+            if (LOWORD(wParam) != WA_INACTIVE && !state->fileDialogActive)
+                RefreshSourceSelection(*state);
+            UpdateToolbar(*state);
+        }
         if (state && LOWORD(wParam) == WA_INACTIVE)
         {
             HidePipette(*state);
@@ -2817,8 +2856,7 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                     state->navigation.index >= 0 && !(GetKeyState(VK_CONTROL) < 0) &&
                     !(GetKeyState(VK_SHIFT) < 0))
                 {
-                    state->navigation.toggleSelection(state->navigation.context,
-                        state->navigation.sourceUID, &state->navigation.index, state->path.c_str());
+                    ExecuteViewerCommand(hwnd, *state, NativeViewerCommand::ToggleSourceSelection);
                     return 0;
                 }
                 // Original Ctrl+Insert/Shift+Insert are clipboard shortcuts.
@@ -3203,6 +3241,7 @@ static unsigned RunNativeViewerImpl(const char* path, const wchar_t* widePath, H
         }
         *created = TRUE;
         notify();
+        state.viewerReady = true;
 
         ShowWindow(hwnd, showCommand);
         if (initialZoom == NativeViewerZoom::FullScreen)

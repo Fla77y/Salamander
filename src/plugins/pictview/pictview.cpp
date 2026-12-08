@@ -723,6 +723,8 @@ struct WicMenuChrome
     bool toolbarVisible = false;
     int lastZoom = -1;
     int lastTool = -1;
+    bool sourceSelectionKnown = false;
+    bool sourceSelected = false;
     DWORD toolbarEnablers[WicToolbarRows]{};
     CGUIMenuPopupAbstract* popup = nullptr;
     CGUIMenuBarAbstract* bar = nullptr;
@@ -811,8 +813,8 @@ bool CreateWicToolbar(WicMenuChrome& chrome)
             if (button.ImageIndex == IDX_TB_HAND || button.ImageIndex == IDX_TB_PICK ||
                 button.ImageIndex == IDX_TB_SELECT || button.ImageIndex == IDX_TB_ZOOM)
                 item.Style = TLBI_STYLE_RADIO;
-            // Do not display a fabricated checked state for source selection:
-            // the current wide SDK exposes a toggle, but not a read query.
+            // The source toggle becomes a check button only after a
+            // successful V4 query; older hosts retain the push-button action.
         }
         if (!chrome.toolbar->InsertItem2(0xFFFFFFFF, TRUE, &item)) return false;
     }
@@ -873,6 +875,25 @@ void UpdateWicToolbar(void* context, const pictview::wic::NativeViewerMenuState&
             item.Text = text;
             if (chrome->toolbar->SetItemInfo2(CMD_ZOOM_TO, FALSE, &item))
                 chrome->lastZoom = state.zoomPercent;
+        }
+        if (chrome->sourceSelectionKnown != state.sourceSelectionKnown)
+        {
+            TLBI_ITEM_INFO2 item{};
+            item.Mask = TLBI_MASK_STYLE;
+            item.Style = state.sourceSelectionKnown ? TLBI_STYLE_CHECK : 0;
+            if (chrome->toolbar->SetItemInfo2(CMD_FILE_TOGGLESELECT, FALSE, &item))
+            {
+                chrome->sourceSelectionKnown = state.sourceSelectionKnown;
+                if (!state.sourceSelectionKnown)
+                    chrome->toolbar->CheckItem(CMD_FILE_TOGGLESELECT, FALSE, FALSE);
+                // Force the check update below on transition to known.
+                chrome->sourceSelected = !state.sourceSelected;
+            }
+        }
+        if (chrome->sourceSelectionKnown && chrome->sourceSelected != state.sourceSelected)
+        {
+            if (chrome->toolbar->CheckItem(CMD_FILE_TOGGLESELECT, FALSE, state.sourceSelected))
+                chrome->sourceSelected = state.sourceSelected;
         }
         if (chrome->lastTool != static_cast<int>(state.tool))
         {
@@ -1089,6 +1110,9 @@ bool NotifyWicMenu(void* context, UINT message, WPARAM wParam, LPARAM lParam,
         popup->UpdateItemsState();
         if (HIWORD(lParam) == CML_CONTEXT)
             popup->CheckItem(CMD_FULLSCREEN, FALSE, state.fullScreen);
+        if (HIWORD(lParam) == CML_CONTEXT || HIWORD(lParam) == CML_FILE)
+            popup->CheckItem(CMD_FILE_TOGGLESELECT, FALSE,
+                             state.sourceSelectionKnown && state.sourceSelected);
         if (HIWORD(lParam) == CML_VIEW)
         {
             popup->CheckItem(CMD_TOOLBAR, FALSE, chrome->toolbarVisible);
@@ -1130,6 +1154,8 @@ UINT TrackWicContextMenu(void* context, POINT screen,
             return 0;
         popup->UpdateItemsState();
         popup->CheckItem(CMD_FULLSCREEN, FALSE, state.fullScreen);
+        popup->CheckItem(CMD_FILE_TOGGLESELECT, FALSE,
+                         state.sourceSelectionKnown && state.sourceSelected);
         const DWORD command = popup->Track(MENU_TRACK_RIGHTBUTTON | MENU_TRACK_RETURNCMD,
                                             screen.x, screen.y, chrome->owner, nullptr);
         for (size_t i = 0; i < count; ++i)
@@ -2355,13 +2381,20 @@ public:
         EnumFilesCurrentIndex = enumFilesCurrentIndex;
         if (services &&
             (services->Size == sizeof(*services) ||
-             services->Size == sizeof(SalamanderSdk::UnicodeViewerServicesV3)) &&
+             services->Size == sizeof(SalamanderSdk::UnicodeViewerServicesV3) ||
+             services->Size == sizeof(SalamanderSdk::UnicodeViewerServicesV4)) &&
             services->NavigateW)
         {
             Navigation = {services->NavigateW, services->Context, enumFilesSourceUID, enumFilesCurrentIndex};
             if (services->Size == sizeof(SalamanderSdk::UnicodeViewerServicesV3))
                 Navigation.toggleSelection =
                     reinterpret_cast<const SalamanderSdk::UnicodeViewerServicesV3*>(services)->ToggleSelectionW;
+            else if (services->Size == sizeof(SalamanderSdk::UnicodeViewerServicesV4))
+            {
+                const auto* v4 = reinterpret_cast<const SalamanderSdk::UnicodeViewerServicesV4*>(services);
+                Navigation.toggleSelection = v4->V3.ToggleSelectionW;
+                Navigation.querySelection = v4->QuerySelectionW;
+            }
         }
     }
 
@@ -2629,12 +2662,19 @@ static BOOL WINAPI ViewPictViewFileW2(const WCHAR* name, int left, int top, int 
     if (!name || !*name || (returnLock && (!lock || !lockOwner)) ||
         !services ||
         (services->Size != sizeof(*services) &&
-         services->Size != sizeof(SalamanderSdk::UnicodeViewerServicesV3)) ||
+         services->Size != sizeof(SalamanderSdk::UnicodeViewerServicesV3) &&
+         services->Size != sizeof(SalamanderSdk::UnicodeViewerServicesV4)) ||
         !services->NavigateW)
         return FALSE;
     if (services->Size == sizeof(SalamanderSdk::UnicodeViewerServicesV3) &&
         !reinterpret_cast<const SalamanderSdk::UnicodeViewerServicesV3*>(services)->ToggleSelectionW)
         return FALSE;
+    if (services->Size == sizeof(SalamanderSdk::UnicodeViewerServicesV4))
+    {
+        const auto* v4 = reinterpret_cast<const SalamanderSdk::UnicodeViewerServicesV4*>(services);
+        if (!v4->V3.ToggleSelectionW || !v4->QuerySelectionW)
+            return FALSE;
+    }
     return StartPictViewViewer(nullptr, name, left, top, width, height, showCmd,
                                alwaysOnTop, returnLock, lock, lockOwner,
                                enumFilesSourceUID, enumFilesCurrentIndex, services);
@@ -2646,7 +2686,8 @@ extern "C" BOOL WINAPI SalamanderPluginQueryUnicodeViewer(
     DWORD version, DWORD capacity, SalamanderSdk::UnicodeViewerV1* output)
 {
     if (output && (version == SalamanderSdk::UnicodeViewerVersion2 ||
-                   version == SalamanderSdk::UnicodeViewerVersion3) &&
+                   version == SalamanderSdk::UnicodeViewerVersion3 ||
+                   version == SalamanderSdk::UnicodeViewerVersion4) &&
         capacity >= sizeof(SalamanderSdk::UnicodeViewerV2))
     {
         *reinterpret_cast<SalamanderSdk::UnicodeViewerV2*>(output) = {

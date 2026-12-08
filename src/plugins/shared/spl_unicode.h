@@ -142,6 +142,36 @@ inline bool NegotiateUnicodeViewerV3(QueryUnicodeViewer query, UnicodeViewerV2& 
     return true;
 }
 
+// V4 adds a read-only selection query to the V3 services prefix. Like V3,
+// the viewer table remains V2-sized; the service size discriminates layouts.
+// Call on a viewer thread. On failure neither index nor selected is modified.
+constexpr DWORD UnicodeViewerVersion4 = 4;
+using UnicodeViewerQuerySelectionW = BOOL (WINAPI*)(void* context,
+    int sourceUID, int* index, const WCHAR* current, BOOL* selected);
+
+#pragma pack(push, 4)
+struct UnicodeViewerServicesV4
+{
+    UnicodeViewerServicesV3 V3;
+    UnicodeViewerQuerySelectionW QuerySelectionW;
+};
+#pragma pack(pop)
+
+inline bool NegotiateUnicodeViewerV4(QueryUnicodeViewer query, UnicodeViewerV2& output)
+{
+    output = {};
+    if (!query)
+        return false;
+    UnicodeViewerV2 candidate{};
+    if (!query(UnicodeViewerVersion4, static_cast<DWORD>(sizeof(candidate)),
+               reinterpret_cast<UnicodeViewerV1*>(&candidate)) ||
+        candidate.Size != sizeof(candidate) || candidate.Version != UnicodeViewerVersion4 ||
+        !candidate.CanViewFileW || !candidate.ViewFileW)
+        return false;
+    output = candidate;
+    return true;
+}
+
 // Optional menu extension, independent of both SDK 103 and UnicodeViewerV1.
 // The plugin must only advertise commands that can consume the complete W
 // selection without subsequently retrieving filenames through the legacy ABI.

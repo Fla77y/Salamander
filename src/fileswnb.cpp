@@ -119,7 +119,7 @@ void CFilesWindow::FindWideViewerResult()
     auto& request = FileNamesEnumData;
     if (request.WideLastFileName == NULL ||
         (request.RequestType != fnertFindNext && request.RequestType != fnertFindPrevious &&
-         request.RequestType != fnertToggleWideSelection))
+         request.RequestType != fnertToggleWideSelection && request.RequestType != fnertIsSelected))
         return;
 
     const auto& directory = GetDiskPathW();
@@ -168,9 +168,9 @@ void CFilesWindow::FindWideViewerResult()
     int index = request.LastFileIndex;
     std::wstring name;
     std::u16string path;
-    if (request.RequestType == fnertToggleWideSelection)
+    if (request.RequestType == fnertToggleWideSelection || request.RequestType == fnertIsSelected)
     {
-        // Unlike traversal, mutation must never fall back to a stale index.
+        // Neither the read nor the toggle may fall back to a stale index.
         if (index < 0 || request.WideLastFileName->empty())
             return;
         if (index >= count || !resolve(index, name, path) || path != *request.WideLastFileName)
@@ -188,8 +188,12 @@ void CFilesWindow::FindWideViewerResult()
         }
         if (index < 0)
             return;
-        SetSel(!Files->At(index).Selected, Dirs->Count + index, TRUE);
-        PostMessage(HWindow, WM_USER_SELCHANGED, 0, 0);
+        if (request.RequestType == fnertToggleWideSelection)
+        {
+            SetSel(!Files->At(index).Selected, Dirs->Count + index, TRUE);
+            PostMessage(HWindow, WM_USER_SELCHANGED, 0, 0);
+        }
+        request.IsFileSelected = Files->At(index).Selected;
         request.LastFileIndex = index;
         request.Found = TRUE;
         return;

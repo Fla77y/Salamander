@@ -1387,7 +1387,7 @@ void CFoundFilesListView::FindWideViewerResult()
     auto& request = FileNamesEnumData;
     if (!request.WideLastFileName ||
         (request.RequestType != fnertFindPrevious && request.RequestType != fnertFindNext &&
-         request.RequestType != fnertToggleWideSelection))
+         request.RequestType != fnertToggleWideSelection && request.RequestType != fnertIsSelected))
         return;
     const auto identity = [&](int row, std::u16string& path) {
         const auto full = Data[row]->UnicodeIdentity.FullPath();
@@ -1407,7 +1407,7 @@ void CFoundFilesListView::FindWideViewerResult()
     const int step = request.RequestType == fnertFindPrevious ? -1 : 1;
     std::u16string path;
     int index = request.LastFileIndex;
-    if (request.RequestType == fnertToggleWideSelection)
+    if (request.RequestType == fnertToggleWideSelection || request.RequestType == fnertIsSelected)
     {
         if (index < 0 || request.WideLastFileName->empty())
             return;
@@ -1429,15 +1429,18 @@ void CFoundFilesListView::FindWideViewerResult()
         }
         if (index < 0)
             return;
-        LVITEM item{};
-        item.stateMask = LVIS_SELECTED;
-        item.state = (ListView_GetItemState(HWindow, index, LVIS_SELECTED) & LVIS_SELECTED)
-                        ? 0 : LVIS_SELECTED;
-        if (SendMessage(HWindow, LVM_SETITEMSTATE, index, reinterpret_cast<LPARAM>(&item)))
+        if (request.RequestType == fnertToggleWideSelection)
         {
-            request.LastFileIndex = index;
-            request.Found = TRUE;
+            LVITEM item{};
+            item.stateMask = LVIS_SELECTED;
+            item.state = (ListView_GetItemState(HWindow, index, LVIS_SELECTED) & LVIS_SELECTED)
+                            ? 0 : LVIS_SELECTED;
+            if (!SendMessage(HWindow, LVM_SETITEMSTATE, index, reinterpret_cast<LPARAM>(&item)))
+                return;
         }
+        request.IsFileSelected = (ListView_GetItemState(HWindow, index, LVIS_SELECTED) & LVIS_SELECTED) != 0;
+        request.LastFileIndex = index;
+        request.Found = TRUE;
         return;
     }
     if (index < 0)
