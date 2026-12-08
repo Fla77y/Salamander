@@ -178,3 +178,7 @@ requirement-by-requirement open gates.
 ## 8 December 2026: embedded ICC conversion (implemented, unverified)
 
 Full-frame decoding and full-frame thumbnails now attempt to convert an embedded frame ICC profile to the registered standard Windows sRGB profile before optional orientation. Images without a usable profile keep the previous format-converter path. Embedded previews deliberately do not inherit their parent frame's profile. The automatic two-pixel linear-RGB PNG regression is registered through the existing native decoder program; Windows execution and alpha/color acceptance are deferred. Monitor-specific transforms, additional profiles, embedded-preview color management, profile/metadata preservation during export and all remaining legacy features still require work. This is not full color-management parity. See AUD-PLUGIN-PICTVIEW-0005 in the maintenance audit.
+
+## 8 December 2026: GIF logical canvas (implemented, unverified)
+
+Full-frame GIF decoding reconstructs frame-local rectangles on the logical canvas, preserving previous pixels at transparent indices and applying background/previous disposal between frames. The optional delay output is available for a future timed viewer. The decoder bounds the canvas and replay work; the current viewer background remains white. The independent four-frame native regression is registered via the existing format program; Windows verification and timed playback are still outstanding. See AUD-PLUGIN-PICTVIEW-0006.
