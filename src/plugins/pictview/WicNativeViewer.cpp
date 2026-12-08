@@ -520,6 +520,7 @@ void NavigateImage(HWND hwnd, WindowState& state, bool previous,
         std::wstring current = state.path;
         std::wstring buffer(SalamanderSdk::UnicodeViewerPathCapacity, L'\0');
         int index = endpoint ? -1 : navigation.index;
+        bool first = true;
         for (;;)
         {
             const int oldIndex = index;
@@ -527,12 +528,17 @@ void NavigateImage(HWND hwnd, WindowState& state, bool previous,
                     current.c_str(), previous, onlySelected, buffer.data(),
                     static_cast<DWORD>(buffer.size())))
                 return;
-            std::wstring next(buffer.c_str());
-            if (next.empty() || (oldIndex >= 0 &&
-                (previous ? index >= oldIndex : index <= oldIndex)))
+            const auto terminator = std::find(buffer.begin(), buffer.end(), L'\0');
+            if (terminator == buffer.end() || index < 0)
                 return;
-            if (next == state.path)
+            std::wstring next(buffer.begin(), terminator);
+            // The first result may move across the old numeric index after
+            // sorting/refresh. Subsequent rejected candidates must progress
+            // in the requested direction to avoid retry loops.
+            if (next.empty() || next == current || next == state.path ||
+                (!first && (previous ? index >= oldIndex : index <= oldIndex)))
                 return;
+            first = false;
             WindowState candidate;
             candidate.path = next;
             candidate.autoRotate = state.autoRotate;
@@ -551,11 +557,8 @@ void NavigateImage(HWND hwnd, WindowState& state, bool previous,
                 StopAnimation(hwnd, state);
                 state.gif.Swap(candidate.gif);
                 candidate.gif.Reset(); // release the old source before its cache lock
-                if (state.closedEvent)
-                {
-                    SetEvent(state.closedEvent);
+                if (state.closedEvent && SetEvent(state.closedEvent))
                     state.closedEvent = nullptr;
-                }
                 state.path = std::move(candidate.path);
                 state.image = std::move(candidate.image);
                 state.opaque = std::move(candidate.opaque);
