@@ -89,6 +89,7 @@ constexpr std::uint64_t kAutoRotate = 1ULL << 33;
 constexpr unsigned kInitialZoomShift = 34;
 constexpr std::uint64_t kPageScroll = 1ULL << 36;
 constexpr std::uint64_t kShowFullPath = 1ULL << 37;
+constexpr std::uint64_t kPipetteHex = 1ULL << 38;
 std::atomic<std::uint64_t> wicOptions{PV_MAX_IMG_SIZE_TO_THUMBNAIL | kAutoRotate | kPageScroll | kShowFullPath};
 SRWLOCK wicColorsLock = SRWLOCK_INIT;
 pictview::wic::NativeViewerColors wicColors;
@@ -146,6 +147,29 @@ bool FormatWicColorCount(UINT count, std::wstring& result) noexcept
     }
 }
 
+// Use the original localized pipette strings, with the original decimal
+// and hexadecimal formats. WIC's normalized pixels cannot supply an
+// original palette index, so do not invent one.
+bool FormatWicPipette(bool hexadecimal, bool inImage, LONG x, LONG y,
+                      COLORREF color, char* buffer, std::size_t capacity) noexcept
+{
+    const char* format = LoadStr(inImage ? (hexadecimal ? IDS_RGBXY_HEX : IDS_RGBXY) :
+                                           (hexadecimal ? IDS_RGB_HEX : IDS_RGB));
+    if (!format || !buffer || !capacity)
+        return false;
+    if (hexadecimal)
+    {
+        const unsigned r = GetRValue(color), g = GetGValue(color), b = GetBValue(color);
+        return (inImage ? _snprintf_s(buffer, capacity, _TRUNCATE, format,
+                                     static_cast<int>(x), static_cast<int>(y), r, g, b) :
+                          _snprintf_s(buffer, capacity, _TRUNCATE, format, r, g, b)) >= 0;
+    }
+    const int r = GetRValue(color), g = GetGValue(color), b = GetBValue(color);
+    return (inImage ? _snprintf_s(buffer, capacity, _TRUNCATE, format,
+                                 static_cast<int>(x), static_cast<int>(y), r, g, b) :
+                      _snprintf_s(buffer, capacity, _TRUNCATE, format, r, g, b)) >= 0;
+}
+
 // Both mouse-wheel queries are documented as callable from viewer threads.
 pictview::wic::NativeViewerInputPolicy ReadWicInputPolicy() noexcept
 {
@@ -158,7 +182,8 @@ pictview::wic::NativeViewerInputPolicy ReadWicInputPolicy() noexcept
             IDS_OPENFILTER,
             static_cast<pictview::wic::NativeViewerZoom>((options >> kInitialZoomShift) & 3ULL),
             IDC_SELECT, IDS_TITLE, IDS_TITLE_MULTI, IDS_PLUGINNAME, IDS_NCOLORS_CMYK,
-            IDS_CLIPBOARD_TITLE, FormatWicColorCount};
+            IDS_CLIPBOARD_TITLE, FormatWicColorCount,
+            IDC_PIPETA, TIP_WINDOW_CLASSNAME, (options & kPipetteHex) != 0, FormatWicPipette};
 }
 
 void PublishWicOptions() noexcept
@@ -177,6 +202,7 @@ void PublishWicOptions() noexcept
                          (G.AutoRotate ? kAutoRotate : 0ULL) |
                          (G.PageDnUpScrolls ? kPageScroll : 0ULL) |
                          (G.bShowPathInTitle ? kShowFullPath : 0ULL) |
+                         (G.PipetteInHex ? kPipetteHex : 0ULL) |
                          (static_cast<std::uint64_t>(initialZoom) << kInitialZoomShift),
                      std::memory_order_relaxed);
 }

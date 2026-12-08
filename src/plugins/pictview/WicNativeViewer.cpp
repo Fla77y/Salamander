@@ -29,7 +29,7 @@ constexpr int kZoomStep = 1259;
 constexpr int kMinimumZoom = 50;
 constexpr int kMaximumZoom = 16 * kZoomScale;
 enum class ZoomLayout { Fit, Width, Percent };
-enum class ViewerTool { Hand, Select, Zoom };
+enum class ViewerTool { Hand, Select, Zoom, Pipette };
 
 struct WindowState
 {
@@ -68,6 +68,8 @@ struct WindowState
     bool fileDialogActive = false;
     POINT dragPosition{};
     ViewerTool tool = ViewerTool::Hand;
+    HWND pipetteWindow = nullptr;
+    char pipetteText[512]{}; // borrowed by the original tooltip window
     RECT selection{}; // half-open, in original image pixels
     bool regionDragging = false;
     bool regionMoved = false;
@@ -793,6 +795,130 @@ RECT WorkingRegion(const WindowState& state) noexcept
             (std::max)(state.regionAnchor.y, state.regionCursor.y) + 1};
 }
 
+// The existing tooltip class paints a borrowed, NUL-terminated ANSI buffer.
+// Keep that storage in the viewer state until its owned popup is destroyed.
+void HidePipette(WindowState& state) noexcept
+{
+    if (state.pipetteWindow && IsWindow(state.pipetteWindow))
+        ShowWindow(state.pipetteWindow, SW_HIDE);
+}
+
+void ClosePipette(WindowState& state) noexcept
+{
+    if (state.pipetteWindow && IsWindow(state.pipetteWindow))
+        DestroyWindow(state.pipetteWindow);
+    state.pipetteWindow = nullptr;
+    state.pipetteText[0] = '\0';
+}
+
+void UpdatePipette(HWND hwnd, WindowState& state) noexcept
+{
+    if (state.tool != ViewerTool::Pipette || !state.readInputPolicy ||
+        state.fileDialogActive || !IsWindowEnabled(hwnd) ||
+        GetActiveWindow() != hwnd)
+    {
+        HidePipette(state);
+        return;
+    }
+    const auto policy = state.readInputPolicy();
+    POINT screen{}, client{}, source{};
+    RECT viewport{};
+    if (!policy.resourceModule || !policy.pipetteClass || !policy.formatPipette ||
+        !GetCursorPos(&screen) || WindowFromPoint(screen) != hwnd ||
+        !GetClientRect(hwnd, &viewport))
+    {
+        HidePipette(state);
+        return;
+    }
+    client = screen;
+    if (!ScreenToClient(hwnd, &client) || !PtInRect(&viewport, client))
+    {
+        HidePipette(state);
+        return;
+    }
+
+    const bool inImage = ImagePoint(state, client, source, false);
+    COLORREF color = WorkspaceColor(state.colors, state.fullScreen);
+    if (inImage)
+    {
+        // Sample the original decoded pixel, not the scaled/composited
+        // display or a cage overlay. Check the row and backing storage.
+        const auto column = static_cast<std::uint64_t>(source.x) * 4;
+        const auto offset = static_cast<std::uint64_t>(source.y) *
+                            state.image.stride + column;
+        if (column + 4 > state.image.stride || offset > state.image.bgra.size() ||
+            state.image.bgra.size() - static_cast<std::size_t>(offset) < 4)
+        {
+            HidePipette(state);
+            return;
+        }
+        const auto* pixel = state.image.bgra.data() + static_cast<std::size_t>(offset);
+        color = RGB(pixel[2], pixel[1], pixel[0]);
+    }
+
+    char next[sizeof(state.pipetteText)]{};
+    if (!policy.formatPipette(policy.pipetteHex, inImage, source.x, source.y,
+                              color, next, sizeof(next)))
+    {
+        HidePipette(state);
+        return;
+    }
+    HDC dc = GetDC(hwnd);
+    if (!dc)
+    {
+        HidePipette(state);
+        return;
+    }
+    const auto oldFont = SelectObject(dc, GetStockObject(ANSI_VAR_FONT));
+    SIZE size{};
+    const BOOL measured = GetTextExtentPoint32A(dc, next, lstrlenA(next), &size);
+    if (oldFont && oldFont != HGDI_ERROR)
+        SelectObject(dc, oldFont);
+    ReleaseDC(hwnd, dc);
+    if (!measured)
+    {
+        HidePipette(state);
+        return;
+    }
+
+    TRACKMOUSEEVENT tracking{};
+    tracking.cbSize = sizeof(tracking);
+    tracking.dwFlags = TME_LEAVE;
+    tracking.hwndTrack = hwnd;
+    if (!TrackMouseEvent(&tracking))
+    {
+        HidePipette(state);
+        return;
+    }
+    if (!state.pipetteWindow || !IsWindow(state.pipetteWindow))
+    {
+        state.pipetteWindow = CreateWindowExA(WS_EX_NOACTIVATE, policy.pipetteClass,
+            "", WS_POPUP, screen.x + 2, screen.y + 2, size.cx + 7, size.cy + 3,
+            hwnd, nullptr, policy.resourceModule, state.pipetteText);
+        if (!state.pipetteWindow)
+            return;
+    }
+    const bool changed = std::strcmp(next, state.pipetteText) != 0;
+    if (changed)
+        std::memcpy(state.pipetteText, next, sizeof(next));
+    RECT old{};
+    const RECT desired{screen.x + 2, screen.y + 2,
+                       screen.x + size.cx + 9, screen.y + size.cy + 5};
+    if (!IsWindowVisible(state.pipetteWindow) ||
+        !GetWindowRect(state.pipetteWindow, &old) || !EqualRect(&old, &desired))
+    {
+        if (!SetWindowPos(state.pipetteWindow, nullptr, desired.left, desired.top,
+                          size.cx + 7, size.cy + 3,
+                          SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW))
+        {
+            HidePipette(state);
+            return;
+        }
+    }
+    if (changed)
+        InvalidateRect(state.pipetteWindow, nullptr, FALSE);
+}
+
 // The original plugin supplies its tool and modifier cursors.
 // Standalone callers and missing resource modules have a system fallback.
 void RefreshViewerCursor(HWND hwnd, const WindowState& state) noexcept
@@ -823,13 +949,18 @@ void RefreshViewerCursor(HWND hwnd, const WindowState& state) noexcept
             id = shift && !control && !alt && !state.regionDragging
                 ? policy.zoomOutCursor : policy.zoomInCursor;
             break;
+        case ViewerTool::Pipette:
+            id = !alt && control != shift ? (control ? policy.zoomInCursor : policy.zoomOutCursor) :
+                 policy.pipetteCursor;
+            break;
         }
         if (policy.resourceModule && id)
             cursor = LoadCursorW(policy.resourceModule, MAKEINTRESOURCEW(id));
     }
     if (!cursor)
     {
-        if (state.tool == ViewerTool::Zoom || (state.tool == ViewerTool::Select && inImage))
+        if (state.tool == ViewerTool::Zoom || state.tool == ViewerTool::Pipette ||
+            (state.tool == ViewerTool::Select && inImage))
             cursor = LoadCursor(nullptr, IDC_CROSS);
         else if (state.tool == ViewerTool::Hand &&
                  (state.draggingImage || state.drawWidth > state.pageWidth ||
@@ -923,8 +1054,12 @@ void SetViewerTool(HWND hwnd, WindowState& state, ViewerTool tool) noexcept
         CancelRegionDrag(hwnd, state);
     if (state.draggingImage)
         EndImageDrag(hwnd, state);
+    if (tool != ViewerTool::Pipette)
+        ClosePipette(state);
     state.tool = tool;
     RefreshViewerCursorUnderMouse(hwnd, state);
+    if (tool == ViewerTool::Pipette)
+        UpdatePipette(hwnd, state);
 }
 
 void StartRegionDrag(HWND hwnd, WindowState& state, POINT point) noexcept
@@ -1128,6 +1263,7 @@ void OpenSource(HWND hwnd, WindowState& state) noexcept
     if (state.fileDialogActive)
         return;
     state.fileDialogActive = true;
+    HidePipette(state);
     if (state.draggingImage)
         EndImageDrag(hwnd, state);
     DisarmAnimation(hwnd, state);
@@ -1419,6 +1555,8 @@ void Paint(WindowState& state, HWND hwnd)
     if (dc)
         DrawImage(state, hwnd, dc);
     EndPaint(hwnd, &paint);
+    if (state.tool == ViewerTool::Pipette)
+        UpdatePipette(hwnd, state);
 }
 
 bool SetViewerStyle(HWND hwnd, LONG_PTR style) noexcept
@@ -1630,6 +1768,18 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
             return 0;
         }
         break;
+    case WM_MOUSELEAVE:
+        if (state)
+            HidePipette(*state);
+        return 0;
+    case WM_ACTIVATE:
+        if (state && LOWORD(wParam) == WA_INACTIVE)
+            HidePipette(*state);
+        break;
+    case WM_ENABLE:
+        if (state && !wParam)
+            HidePipette(*state);
+        break;
     case WM_LBUTTONDOWN:
         if (state)
         {
@@ -1637,6 +1787,12 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                         static_cast<short>(HIWORD(lParam))};
             const bool control = (wParam & MK_CONTROL) != 0;
             const bool shift = (wParam & MK_SHIFT) != 0;
+            if (state->tool == ViewerTool::Pipette)
+            {
+                if (GetKeyState(VK_MENU) >= 0 && control != shift)
+                    ZoomAtPoint(hwnd, *state, point, control);
+                return 0;
+            }
             if (state->tool != ViewerTool::Hand)
             {
                 if (state->tool == ViewerTool::Zoom && GetKeyState(VK_MENU) >= 0 &&
@@ -1662,6 +1818,11 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
         }
         break;
     case WM_MOUSEMOVE:
+        if (state && state->tool == ViewerTool::Pipette)
+        {
+            UpdatePipette(hwnd, *state);
+            return 0;
+        }
         if (state && state->regionDragging && GetCapture() == hwnd)
         {
             if (!(wParam & MK_LBUTTON))
@@ -1731,7 +1892,7 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
             RefreshViewerCursorUnderMouse(hwnd, *state);
         break;
     case WM_LBUTTONDBLCLK:
-        if (state && state->tool != ViewerTool::Hand)
+        if (state && state->tool != ViewerTool::Hand && state->tool != ViewerTool::Pipette)
             return SendMessageW(hwnd, WM_LBUTTONDOWN, wParam, lParam);
         if (state && !(wParam & (MK_CONTROL | MK_SHIFT)))
         {
@@ -1938,6 +2099,19 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                     MessageBoxW(hwnd, L"Select a region of a still image to crop.",
                                 L"PictView", MB_OK | MB_ICONWARNING);
                 return 0;
+            case 'P':
+                if (GetKeyState(VK_CONTROL) >= 0 && GetKeyState(VK_SHIFT) >= 0 &&
+                    state->readInputPolicy)
+                {
+                    const auto policy = state->readInputPolicy();
+                    if (policy.pipetteClass && policy.formatPipette)
+                    {
+                        SetViewerTool(hwnd, *state, state->tool == ViewerTool::Pipette ?
+                            ViewerTool::Hand : ViewerTool::Pipette);
+                        return 0;
+                    }
+                }
+                break;
             case 'O':
                 if (GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_SHIFT) >= 0)
                 {
@@ -1951,6 +2125,7 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                     // Common dialogs run a nested message loop. Freeze the
                     // exported frame and reject nested keyboard commands.
                     state->fileDialogActive = true;
+                    HidePipette(*state);
                     if (state->draggingImage)
                         EndImageDrag(hwnd, *state);
                     DisarmAnimation(hwnd, *state);
@@ -2008,6 +2183,7 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
     case WM_DESTROY:
         if (state)
         {
+            ClosePipette(*state);
             CancelRegionDrag(hwnd, *state);
             StopAnimation(hwnd, *state);
         }

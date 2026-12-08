@@ -4,6 +4,7 @@
 
 #include <windows.h>
 #include <string>
+#include <cstddef>
 #include "../shared/spl_unicode.h"
 
 namespace pictview::wic
@@ -60,6 +61,13 @@ struct NativeViewerInputPolicy
     // Existing SDK plural expansion is supplied by the plugin, not needed
     // by resource-independent native callers.
     bool (*formatColorCount)(UINT count, std::wstring& result) noexcept = nullptr;
+    // Reuse the original plugin cursor, tooltip window class and localized
+    // color formatter. The class borrows a stable ANSI text buffer.
+    UINT pipetteCursor = 0;
+    const char* pipetteClass = nullptr;
+    bool pipetteHex = false;
+    bool (*formatPipette)(bool hexadecimal, bool inImage, LONG x, LONG y,
+                          COLORREF color, char* buffer, std::size_t capacity) noexcept = nullptr;
 };
 using ViewerInputPolicyProvider = NativeViewerInputPolicy (*)() noexcept;
 
