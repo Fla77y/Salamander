@@ -360,6 +360,7 @@ CExecuteItem ArgsCustomPackers[] =
 namespace
 {
 std::wstring SpawnExePathW;
+INIT_ONCE SpawnPathOnce = INIT_ONCE_STATIC_INIT;
 
 // Convert the legacy macro result exactly as ACP text, rejecting malformed
 // byte sequences rather than silently substituting characters.
@@ -402,6 +403,16 @@ DWORD InitializeSpawnPath() noexcept
         if (converted != ERROR_SUCCESS)
             return converted;
         path.append(helper);
+        if (path.size() >= MAX_PATH && path.compare(0, 4, L"\\\\?\\") != 0 &&
+            path.compare(0, 4, L"\\\\.\\") != 0)
+        {
+            if (path.compare(0, 2, L"\\\\") == 0)
+                path = L"\\\\?\\UNC\\" + path.substr(2);
+            else if (path.size() >= 3 && path[1] == L':' && path[2] == L'\\')
+                path.insert(0, L"\\\\?\\");
+            else
+                return ERROR_BAD_PATHNAME;
+        }
         if (path.size() >= 32767)
             return ERROR_FILENAME_EXCED_RANGE;
 
@@ -430,22 +441,30 @@ DWORD InitializeSpawnPath() noexcept
         return ERROR_INVALID_DATA;
     }
 }
+
+BOOL CALLBACK InitializeSpawnPathOnce(PINIT_ONCE, PVOID parameter, PVOID*)
+{
+    auto& error = *static_cast<DWORD*>(parameter);
+    error = InitializeSpawnPath();
+    return error == ERROR_SUCCESS;
+}
 }
 
 // Function for initializing the spawn executable name with full path
 BOOL InitSpawnName(HWND parent)
 {
     CALL_STACK_MESSAGE1("InitSpawnName()");
-    if (!SpawnExeInitialised)
+    // A failed initialization may be retried. Successful initialization is
+    // immutable and published to both the list and execute callers.
+    DWORD error = ERROR_SUCCESS;
+    if (!InitOnceExecuteOnce(&SpawnPathOnce, InitializeSpawnPathOnce, &error, nullptr))
     {
-        const DWORD error = InitializeSpawnPath();
-        if (error != ERROR_SUCCESS)
-        {
-            char buffer[1000];
-            _snprintf_s(buffer, _TRUNCATE, "GetModuleFileNameW: %s", GetErrorText(error));
-            (*PackErrorHandlerPtr)(parent, IDS_PACKERR_GENERAL, buffer);
-            return FALSE;
-        }
+        if (error == ERROR_SUCCESS)
+            error = GetLastError();
+        char buffer[1000];
+        _snprintf_s(buffer, _TRUNCATE, "GetModuleFileNameW: %s", GetErrorText(error));
+        (*PackErrorHandlerPtr)(parent, IDS_PACKERR_GENERAL, buffer);
+        return FALSE;
     }
     return TRUE;
 }
@@ -494,6 +513,31 @@ bool PackSpawnFitsDosLimit(const std::wstring& fullCommand) noexcept
     const int chars = MultiByteToWideChar(CP_ACP, MB_ERR_INVALID_CHARS,
         bytes, count, roundTrip, static_cast<int>(sizeof(roundTrip) / sizeof(roundTrip[0])));
     return chars > 0 && fullCommand == roundTrip;
+}
+
+bool ExtractPackProgramName(const char* command, std::string& program) noexcept
+{
+    program.clear();
+    if (!command)
+        return false;
+    try
+    {
+        const char* begin = command;
+        while (*begin == ' ' || *begin == '\t')
+            ++begin;
+        const bool quoted = *begin == '"';
+        if (quoted)
+            ++begin;
+        const char* end = begin;
+        while (*end && *end != '"' && (quoted || (*end != ' ' && *end != '\t')))
+            ++end;
+        program.assign(begin, end);
+        return true;
+    }
+    catch (...)
+    {
+        return false;
+    }
 }
 
 //
@@ -1848,29 +1892,13 @@ BOOL PackExecute(HWND parent, char* cmdLine, const char* currentDir, TPackErrorT
         si.wShowWindow = SW_MINIMIZE;
     }
 
-    // Determine the actual program for error reporting. The old fixed
-    // MAX_PATH array wrote its terminator beyond the end on a long name.
+    // Determine the actual program for error reporting, without truncation.
     int i = 0;
     std::string cmd;
-    try
-    {
-        if (!cmdLine || !*cmdLine)
-            return (*PackErrorHandlerPtr)(parent, IDS_PACKERR_CMDLNERR);
-        const char* begin = cmdLine;
-        while (*begin == ' ' || *begin == '\t')
-            ++begin;
-        const bool quoted = *begin == '"';
-        if (quoted)
-            ++begin;
-        const char* end = begin;
-        while (*end && *end != '"' && (quoted || (*end != ' ' && *end != '\t')))
-            ++end;
-        cmd.assign(begin, end);
-    }
-    catch (...)
-    {
+    if (!cmdLine || !*cmdLine)
+        return (*PackErrorHandlerPtr)(parent, IDS_PACKERR_CMDLNERR);
+    if (!ExtractPackProgramName(cmdLine, cmd))
         return (*PackErrorHandlerPtr)(parent, IDS_PACKERR_NOMEM);
-    }
 
     std::wstring application, fullCommand, directory;
     const DWORD prepareError = PreparePackSpawnCommand(cmdLine, currentDir,
