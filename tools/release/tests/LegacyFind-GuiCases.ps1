@@ -552,7 +552,7 @@ function Test-LegacyFindResultActions {
 }
 
 function Assert-LegacyFindErrorLog {
-    param([string]$Description)
+    param([string]$Description, [int]$ExpectedCount = -1)
 
     $ownerPid = [uint32]$process.Id
     $window = @{ Handle = [SalamanderGuiNative]::FindLegacyModal($legacyWindow, $ownerPid, 'Find Log') }
@@ -563,8 +563,13 @@ function Assert-LegacyFindErrorLog {
         $window.Handle = [SalamanderGuiNative]::FindLegacyModal($legacyWindow, $ownerPid, 'Find Log')
         return $window.Handle -ne [IntPtr]::Zero
     } 'Find Log opens for the failed enumeration'
-    Assert-True ([SalamanderGuiNative]::LegacyFindListCount($window.Handle, $ownerPid, 2756) -gt 0) (
-        $Description)
+    $count = [SalamanderGuiNative]::LegacyFindListCount($window.Handle, $ownerPid, 2756)
+    if ($ExpectedCount -ge 0) {
+        Assert-True ($count -eq $ExpectedCount) "$Description (expected $ExpectedCount rows, got $count)"
+    }
+    else {
+        Assert-True ($count -gt 0) $Description
+    }
     [SalamanderGuiNative]::PostFindButton($window.Handle, $ownerPid, 1)
     Wait-Until { -not [SalamanderGuiNative]::IsWindowVisible($window.Handle) } 'Find Log closed'
 }
@@ -589,6 +594,22 @@ function Test-LegacyFindErrorLog {
     Assert-LegacyFindErrorLog -Description 'Find Log contains a row for the inaccessible search root'
     Assert-True ((Read-LegacyFindResult -Index 0) -ceq (Join-Path $existing 'surviving.txt')) (
         'Find Log leaves the successful result usable')
+
+    $mappingDirectory = [IO.Directory]::CreateDirectory((Join-Path $Fixture 'log-map-failure')).FullName
+    $mappingFixture = Join-Path $mappingDirectory 'map-failure-東京-😀.txt'
+    [IO.File]::WriteAllText($mappingFixture, 'retained result')
+    $roots = ($mappingDirectory.Replace(';', ';;'), $existing.Replace(';', ';;')) -join ';'
+    Set-LegacyFindQuery -SearchRoot $roots -Mask '*.txt' -Content '^retained result$' -Mode Regex
+    Invoke-LegacyFindQuery -Expected 1 -Description 'A failed view leaves the other matching file searchable'
+    Assert-LegacyFindErrorLog -ExpectedCount 1 -Description 'Find logs one error for the failed mapping'
+    Assert-True ((Read-LegacyFindResult -Index 0) -ceq $marker) 'Find returns only the unaffected file'
+    $stream = [IO.File]::Open($mappingFixture, [IO.FileMode]::Open,
+        [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+    try {
+        Assert-True ($stream.Length -eq 15) 'The failed mapping did not alter the source length'
+    }
+    finally { $stream.Dispose() }
+    Assert-True ([IO.File]::ReadAllText($mappingFixture) -ceq 'retained result') 'The failed mapping preserved the source bytes'
 }
 
 function Test-LegacyFindValidation {

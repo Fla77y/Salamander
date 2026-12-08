@@ -26,6 +26,7 @@ $checks = [ordered]@{
         $source1 -match 'GrepData\.RegExp\.Set'
     RegexRemapsOnlyAtViewEnd = $worker -match 'if \(end == totalEnd && fileOffset \+ CQuadWord\(viewSize, 0\) < totalSize\)' -and
         $worker -notmatch 'if \(end == endLimit'
+    FailedRegexViewStopsFile = $worker -match '(?s)if \(txt == NULL\)\s*\{\s*err = GetLastError\(\);\s*break;\s*\}'
     GrepAndHex = $source1 -match 'IDC_FIND_GREP' -and
         $source1 -match 'IDC_FIND_HEX' -and
         $source1 -match 'IDC_FIND_WHOLE'

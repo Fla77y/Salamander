@@ -32,7 +32,7 @@ $sessionRepo = $PSScriptRoot
 $sessionDriverRelative = 'tools/release/tests/Test-SalamanderGui-LongPaths.ps1'
 $sessionDriver = Join-Path $sessionRepo $sessionDriverRelative
 $sessionDriverRoot = Split-Path -Parent $sessionDriver
-$sessionExpectedBlob = 'ab1d2d5e4d654783b7957383a850f8cbe6e0135a'
+$sessionExpectedBlob = 'ba278a2e6b98db99faa10b6d1282f43dcc093f0e'
 
 function Replace-SessionLiteral([string]$Text,[string]$Old,[string]$New) {
     # Get-SessionDriver normalizes the source to LF. Multiline literals in
@@ -129,6 +129,9 @@ $PSScriptRoot = $sessionDriverRoot'
                 TEMP = $processTemp; TMP = $processTemp; OPENSAL_GUI_TEST_ID = $testConfigurationId
                 OPENSAL_GUI_COPY_TEST_GATE = $(if ($LargeUnicodeCopyOnly -or $SavedUnicodeStartOnIdle) { ''1'' } else { ''0'' })
                 OPENSAL_GUI_FIND_TEST_GATE = $(if ($LegacyFindScenario -eq ''Cancel'') { ''1'' } else { ''0'' })
+                OPENSAL_GUI_FIND_MAP_FAILURE_FIXTURE = $(if ($LegacyFindScenario -eq ''Baseline'') {
+                    Join-Path $root ''find\log-map-failure\map-failure-東京-😀.txt''
+                } else { $null })
                 OPENSAL_GUI_FIND_CLIPBOARD_TRACE = $(if ($findClipboardTraceRequested) { ''1'' } else { ''0'' })
                 OPENSAL_GUI_EDITOR_TEST_GATE = $(if ($LegacyFindScenario -in ''ExternalEditor'',''ExternalEditorNative'') { ''1'' } else { ''0'' })
                 OPENSAL_GUI_EDITOR_PROBE_EXE = $(if ($LegacyFindScenario -eq ''ExternalEditor'') { Join-Path $PSHOME ''pwsh.exe'' } else { $null })

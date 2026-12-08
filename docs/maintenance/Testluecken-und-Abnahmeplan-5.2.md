@@ -2490,6 +2490,8 @@ Technische Maßnahmen: [AUD-FIND-0001](Code-Audit-und-Massnahmenkatalog-5.2.md#a
 
 ### [ ] FIND-05 – Nebenläufigkeit und Fehlerpfade (**P2**, OFFEN)
 
+**08.12.2026 – Fehlgeschlagene Ansichtsabbildung (FIND-05; IMPLEMENTED_UNVERIFIED).** Der isolierte Legacy-Find-Baseline-Fall fordert für eine Unicode-Fixture einen inkompatiblen Schreibzugriff auf deren schreibgeschütztes Mapping an. Er verlangt, dass die ursprüngliche Suche beendet wird und genau einen Logeintrag, den exakten Treffer aus der folgenden Wurzel, freigegebene Handles und unveränderte Quelldaten liefert. Gemeinsamer GUI-Treiber und Session-Adapteranker aktualisiert; Fall bleibt im Session-Runner wegen isolierter Instrumentierung BLOCKED. Windows-Gegenlauf samt Laufzeit-RED/GREEN ausstehend.
+
 **08.12.2026 – Regex-Fortschritt bei mehreren Dateiabbildungen (FIND-04/05; IMPLEMENTED_UNVERIFIED).** Der isolierte Legacy-Find-Baseline-Fall erzeugt eine Unicode-Datei größer als der reguläre Abbildungsausschnitt und prüft je einen verankerten Treffer nach einer langen Zeile und über der Ausschnittgrenze, vollständigen Nichttreffer, exakte Ergebnisidentität und Quellhash. Die bestehende Manager-/Registry-Zuordnung bleibt gültig. Windows-Gegenlauf samt Laufzeit-RED/GREEN ausstehend.
 
 **08.12.2026 – Verspätete Worker-Fertigmeldung, IMPLEMENTED_UNVERIFIED.** Der vorhandene `Cancel`-Fall liefert während des blockierten zweiten Suchlaufs eine Fertigmeldung mit der Kennung des ersten. Er prüft, dass der neue Suchlauf aktiv bleibt, der Stopptastenbefehl weiter wirkt und ein Folgelauf erfolgreich endet. Bestehende Registrierung in der isolierten Testsuite und BLOCKED-Regel im Session-Runner geprüft. Windows-/GUI-Ausführung und weitere Parallel- und Fehlerfälle stehen aus.

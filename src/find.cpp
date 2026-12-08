@@ -1571,6 +1571,17 @@ BOOL TestFileContentAux(BOOL& ok, CQuadWord& fileOffset, const CQuadWord& totalS
     }
 }
 
+#ifdef OPENSAL_ENABLE_ISOLATED_TEST_CONFIG
+static bool IsFindMappingFailureFixture(const std::wstring& path)
+{
+    std::wstring fixture(path.size() + 1, L'\0');
+    const DWORD length = GetEnvironmentVariableW(L"OPENSAL_GUI_FIND_MAP_FAILURE_FIXTURE",
+                                                fixture.data(), static_cast<DWORD>(fixture.size()));
+    return length != 0 && length == path.size() &&
+           fixture.compare(0, length, path) == 0;
+}
+#endif
+
 static BOOL TestFileContent(DWORD sizeLow, DWORD sizeHigh,
                             const Salamander::LegacyFindUtf16Identity& identity, CGrepData* data, BOOL isLink)
 {
@@ -1597,6 +1608,13 @@ static BOOL TestFileContent(DWORD sizeLow, DWORD sizeHigh,
                 if (mFile != NULL)
                 {
                     CQuadWord allocGran(AllocationGranularity, 0);
+                    DWORD viewAccess = FILE_MAP_READ;
+#ifdef OPENSAL_ENABLE_ISOLATED_TEST_CONFIG
+                    // A writable view of this known read-only mapping fails
+                    // on the exact disposable fixture, without changing it.
+                    if (IsFindMappingFailureFixture(widePath))
+                        viewAccess = FILE_MAP_WRITE;
+#endif
                     while (!data->StopRequested.load(std::memory_order_relaxed) && fileOffset < totalSize)
                     {
                         // ensure the offset is aligned to the allocation granularity
@@ -1610,21 +1628,21 @@ static BOOL TestFileContent(DWORD sizeLow, DWORD sizeHigh,
                             viewSize = (DWORD)(totalSize - mapFileOffset).Value;
 
                         // map the file view
-                        char* txt = (char*)HANDLES(MapViewOfFile(mFile, FILE_MAP_READ,
+                        char* txt = (char*)HANDLES(MapViewOfFile(mFile, viewAccess,
                                                                  mapFileOffset.HiDWord, mapFileOffset.LoDWord,
                                                                  viewSize));
-                        if (txt != NULL)
+                        if (txt == NULL)
                         {
-                            // let the file view be searched
-                            DWORD diff = (DWORD)(fileOffset - mapFileOffset).Value;
-                            BOOL err2 = !TestFileContentAux(ok, fileOffset, totalSize, viewSize - diff,
-                                                            widePath.c_str(), txt + diff, data);
-                            HANDLES(UnmapViewOfFile(txt));
-                            if (err2 || ok)
-                                break;
-                        }
-                        else
                             err = GetLastError();
+                            break;
+                        }
+
+                        DWORD diff = (DWORD)(fileOffset - mapFileOffset).Value;
+                        BOOL err2 = !TestFileContentAux(ok, fileOffset, totalSize, viewSize - diff,
+                                                        widePath.c_str(), txt + diff, data);
+                        HANDLES(UnmapViewOfFile(txt));
+                        if (err2 || ok)
+                            break;
                     }
 
                     HANDLES(CloseHandle(mFile));
