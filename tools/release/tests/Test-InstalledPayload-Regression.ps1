@@ -11,6 +11,7 @@ param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $validator = Join-Path $PSScriptRoot 'Test-InstalledPayload.ps1'
+. (Join-Path $PSScriptRoot '..\Package-Helpers.ps1')
 $root = Join-Path ([IO.Path]::GetTempPath()) ('OpenSal-InstalledPayload-' + [Guid]::NewGuid().ToString('N'))
 $portable = Join-Path $root 'portable'
 $installed = Join-Path $root 'installed'
@@ -72,6 +73,37 @@ try {
     Remove-Item -LiteralPath (Join-Path $installed 'unins000.dat')
     Assert-Rejected 'incomplete uninstall metadata'
     Write-Host 'PASS: installed payload integrity accepts exact source files and rejects tampering.'
+
+    $afterUninstall = [IO.Directory]::CreateDirectory((Join-Path $root 'after-uninstall')).FullName
+    $userData = Join-Path $afterUninstall 'user-data.txt'
+    [IO.File]::WriteAllText($userData, 'keep this document')
+    $userHash = (Get-FileHash -LiteralPath $userData -Algorithm SHA256).Hash
+    $arguments = @{ Root = $afterUninstall; UserDataName = 'user-data.txt'; UserDataHash = $userHash }
+    if (@(Get-ReleaseUninstallRemainder @arguments).Count -ne 0) {
+        throw 'A byte-identical user document must be allowed after uninstall.'
+    }
+
+    $plugins = [IO.Directory]::CreateDirectory((Join-Path $afterUninstall 'plugins')).FullName
+    [IO.File]::WriteAllBytes((Join-Path $plugins 'leftover.spl'), [byte[]](42))
+    [IO.File]::WriteAllBytes((Join-Path $afterUninstall 'unins000.dat'), [byte[]](5))
+    $remaining = @(Get-ReleaseUninstallRemainder @arguments)
+    if ($remaining.Count -ne 3 -or $remaining -cnotcontains 'plugins' -or
+        $remaining -cnotcontains 'plugins/leftover.spl' -or $remaining -cnotcontains 'unins000.dat') {
+        throw 'Uninstall validation must detect a leftover plug-in and uninstaller metadata even when salamand.exe is gone.'
+    }
+
+    [IO.File]::WriteAllText($userData, 'edited')
+    $rejectedChange = $false
+    try { $null = Get-ReleaseUninstallRemainder @arguments }
+    catch { $rejectedChange = $_.Exception.Message -like '*changed the user test file*' }
+    Remove-Item -LiteralPath $userData
+    $rejectedRemoval = $false
+    try { $null = Get-ReleaseUninstallRemainder @arguments }
+    catch { $rejectedRemoval = $_.Exception.Message -like '*removed the user test file*' }
+    if (-not $rejectedChange -or -not $rejectedRemoval) {
+        throw 'Uninstall validation must reject changed or missing user data.'
+    }
+    Write-Host 'PASS: uninstall checks report leftover installation files and preserve the user test file.'
 }
 finally {
     Remove-Item -LiteralPath $root -Force -Recurse -ErrorAction SilentlyContinue

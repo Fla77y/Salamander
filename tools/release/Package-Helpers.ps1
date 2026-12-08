@@ -617,6 +617,37 @@ function Assert-ReleasePayload {
     Write-Host "PASS: independent Release payload path contract ($($actual.Count) files, manifest $ManifestState)."
 }
 
+function Get-ReleaseUninstallRemainder {
+    param(
+        [Parameter(Mandatory)][string]$Root,
+        [Parameter(Mandatory)][ValidatePattern('^[a-z0-9_-]+\.txt$')][string]$UserDataName,
+        [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{64}$')][string]$UserDataHash
+    )
+    $directory = Get-Item -LiteralPath $Root -Force -ErrorAction SilentlyContinue
+    if ($null -eq $directory) {
+        throw 'Release uninstaller removed the user test file and its directory.'
+    }
+    if (-not $directory.PSIsContainer -or $directory.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) {
+        throw "Unsafe post-uninstall directory: $Root"
+    }
+    $userData = Get-Item -LiteralPath (Join-Path $directory.FullName $UserDataName) -Force -ErrorAction SilentlyContinue
+    if ($null -eq $userData) {
+        throw 'Release uninstaller removed the user test file.'
+    }
+    if ($userData.PSIsContainer -or $userData.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint) -or
+        (Get-FileHash -LiteralPath $userData.FullName -Algorithm SHA256).Hash -ine $UserDataHash) {
+        throw 'Release uninstaller changed the user test file.'
+    }
+    foreach ($entry in Get-ChildItem -LiteralPath $directory.FullName -Recurse -Force -ErrorAction Stop) {
+        if ($entry.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) {
+            throw "Post-uninstall directory contains a reparse point: $($entry.FullName)"
+        }
+        if ($entry.FullName -cne $userData.FullName) {
+            [IO.Path]::GetRelativePath($directory.FullName, $entry.FullName).Replace('\', '/')
+        }
+    }
+}
+
 function Assert-ReleasePayloadOrigins {
     param([Parameter(Mandatory)][string]$Stage,
           [Parameter(Mandatory)][string]$Repository,

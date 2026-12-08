@@ -2346,6 +2346,8 @@ Neue DLL-Paketierung und Erststartkorrektur siehe PKG-02. Clean-VM-Test mit korr
 
 ### [ ] PKG-04 – Saubere VM: Installer, Deinstallation, Upgrade (**P0**, TEILBELEGT)
 
+**08.12.2026 – Automatisiertes Restinventar bei der Deinstallation (AUD-PKG-0001; IMPLEMENTED_UNVERIFIED).** Der Release-Workflow ruft weiterhin den Installer-Smoke auf. Nach der Deinstallation verlangt er ein leeres Anwendungsinventar neben einer nach dem Setup erzeugten Testdatei mit unverändertem SHA-256. Synthetische Positiv-/Negativfälle im registrierten Paket-Gate prüfen verbliebene SPL- und Inno-Dateien unabhängig von der Host-EXE sowie den Schutz der Testdatei. Reale Installer-, Shortcut-, Upgrade- und Clean-VM-Prüfung ausstehend.
+
 **02.12.2026 – RC2:** Nutzer bestätigt abschließend „Alles in Ordnung“; separate VM-Hash-/OS-/Upgrade-Nachweise fehlen; siehe J-20261202-06, keine Schließung.
 
 **02.12.2026 – lokale äußere SHA256-Referenzwerte** für Release-Setup und 7z erfasst (J-20261202-05); Abgleich der VM-Dateien und vollständige Abnahme noch offen.

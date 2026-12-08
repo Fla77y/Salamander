@@ -91,6 +91,9 @@ if (-not $installerSmokeSource.Contains('$uninstallAttempted') -or
     -not $installerSmokeSource.Contains('Invoke-BoundedSetup -Executable $cleanupUninstaller.FullName')) {
     throw 'Release installer smoke must attempt test-owned uninstall on early validation failures.'
 }
+if (-not $installerSmokeSource.Contains('Get-ReleaseUninstallRemainder @uninstallCheck')) {
+    throw 'Release installer smoke must check the complete post-uninstall directory and preserved user data.'
+}
 $scriptFiles = @(
     (Join-Path $toolsDir 'Package-Helpers.ps1'),
     (Join-Path $toolsDir 'Update-Build-Test-Package.ps1'),

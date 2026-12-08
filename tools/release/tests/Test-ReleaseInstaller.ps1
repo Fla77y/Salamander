@@ -99,22 +99,29 @@ try {
         throw "Expected one Inno Setup uninstaller under test-owned directory; found $($uninstallers.Count)."
     }
 
+    # Create an untracked document after validating the installed inventory.
+    # The uninstaller must remove every installed entry and leave it intact.
+    $userDataName = 'user-document-' + [Guid]::NewGuid().ToString('N') + '.txt'
+    $userData = Join-Path $target $userDataName
+    [IO.File]::WriteAllText($userData, 'Disposable document created after installation.')
+    $userDataHash = (Get-FileHash -LiteralPath $userData -Algorithm SHA256).Hash
+    $uninstallCheck = @{ Root = $target; UserDataName = $userDataName; UserDataHash = $userDataHash }
     $uninstallLog = Join-Path $root 'uninstall.log'
     $uninstallArguments = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART',
                             ('/LOG="' + $uninstallLog + '"'))
     $uninstallAttempted = $true
     Invoke-BoundedSetup -Executable $uninstallers[0].FullName -Arguments $uninstallArguments -Description 'Release uninstaller'
 
-    $installedExe = Join-Path $target 'salamand.exe'
     $deadline = [DateTime]::UtcNow.AddSeconds(15)
-    while ((Test-Path -LiteralPath $installedExe -PathType Leaf) -and
-           [DateTime]::UtcNow -lt $deadline) {
+    do {
+        $remaining = @(Get-ReleaseUninstallRemainder @uninstallCheck)
+        if ($remaining.Count -eq 0) { break }
+        if ([DateTime]::UtcNow -ge $deadline) {
+            throw ('Release uninstaller left installed entries: ' + ($remaining -join ', '))
+        }
         Start-Sleep -Milliseconds 200
-    }
-    if (Test-Path -LiteralPath $installedExe -PathType Leaf) {
-        throw 'Release uninstaller left salamand.exe in the test installation directory.'
-    }
-    Write-Host 'PASS: Release x64 Inno Setup installed required files and removed the executable.'
+    } while ($true)
+    Write-Host 'PASS: Release x64 setup installed the exact payload and uninstall left only the unchanged user test file.'
 }
 finally {
     # Even when payload assertions fail after setup, Inno's uninstall state
