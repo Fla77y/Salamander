@@ -10,6 +10,8 @@
 #include "mainwnd.h"
 #include "salinflt.h"
 #include "common/debug_focused_copy_trace.h"
+#include "common/salopen_request.h"
+#include <memory>
 
 //****************************************************************************
 //
@@ -1766,96 +1768,65 @@ BOOL CFileHistoryItem::Execute()
 // A set of functions for opening associations using SalOpen.exe
 //
 
-BOOL SalOpenInit()
+std::wstring GetSalOpenExecutable()
 {
-    // allocate shared space in pagefile.sys
-    SalOpenFileMapping = HANDLES(CreateFileMapping(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, // FIXME_X64 are we passing x86/x64 incompatible data?
-                                                   MAX_PATH + 200, NULL));
-    if (SalOpenFileMapping != NULL)
-    {
-        SalOpenSharedMem = HANDLES(MapViewOfFile(SalOpenFileMapping, FILE_MAP_WRITE, 0, 0, 0)); // FIXME_X64 are we passing x86/x64 incompatible data?
-        if (SalOpenSharedMem == NULL)
-            TRACE_E("Unable to allocate shared memory (map view of file) for SalOpen.");
-        else
-            return TRUE;
-    }
-    else
-        TRACE_E("Unable to allocate shared memory (create file mapping) for SalOpen.");
-    return FALSE;
+    std::wstring executable(32768, L'\0');
+    const DWORD length = GetModuleFileNameW(nullptr, executable.data(),
+                                            static_cast<DWORD>(executable.size()));
+    if (length == 0 || length >= executable.size())
+        return {};
+    executable.resize(length);
+    const auto slash = executable.find_last_of(L'\\');
+    if (slash == std::wstring::npos)
+        return {};
+    executable.resize(slash + 1);
+    executable.append(L"utils\\salopen.exe");
+    return executable;
 }
 
 BOOL SalOpenExecute(HWND hWindow, const char* fileName)
 {
     CALL_STACK_MESSAGE2("SalOpenExecute(, %s)", fileName);
-
-    // initialization required for launching SalOpen
-    static BOOL initCalled = FALSE;
-    if (!initCalled)
+    try
     {
-        initCalled = TRUE;
-        SalOpenInit();
-    }
-
-    if (SalOpenSharedMem != NULL)
-    {
-        lstrcpyn((char*)SalOpenSharedMem, fileName, MAX_PATH + 200);
-
-        char cmdline[MAX_PATH];
-        cmdline[0] = '"';
-        if (GetModuleFileName(NULL, cmdline + 1, MAX_PATH - 1) == 0)
+        const std::wstring executable = GetSalOpenExecutable();
+        if (executable.empty())
             return FALSE;
-        char* ptr = strrchr(cmdline, '\\');
-        if (ptr == NULL)
-            return FALSE;
-        *ptr = 0;
-        SalPathAppend(cmdline + 1, "utils\\salopen.exe", MAX_PATH - 1);
-        char add[100];
-        RECT r;
-        MultiMonGetClipRectByWindow(GetTopVisibleParent(hWindow), &r, NULL);
-        sprintf(add, "\" %u %Iu %u", GetCurrentProcessId(), (DWORD_PTR)SalOpenFileMapping, (DWORD)MAKELPARAM(r.left, r.top));
-        if (strlen(cmdline) + strlen(add) >= MAX_PATH)
-            return FALSE;
-        strcat(cmdline, add);
 
-        // start the salopen.exe process
-        STARTUPINFO si;
-        memset(&si, 0, sizeof(STARTUPINFO));
-        si.cb = sizeof(STARTUPINFO);
-        PROCESS_INFORMATION pi;
+        const std::unique_ptr<void, decltype(&::CloseHandle)> request(
+            Salamander::CreateSalOpenLegacyRequest(fileName), ::CloseHandle);
+        if (!request)
+            return FALSE;
+
+        RECT monitor = {};
+        MultiMonGetClipRectByWindow(GetTopVisibleParent(hWindow), &monitor, NULL);
+        std::wstring command = L"\"" + executable + L"\" --legacy-map " +
+            std::to_wstring(reinterpret_cast<UINT_PTR>(request.get())) + L" " +
+            std::to_wstring(static_cast<DWORD>(MAKELPARAM(monitor.left, monitor.top)));
+        if (command.size() >= 32767)
+            return FALSE;
+
+        PROCESS_INFORMATION process = {};
+        if (!Salamander::StartSalOpenLegacyProcess(
+                executable.c_str(), command.data(), request.get(),
+                CREATE_DEFAULT_ERROR_MODE | NORMAL_PRIORITY_CLASS, process))
         {
-            CALL_STACK_MESSAGE1("SalOpenExecute::create-process");
-            if (!HANDLES_Q(CreateProcess(NULL, cmdline, NULL, NULL, FALSE,
-                                         CREATE_DEFAULT_ERROR_MODE | NORMAL_PRIORITY_CLASS,
-                                         NULL, NULL, &si, &pi)))
-            {
-                DWORD err = GetLastError();
-                TRACE_E("SalOpenExecute failed: \"" << cmdline << "\", " << GetErrorText(err));
-                return FALSE;
-            }
-            else
-            {
-                { // when waiting, DDE associations (.html, .h, .cpp, etc.) do not work
-                    //          CALL_STACK_MESSAGE1("SalOpenExecute::wait-for-process");
-                    //          WaitForSingleObject(pi.hProcess, INFINITE);
-                }
-                HANDLES(CloseHandle(pi.hProcess));
-                HANDLES(CloseHandle(pi.hThread));
-            }
+            const DWORD error = GetLastError();
+            TRACE_E("SalOpenExecute failed: " << GetErrorText(error));
+            return FALSE;
         }
-
+        // DDE associations depend on the caller returning without waiting.
+        HANDLES_ADD(__htThread, __hoCreateProcess, process.hThread);
+        HANDLES_ADD(__htProcess, __hoCreateProcess, process.hProcess);
+        HANDLES(CloseHandle(process.hThread));
+        HANDLES(CloseHandle(process.hProcess));
         return TRUE;
     }
-    return FALSE;
-}
-
-void ReleaseSalOpen()
-{
-    if (SalOpenSharedMem != NULL)
-        HANDLES(UnmapViewOfFile(SalOpenSharedMem));
-    if (SalOpenFileMapping != NULL)
-        HANDLES(CloseHandle(SalOpenFileMapping));
-    SalOpenSharedMem = NULL;
-    SalOpenFileMapping = NULL;
+    catch (const std::bad_alloc&)
+    {
+        TRACE_E("Not enough memory to start SalOpen.");
+        return FALSE;
+    }
 }
 
 BOOL IsFileURLPath(const char* path)

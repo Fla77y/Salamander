@@ -60,22 +60,12 @@ void CFilesWindow::HandsOff(BOOL off)
 
 namespace
 {
-// Keep the selected name immutable per launch. The legacy SalOpen mapping
-// is ANSI and shared across outstanding launches; it cannot carry this
-// request safely. The new helper mode receives an owned process command line.
+// The W association mode receives the original path in its process command line.
 bool StartWideSalOpen(HWND owner, const std::wstring& fullPath)
 {
-    std::wstring executable(32768, L'\0');
-    const DWORD length = GetModuleFileNameW(nullptr, &executable[0],
-                                            static_cast<DWORD>(executable.size()));
-    if (length == 0 || length >= executable.size())
+    const std::wstring executable = GetSalOpenExecutable();
+    if (executable.empty())
         return false;
-    executable.resize(length);
-    const auto slash = executable.find_last_of(L'\\');
-    if (slash == std::wstring::npos)
-        return false;
-    executable.resize(slash + 1);
-    executable.append(L"utils\\salopen.exe");
 
     RECT monitor;
     MultiMonGetClipRectByWindow(GetTopVisibleParent(owner), &monitor, NULL);

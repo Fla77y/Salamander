@@ -662,6 +662,12 @@
       "Reason": ""
     },
     {
+      "Path": "tools/tests/salopen_request.cpp",
+      "Kind": "Automatic",
+      "Owner": "tools/Manage-Salamander.ps1",
+      "Reason": "SalOpen process-owned read-only requests, delayed children and exact legacy bytes without shell associations."
+    },
+    {
       "Path": "tools/tests/pack_error_message.cpp",
       "Kind": "Automatic",
       "Owner": "tools/Manage-Salamander.ps1",

@@ -2115,14 +2115,10 @@ extern DWORD EnablerPermissions;          // focus/selection is on files/directo
 // Set of variables and functions for opening associations via SalOpen.exe
 //
 
-// shared memory
-extern HANDLE SalOpenFileMapping;
-extern void* SalOpenSharedMem;
+// Resolve the association helper beside the installed Salamander executable.
+std::wstring GetSalOpenExecutable();
 
-// release the service
-void ReleaseSalOpen();
-
-// launch salopen.exe and pass 'fileName' via shared memory
+// Launch salopen.exe with a private read-only copy of fileName.
 // returns TRUE on success, otherwise FALSE (the association should be launched another way)
 BOOL SalOpenExecute(HWND hWindow, const char* fileName);
 

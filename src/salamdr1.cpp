@@ -352,9 +352,6 @@ HWND PluginMsgBoxParent = NULL;
 
 BOOL CriticalShutdown = FALSE;
 
-HANDLE SalOpenFileMapping = NULL;
-void* SalOpenSharedMem = NULL;
-
 // mutex for synchronizing load/save to the Registry (two processes at once cause problems)
 CLoadSaveToRegistryMutex LoadSaveToRegistryMutex;
 
@@ -4814,9 +4811,6 @@ FIND_NEW_SLG_FILE:
 
     HANDLES(FreeLibrary(HLanguage));
     HLanguage = NULL;
-
-    // just to be safe, close it last, though that's probably unnecessary caution
-    ReleaseSalOpen();
 
     if (NtDLL != NULL)
     {
