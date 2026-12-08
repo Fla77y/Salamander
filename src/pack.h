@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include <string>
+
 // ****************************************************************************
 // Constants
 //
@@ -706,6 +708,18 @@ extern const SPackFormat PackFormat[];
 
 // Initialization of the path to spawn.exe
 BOOL InitSpawnName(HWND parent);
+
+// Prepare a mutable UTF-16 process command with the actual wide executable
+// identity. The input command/directory are still the legacy ACP expansion;
+// no narrow copy of the helper's path participates in process creation.
+// Returns ERROR_SUCCESS or a Win32 error, without throwing.
+DWORD PreparePackSpawnCommand(const char* command, const char* currentDir,
+                              std::wstring& application, std::wstring& fullCommand,
+                              std::wstring& directory) noexcept;
+
+// Retain the old 127-byte command limit for external DOS archivers, and
+// reject commands that cannot round-trip through the current ACP.
+bool PackSpawnFitsDosLimit(const std::wstring& fullCommand) noexcept;
 
 // setting error handling
 void PackSetErrorHandler(BOOL (*handler)(HWND parent, const WORD errNum, ...));
