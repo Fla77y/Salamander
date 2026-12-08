@@ -29,6 +29,8 @@ struct FIND_LOG_ITEM
 #define WM_USER_BUTTONS WM_APP + 213    // call EnableButtons() yourself [HWND hButton]
 #define WM_USER_FLASHICON WM_APP + 214  // after activating the find, flash the status icon
 
+#define WM_USER_FINDFINISHED WM_APP + 215 // worker finished [search generation, 0]
+
 extern BOOL IsNotAlpha[256];
 
 #define ITEMNAME_TEXT_LEN MAX_PATH + MAX_PATH + 10
@@ -167,6 +169,7 @@ struct CGrepData
     // Both threads may request cancellation. The flag carries no other data.
     std::atomic<bool> StopRequested{false};
     BOOL SearchStopped; // worker result, read after joining the worker
+    WPARAM SearchGeneration = 0; // set before launch, carried by the worker completion
     HWND HWindow;       // window the grep thread communicates with
     TIndirectArray<CSearchForData>* Data;
     CFoundFilesListView* FoundFilesListView; // found files are loaded here

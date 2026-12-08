@@ -2096,7 +2096,7 @@ try
 
     data->SearchStopped = data->StopRequested.load(std::memory_order_relaxed);
     SendMessage(data->HWindow, WM_USER_ADDFILE, 0, 0); // update the listview
-    PostMessage(data->HWindow, WM_COMMAND, IDC_FIND_STOP, 0);
+    PostMessage(data->HWindow, WM_USER_FINDFINISHED, data->SearchGeneration, 0);
     TRACE_I("End");
     return 0;
 }
@@ -2108,7 +2108,7 @@ catch (const std::bad_alloc&)
     FIND_LOG_ITEM log = {FLI_ERROR, LoadStr(IDS_CANTSHOWRESULTS), NULL};
     SendMessage(data->HWindow, WM_USER_ADDLOG, reinterpret_cast<WPARAM>(&log), 0);
     SendMessage(data->HWindow, WM_USER_ADDFILE, 0, 0);
-    PostMessage(data->HWindow, WM_COMMAND, IDC_FIND_STOP, 0);
+    PostMessage(data->HWindow, WM_USER_FINDFINISHED, data->SearchGeneration, 0);
     return 1;
 }
 

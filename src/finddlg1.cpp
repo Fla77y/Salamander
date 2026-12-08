@@ -2145,6 +2145,7 @@ void CFindDialog::StartSearch(WORD command)
 
     GrepData.Data = &SearchForData;
     GrepData.StopRequested.store(false, std::memory_order_relaxed);
+    ++GrepData.SearchGeneration;
     GrepData.HWindow = HWindow;
 
     // advanced search
@@ -2206,6 +2207,7 @@ void CFindDialog::UpdateSearchCaption(bool showCount)
 void CFindDialog::StopSearch()
 {
     CALL_STACK_MESSAGE1("CFindDialog::StopSearch()");
+    const WPARAM generation = GrepData.SearchGeneration;
     GrepData.StopRequested.store(true, std::memory_order_relaxed);
 #ifdef OPENSAL_ENABLE_ISOLATED_TEST_CONFIG
     SignalIsolatedFindCancellation();
@@ -2223,8 +2225,8 @@ void CFindDialog::StopSearch()
         }
 
         CanClose = oldCanClose;
-        if (GrepThread == NULL)
-            return; // DispatchMessage may call us again, and closing has already been handled
+        if (GrepThread == NULL || GrepData.SearchGeneration != generation)
+            return; // DispatchMessage may have joined this search or started another one.
         if (WaitForSingleObject(GrepThread, 100) != WAIT_TIMEOUT)
             break;
     }
@@ -3297,6 +3299,15 @@ try
         ClearComboboxListbox(GetDlgItem(HWindow, IDC_FIND_CONTAINING));
         return TRUE;
     }
+
+    case WM_USER_FINDFINISHED:
+        if (SearchInProgress && wParam == GrepData.SearchGeneration)
+        {
+            if (Configuration.MinBeepWhenDone && GetForegroundWindow() != HWindow)
+                MessageBeep(0);
+            StopSearch();
+        }
+        return TRUE;
 
     // used to test closing the window because Salamander is shutting down
     case WM_USER_QUERYCLOSEFIND:

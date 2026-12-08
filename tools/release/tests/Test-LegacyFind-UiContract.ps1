@@ -51,6 +51,11 @@ $checks = [ordered]@{
         $source1 -match '(?s)void CFindDialog::StopSearch\(\).*?GrepData\.StopRequested\.store\(true, std::memory_order_relaxed\);' -and
         $worker -match 'data->SearchStopped = data->StopRequested\.load\(std::memory_order_relaxed\);' -and
         $worker -notmatch 'data->StopSearch\b'
+    CompletionBelongsToSearch = $header -match '#define WM_USER_FINDFINISHED WM_APP \+ 215' -and
+        $worker -match 'PostMessage\(data->HWindow, WM_USER_FINDFINISHED, data->SearchGeneration, 0\)' -and
+        $worker -notmatch 'PostMessage\(data->HWindow, WM_COMMAND, IDC_FIND_STOP' -and
+        $source1 -match '(?s)case WM_USER_FINDFINISHED:.*?SearchInProgress && wParam == GrepData\.SearchGeneration' -and
+        $source1 -match 'GrepThread == NULL \|\| GrepData\.SearchGeneration != generation'
     OriginalDialogDefault = $ctrlLetters -match "case 'F':\s+cmd = CM_FINDFILE;" -and
         $mainDispatch -match 'activePanel->FindFile\(LOWORD\(wParam\) == CM_FINDUNICODEFILE\)' -and
         $dispatch -match 'if \(!unicodeDialog\)\s*\{\s*OpenFindDialog\(owner, wideRoot\);\s*return;'

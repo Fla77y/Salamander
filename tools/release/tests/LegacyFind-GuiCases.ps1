@@ -1449,6 +1449,17 @@ function Test-LegacyFindCancellation {
     [void]$findTestCancelled.Reset()
     [SalamanderGuiNative]::LegacyFindCommand($legacyWindow, $ownerPid, 2288, $false)
     Wait-Until { $findTestReached.WaitOne(0) } 'a second search reached the worker checkpoint'
+    Assert-True ([SalamanderGuiNative]::FindLegacySearchWindow($ownerPid) -eq $legacyWindow) (
+        'The pending Regex search belongs to the verified original dialog')
+    # Model a delayed completion from the first search while this worker
+    # is still held at the test checkpoint. The ordinary Stop command is separate.
+    [IntPtr]$completionResult = [IntPtr]::Zero
+    $sent = [SalamanderGuiNative]::SendMessageTimeout(
+        $legacyWindow, [uint32]0x80D7, [UIntPtr]::new([uint32]1),
+        [IntPtr]::Zero, [uint32]2, [uint32]5000, [ref]$completionResult)
+    Assert-True ($sent -ne [IntPtr]::Zero -and -not $findTestCancelled.WaitOne(0) -and
+        -not [SalamanderGuiNative]::OwnedControlEnabled($legacyWindow, $ownerPid, 2505)) (
+        'A stale worker completion cannot stop the currently active Regex search')
     [SalamanderGuiNative]::LegacyFindCommand($legacyWindow, $ownerPid, 2521, $true)
     Wait-Until { $findTestCancelled.WaitOne(0) } 'a fresh Stop command cancelled the regex search'
     Assert-LegacyFindCount -Expected 0 -Description 'Cancelled regex search publishes no results'
