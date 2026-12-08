@@ -288,6 +288,8 @@ struct UnicodeTreeCopyPolicy
     bool clearReadOnly = false; // resolved optical-media policy, never a global clear
     bool ignoreAlternateStreams = false; // saved Ignore ADS
     bool preserveNamedStreams = false; // F5: file and directory ADS when not ignored
+    bool copyBasicFileAttributes = false; // ordinary F5 file flags
+    bool preserveFileArchive = false; // CopyAttrs: otherwise set the archive bit
 };
 
 inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16DiskPath& parent,
@@ -723,9 +725,17 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
                 HANDLE& handle;
                 ~CopyGuard() { if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle); }
             } copyGuard{copied};
+            // DoCopyFile sets the archive bit unless CopyAttrs is enabled.
+            // Apply ordinary flags to the verified staging handle before publication.
+            constexpr DWORD ordinary = FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM |
+                FILE_ATTRIBUTE_ARCHIVE | FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_NOT_CONTENT_INDEXED;
+            const DWORD basicMask = policy && policy->copyBasicFileAttributes ? ordinary : 0;
+            DWORD desired = entry.info.dwFileAttributes & basicMask;
+            if (basicMask && !policy->preserveFileArchive)
+                desired |= FILE_ATTRIBUTE_ARCHIVE;
             if (!TryCopyUnicodeFileNoOverwrite(entry.path, staged[index], error, &entry.info,
                     preserveStreams ? &copied : nullptr, policy && policy->ignoreAlternateStreams,
-                    policy && policy->clearReadOnly))
+                    policy && policy->clearReadOnly, basicMask, desired))
                 return false;
             if (preserveStreams && (copied == INVALID_HANDLE_VALUE || !checkStreams(index, copied)))
             {

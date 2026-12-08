@@ -331,3 +331,25 @@ function Test-RecursiveUnicodeTargetIdentityGui {
     Assert-RecursiveFilterTree -Root $Fixture.Root -Files $Fixture.Files -Directories $Fixture.Dirs
     Assert-RecursiveFilterTree -Root $Fixture.EmptyRoot -Files @{ 'nested\ignored.bin' = [byte[]]@(11, 0, 12) } -Directories @('nested')
 }
+
+# Independent real-host regression for both saved Copy Attributes values.
+function Test-RecursiveUnicodeFileAttributesGui {
+    param([object]$Fixture, [string]$Source, [bool]$PreserveArchive)
+    $original = Join-Path $Fixture.Root $Fixture.Keep
+    $copied = Join-Path (Join-Path $Fixture.Target $Fixture.Name) $Fixture.Keep
+    $flags = [IO.FileAttributes]::Hidden -bor [IO.FileAttributes]::System -bor [IO.FileAttributes]::ReadOnly -bor [IO.FileAttributes]::NotContentIndexed
+    $mask = $flags -bor [IO.FileAttributes]::Archive
+    try {
+        [IO.File]::SetAttributes($original, $flags)
+        Assert-True (([IO.File]::GetAttributes($original) -band $mask) -eq $flags) 'Seed exact source file flags without archive'
+        Test-RecursiveUnicodeFilterGui -Fixture $Fixture -Mode 'KeepEmpty' -Source $Source
+        $expected = if ($PreserveArchive) { $flags } else { $mask }
+        Assert-True (([IO.File]::GetAttributes($copied) -band $mask) -eq $expected) 'Published file flags follow saved Copy Attributes'
+        Assert-True (([IO.File]::GetAttributes($original) -band $mask) -eq $flags) 'Source file flags unchanged'
+    }
+    finally {
+        foreach ($path in @($original,$copied)) {
+            if ([IO.File]::Exists($path)) { [IO.File]::SetAttributes($path, [IO.FileAttributes]::Normal) }
+        }
+    }
+}

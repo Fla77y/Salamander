@@ -34,7 +34,7 @@ param(
     [switch]$WicViewerVerified,
     [switch]$ShortUnicodeTransferOnly,
     [switch]$SavedUnicodeCopyFilter,
-    [ValidateSet('KeepEmpty','SkipEmpty','PreserveTime','Attributes','IgnoreAds','DirectoryStreams','ReadOnlyIndexing','TargetIdentity')][string]$SavedUnicodeRecursiveFilter,
+    [ValidateSet('KeepEmpty','SkipEmpty','PreserveTime','Attributes','IgnoreAds','DirectoryStreams','ReadOnlyIndexing','TargetIdentity','FileAttributesDefault','FileAttributesPreserve')][string]$SavedUnicodeRecursiveFilter,
     [switch]$SavedUnicodeIgnoreAds,
     [switch]$SavedUnicodeCopySpeed,
     [switch]$SavedUnicodeCopyAttributes,
@@ -2838,6 +2838,9 @@ function Initialize-IsolatedGuiConfiguration {
             $recursiveKey.SetValue('Use Name Masks', 1, [Microsoft.Win32.RegistryValueKind]::DWord)
             $recursiveKey.SetValue('Name Masks', '*.txt|*.skip.txt', [Microsoft.Win32.RegistryValueKind]::String)
             $recursiveKey.SetValue('Skip Empty Dirs', [int]($SavedUnicodeRecursiveFilter -eq 'SkipEmpty'), [Microsoft.Win32.RegistryValueKind]::DWord)
+            if ($SavedUnicodeRecursiveFilter -in @('FileAttributesDefault','FileAttributesPreserve')) {
+                $recursiveKey.SetValue('Copy Attributes', [int]($SavedUnicodeRecursiveFilter -eq 'FileAttributesPreserve'), [Microsoft.Win32.RegistryValueKind]::DWord)
+            }
             if ($SavedUnicodeRecursiveFilter -eq 'PreserveTime') {
                 $recursiveKey.SetValue('Preserve Dir Time', 1, [Microsoft.Win32.RegistryValueKind]::DWord)
             }
@@ -6251,6 +6254,9 @@ $temporary = $marker + '.tmp'
         }
         elseif ($SavedUnicodeRecursiveFilter -eq 'DirectoryStreams') {
             Test-RecursiveUnicodeDirectoryStreamsGui -Fixture $recursiveFilterFixture -Source $source
+        }
+        elseif ($SavedUnicodeRecursiveFilter -in @('FileAttributesDefault','FileAttributesPreserve')) {
+            Test-RecursiveUnicodeFileAttributesGui -Fixture $recursiveFilterFixture -Source $source -PreserveArchive ($SavedUnicodeRecursiveFilter -eq 'FileAttributesPreserve')
         }
         elseif ($SavedUnicodeRecursiveFilter -eq 'TargetIdentity') {
             Test-RecursiveUnicodeTargetIdentityGui -Fixture $recursiveFilterFixture -Source $source

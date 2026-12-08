@@ -1534,6 +1534,8 @@ BOOL CFilesWindow::TryUnicodeSingleDirectoryCopy(CActionType type, CFilesWindow*
     policy.skipEmptyDirectories = filters.Options.SkipEmptyDirs != FALSE;
     policy.preserveDirectoryTime = filters.Options.PreserveDirTime != FALSE;
     policy.copyBasicDirectoryAttributes = true;
+    policy.copyBasicFileAttributes = true;
+    policy.preserveFileArchive = filters.Options.CopyAttrs != FALSE;
     policy.ignoreAlternateStreams = filters.Options.IgnoreADS != FALSE;
     policy.preserveNamedStreams = true;
     policy.clearReadOnly = clearReadOnly;

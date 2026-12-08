@@ -189,7 +189,7 @@ inline bool SetVerifiedCopyBasicAttributes(HANDLE object, DWORD desired, DWORD m
 inline bool PublishVerifiedCopy(const std::wstring& temporary, const std::wstring& destination,
                                 const BY_HANDLE_FILE_INFORMATION& expected, DWORD& error,
                                 HANDLE* retainDestination = nullptr, bool onlyPrimaryStream = false,
-                                bool clearReadOnly = false)
+                                bool clearReadOnly = false, DWORD basicMask = 0, DWORD basicDesired = 0)
 {
     // A cross-volume move retains this exact published file for byte/stream
     // verification. Request read access before publication, not by releasing
@@ -219,7 +219,12 @@ inline bool PublishVerifiedCopy(const std::wstring& temporary, const std::wstrin
     if (onlyPrimaryStream && !VerifyOnlyPrimaryCopyStream(staged, error))
         return false;
 
-    if (clearReadOnly && !SetVerifiedCopyBasicAttributes(staged, 0, FILE_ATTRIBUTE_READONLY, error))
+    if (clearReadOnly)
+    {
+        basicMask |= FILE_ATTRIBUTE_READONLY;
+        basicDesired &= ~FILE_ATTRIBUTE_READONLY;
+    }
+    if (basicMask && !SetVerifiedCopyBasicAttributes(staged, basicDesired, basicMask, error))
         return false;
 
     if (TryRenameOpenFileNoOverwrite(staged, destination, error))
@@ -233,7 +238,7 @@ inline bool PublishVerifiedCopy(const std::wstring& temporary, const std::wstrin
     }
 
     // Delete only the verified staging object and retain the rename error.
-    if (actual.dwFileAttributes & FILE_ATTRIBUTE_READONLY)
+    if ((actual.dwFileAttributes | basicDesired) & FILE_ATTRIBUTE_READONLY)
     {
         FILE_BASIC_INFO basic{};
         basic.FileAttributes = FILE_ATTRIBUTE_NORMAL;
@@ -287,9 +292,10 @@ inline bool TryCopyUnicodeFileNoOverwrite(const Utf16DiskPath& source,
                                           const BY_HANDLE_FILE_INFORMATION* expectedSource = nullptr,
                                           HANDLE* retainDestination = nullptr,
                                           bool ignoreAlternateStreams = false,
-                                          bool clearReadOnly = false)
+                                          bool clearReadOnly = false,
+                                          DWORD basicMask = 0, DWORD basicDesired = 0)
 {
-    if ((ignoreAlternateStreams || clearReadOnly) && expectedSource == nullptr)
+    if ((ignoreAlternateStreams || clearReadOnly || basicMask) && expectedSource == nullptr)
     {
         if (retainDestination)
             *retainDestination = INVALID_HANDLE_VALUE;
@@ -376,7 +382,8 @@ inline bool TryCopyUnicodeFileNoOverwrite(const Utf16DiskPath& source,
                 return false;
             }
             return UnicodeFileOperationsDetail::PublishVerifiedCopy(temporary, destinationPath, check.staging,
-                                                                     error, retainDestination, ignoreAlternateStreams, clearReadOnly);
+                                                                     error, retainDestination, ignoreAlternateStreams, clearReadOnly,
+                                                                     basicMask, basicDesired);
         }
 
         if (MoveFileExW(temporary.c_str(), destinationPath.c_str(), 0))
