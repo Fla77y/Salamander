@@ -1446,6 +1446,24 @@ BOOL CFilesWindow::TryUnicodeSingleDirectoryCopy(CActionType type, CFilesWindow*
         resolvedName != originalName)
         return FALSE;
 
+    UnicodeTransferCriteria filters;
+    if (!filters.Prepare(HWindow, L"Unicode directory copy"))
+        return TRUE;
+
+    // Snapshot the selected directory's actual identity before confirmation.
+    BY_HANDLE_FILE_INFORMATION expectedRoot{};
+    const HANDLE root = Salamander::OpenUnicodeClipboardSource(
+        sourceExtended, DROPEFFECT_COPY, expectedRoot, error, false, true);
+    if (root == INVALID_HANDLE_VALUE)
+    {
+        MessageBoxW(HWindow, GetErrorTextW(error), L"Unicode directory copy",
+                    MB_OK | MB_ICONWARNING);
+        return TRUE;
+    }
+    CloseHandle(root);
+    if (!(expectedRoot.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+        return TRUE;
+
     const std::wstring prompt =
         L"Copy this Unicode directory and its contents to the other panel?\n\n" +
         originalName + L"\n\nDestination: " + targetDirectory +
@@ -1458,7 +1476,8 @@ BOOL CFilesWindow::TryUnicodeSingleDirectoryCopy(CActionType type, CFilesWindow*
     // Modal dialogs allow the source and target to change. Refuse the
     // operation if the exact selected name, directories or collision
     // preconditions are no longer valid.
-    if (sourcePanelPath != GetPath() || targetPanelPath != target->GetPath())
+    if (sourcePanelPath != GetPath() || targetPanelPath != target->GetPath() ||
+        sourceDirectory != GetDiskPathW() || targetDirectory != target->GetDiskPathW())
         return TRUE;
     resolvedName.clear();
     const DWORD currentSourceAttributes = GetFileAttributesW(sourceExtended.c_str());
@@ -1486,11 +1505,35 @@ BOOL CFilesWindow::TryUnicodeSingleDirectoryCopy(CActionType type, CFilesWindow*
         return TRUE;
     }
 
-    std::size_t completed = 0;
+    // Apply the original file predicates recursively, and prune directory
+    // nodes with no surviving descendants only if SkipEmptyDirs is set.
+    Salamander::UnicodeTreeCopyPolicy policy;
+    policy.context = &filters;
+    policy.matchesFile = [](void* context, std::wstring_view name,
+                            const WIN32_FILE_ATTRIBUTE_DATA& attributes)
+    {
+        return static_cast<UnicodeTransferCriteria*>(context)->Matches(name, attributes);
+    };
+    policy.skipEmptyDirectories = filters.Options.SkipEmptyDirs != FALSE;
+    ULONGLONG remainingBytes = 16ULL * 1024 * 1024;
+    bool published = false;
+    bool succeeded = false;
     BeginSuspendMode();
     BeginStopRefresh();
-    const bool succeeded = Salamander::TryTransferUnicodeClipboardFiles(
-        {source}, targetDir, DROPEFFECT_COPY, completed, error) && completed == 1;
+    try
+    {
+        succeeded = Salamander::CopyUnicodeClipboardTree(
+            source, targetDir, destination, remainingBytes, error,
+            &policy, &expectedRoot, &published);
+    }
+    catch (const std::bad_alloc&)
+    {
+        error = ERROR_NOT_ENOUGH_MEMORY;
+    }
+    catch (...)
+    {
+        error = ERROR_GEN_FAILURE;
+    }
     EndStopRefresh();
     EndSuspendMode();
 
@@ -1507,7 +1550,11 @@ BOOL CFilesWindow::TryUnicodeSingleDirectoryCopy(CActionType type, CFilesWindow*
         return TRUE;
     }
 
-    MainWindow->PostChangeOnPathNotification(targetPanelPath.c_str(), FALSE);
+    if (published)
+        MainWindow->PostChangeOnPathNotification(targetPanelPath.c_str(), FALSE);
+    else
+        MessageBoxW(HWindow, L"No files or nonempty directories match the saved transfer filters.",
+                    L"Unicode directory copy", MB_OK | MB_ICONINFORMATION);
     return TRUE;
 }
 

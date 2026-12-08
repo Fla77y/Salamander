@@ -200,16 +200,31 @@ inline std::wstring UnicodeClipboardVolumeName(HANDLE file)
     return path;
 }
 
+// Optional F5 policy. Clipboard transfers retain the original unfiltered
+// behavior. Filter regular files, never the directory names themselves.
+struct UnicodeTreeCopyPolicy
+{
+    void* context = nullptr;
+    bool (*matchesFile)(void*, std::wstring_view, const WIN32_FILE_ATTRIBUTE_DATA&) = nullptr;
+    bool skipEmptyDirectories = false;
+};
+
 inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16DiskPath& parent,
                                      const Utf16DiskPath& destination, ULONGLONG& remainingBytes,
-                                     DWORD& error)
+                                     DWORD& error, const UnicodeTreeCopyPolicy* policy = nullptr,
+                                     const BY_HANDLE_FILE_INFORMATION* expectedRoot = nullptr,
+                                     bool* publishedTree = nullptr)
 {
+    if (publishedTree)
+        *publishedTree = false;
     struct Entry
     {
         std::size_t parent = 0;
         Utf16FileName name;
         Utf16DiskPath path;
+        std::wstring leaf;
         BY_HANDLE_FILE_INFORMATION info{};
+        bool included = true;
     };
     struct LockedEntries
     {
@@ -220,6 +235,13 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
     locked.handles.reserve(maxEntries);
     std::vector<Entry> tree(1);
     tree.front().path = source;
+    std::size_t examined = 1;
+    const bool skipEmpty = policy && policy->skipEmptyDirectories;
+    const auto matches = [&](std::wstring_view name, const WIN32_FILE_ATTRIBUTE_DATA& attributes)
+    {
+        return !policy || !policy->matchesFile ||
+            policy->matchesFile(policy->context, name, attributes);
+    };
     for (std::size_t index = 0; index < tree.size(); ++index)
     {
         auto& entry = tree[index];
@@ -230,8 +252,32 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
         if (handle == INVALID_HANDLE_VALUE)
             return false;
         locked.handles.push_back(handle);
+        if (index == 0 &&
+            (!(entry.info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
+             (expectedRoot &&
+              (expectedRoot->dwVolumeSerialNumber != entry.info.dwVolumeSerialNumber ||
+               expectedRoot->nFileIndexHigh != entry.info.nFileIndexHigh ||
+               expectedRoot->nFileIndexLow != entry.info.nFileIndexLow))))
+        {
+            error = ERROR_FILE_INVALID;
+            return false;
+        }
         if (!(entry.info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
         {
+            // Re-evaluate the predicate against the locked source identity,
+            // not a potentially stale FindFirstFile snapshot.
+            WIN32_FILE_ATTRIBUTE_DATA attributes{};
+            attributes.dwFileAttributes = entry.info.dwFileAttributes;
+            attributes.ftCreationTime = entry.info.ftCreationTime;
+            attributes.ftLastAccessTime = entry.info.ftLastAccessTime;
+            attributes.ftLastWriteTime = entry.info.ftLastWriteTime;
+            attributes.nFileSizeHigh = entry.info.nFileSizeHigh;
+            attributes.nFileSizeLow = entry.info.nFileSizeLow;
+            if (!matches(entry.leaf, attributes))
+            {
+                entry.included = false;
+                continue;
+            }
             const ULONGLONG size = (static_cast<ULONGLONG>(entry.info.nFileSizeHigh) << 32) | entry.info.nFileSizeLow;
             if (size > remainingBytes)
             {
@@ -242,15 +288,30 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
             continue;
         }
 
+        entry.included = !skipEmpty;
         const auto& value = entry.path.Value();
         const std::wstring name(value.begin(), value.end());
         std::vector<LongDirectoryEntry> children;
-        if (!TryEnumerateLongDirectory(name.c_str(), children, error, maxEntries - tree.size()))
+        if (!TryEnumerateLongDirectory(name.c_str(), children, error, maxEntries - examined))
             return false;
+        examined += children.size();
         for (const auto& child : children)
         {
+            if (!(child.attributes & FILE_ATTRIBUTE_DIRECTORY))
+            {
+                // Excluded entries need not be opened, e.g. a locked file
+                // which the user explicitly excluded with a name mask.
+                WIN32_FILE_ATTRIBUTE_DATA attributes{};
+                attributes.dwFileAttributes = child.attributes;
+                attributes.ftLastWriteTime = child.lastWrite;
+                attributes.nFileSizeHigh = static_cast<DWORD>(child.size >> 32);
+                attributes.nFileSizeLow = static_cast<DWORD>(child.size);
+                if (!matches(child.name, attributes))
+                    continue;
+            }
             Entry item;
             item.parent = index;
+            item.leaf = child.name;
             Utf16PathError pathError;
             if (!Utf16FileName::TryCreate(std::u16string(child.name.begin(), child.name.end()), item.name, pathError) ||
                 !tree[index].path.TryAppend(item.name, item.path, pathError))
@@ -259,6 +320,20 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
                 return false;
             }
             tree.push_back(std::move(item));
+        }
+    }
+
+    // Parents precede children in the plan. Propagate inclusion backwards
+    // so SkipEmptyDirs also removes directories emptied by the file filter.
+    if (skipEmpty)
+    {
+        for (std::size_t index = tree.size(); index > 1; --index)
+            if (tree[index - 1].included)
+                tree[tree[index - 1].parent].included = true;
+        if (!tree.front().included)
+        {
+            error = ERROR_SUCCESS;
+            return true; // successful no-op, no staging directory created
         }
     }
 
@@ -281,6 +356,8 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
         return false;
     for (std::size_t index = 1; index < tree.size(); ++index)
     {
+        if (!tree[index].included)
+            continue;
         if (!staged[tree[index].parent].TryAppend(tree[index].name, staged[index], pathError))
         {
             error = ERROR_FILENAME_EXCED_RANGE;
@@ -325,6 +402,8 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
     for (std::size_t index = 1; index < tree.size(); ++index)
     {
         const auto& entry = tree[index];
+        if (!entry.included)
+            continue;
         if (entry.info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
         {
             std::wstring path;
@@ -362,7 +441,11 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
         return false;
     }
     // Never clean an unverified subtree after a publication failure.
-    return UnicodeFileOperationsDetail::TryRenameOpenFileNoOverwrite(stageGuard.handle, finalPath, error);
+    const bool success = UnicodeFileOperationsDetail::TryRenameOpenFileNoOverwrite(
+        stageGuard.handle, finalPath, error);
+    if (success && publishedTree)
+        *publishedTree = true;
+    return success;
 }
 
 inline bool TryTransferUnicodeClipboardFiles(const std::vector<Utf16DiskPath>& files,
