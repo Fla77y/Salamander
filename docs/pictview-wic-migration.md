@@ -174,3 +174,7 @@ Neither test establishes historical PictView feature parity, complete legacy
 plug-in ABI Unicode support, thumbnail host behavior or clean-VM package
 acceptance. See `docs/maintenance/test-coverage-audit-2026-11-23.md` for the
 requirement-by-requirement open gates.
+
+## 8 December 2026: embedded ICC conversion (implemented, unverified)
+
+Full-frame decoding and full-frame thumbnails now attempt to convert an embedded frame ICC profile to the registered standard Windows sRGB profile before optional orientation. Images without a usable profile keep the previous format-converter path. Embedded previews deliberately do not inherit their parent frame's profile. The automatic two-pixel linear-RGB PNG regression is registered through the existing native decoder program; Windows execution and alpha/color acceptance are deferred. Monitor-specific transforms, additional profiles, embedded-preview color management, profile/metadata preservation during export and all remaining legacy features still require work. This is not full color-management parity. See AUD-PLUGIN-PICTVIEW-0005 in the maintenance audit.
