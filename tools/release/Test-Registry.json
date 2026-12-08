@@ -440,6 +440,30 @@
       "Reason": ""
     },
     {
+      "Path": "tools/tests/pictview_wic_dib_formats.cpp",
+      "Kind": "Automatic",
+      "Owner": "tools/release/tests/Invoke-PictViewTests.ps1",
+      "Reason": ""
+    },
+    {
+      "Path": "tools/tests/unicode_tree_copy_policy.cpp",
+      "Kind": "Automatic",
+      "Owner": "tools/Manage-Salamander.ps1",
+      "Reason": ""
+    },
+    {
+      "Path": "tools/tests/plugin_unicode_viewer_versions.cpp",
+      "Kind": "Automatic",
+      "Owner": "tools/release/tests/Invoke-PictViewTests.ps1",
+      "Reason": ""
+    },
+    {
+      "Path": "tools/tests/legacy_find_wide_rules.cpp",
+      "Kind": "Automatic",
+      "Owner": "tools/Manage-Salamander.ps1",
+      "Reason": ""
+    },
+    {
       "Path": "tools/tests/long_path_io.cpp",
       "Kind": "Automatic",
       "Owner": "tools/Manage-Salamander.ps1",

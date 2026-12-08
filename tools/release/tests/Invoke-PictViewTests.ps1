@@ -66,6 +66,14 @@ $specs = @(
         'src\plugins\pictview\WicImageDecoder.cpp',
         'src\plugins\pictview\WicBitmapPresenter.cpp'
     ); Libraries = @('gdi32.lib','windowscodecs.lib','ole32.lib') },
+    @{ Name = 'pictview_wic_dib_formats'; Sources = @(
+        'tools\tests\pictview_wic_dib_formats.cpp',
+        'src\plugins\pictview\WicImageClipboard.cpp',
+        'src\plugins\pictview\WicBitmapPresenter.cpp'
+    ); Libraries = @('user32.lib','gdi32.lib') },
+    @{ Name = 'plugin_unicode_viewer_versions'; Sources = @(
+        'tools\tests\plugin_unicode_viewer_versions.cpp'
+    ); Libraries = @() },
     @{ Name = 'pictview_wic_clipboard'; Sources = @(
         'tools\tests\pictview_wic_clipboard.cpp',
         'src\plugins\pictview\WicImageClipboard.cpp',
