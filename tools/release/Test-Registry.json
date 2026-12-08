@@ -470,6 +470,18 @@
       "Reason": ""
     },
     {
+      "Path": "tools/tests/pictview_wic_crop.cpp",
+      "Kind": "Automatic",
+      "Owner": "tools/release/tests/Invoke-PictViewTests.ps1",
+      "Reason": ""
+    },
+    {
+      "Path": "tools/tests/pictview_wic_viewer_callbacks.cpp",
+      "Kind": "Automatic",
+      "Owner": "tools/release/tests/Invoke-PictViewTests.ps1",
+      "Reason": ""
+    },
+    {
       "Path": "tools/tests/pictview_wic_clipboard.cpp",
       "Kind": "Automatic",
       "Owner": "tools/release/tests/Invoke-PictViewTests.ps1",

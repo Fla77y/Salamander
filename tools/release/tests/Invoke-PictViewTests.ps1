@@ -56,6 +56,10 @@ $specs = @(
         'src\plugins\pictview\WicImageDecoder.cpp',
         'src\plugins\pictview\WicBitmapPresenter.cpp'
     ); Libraries = @('user32.lib','gdi32.lib','comdlg32.lib','windowscodecs.lib','ole32.lib') },
+    @{ Name = 'pictview_wic_crop'; Sources = @(
+        'tools\tests\pictview_wic_crop.cpp',
+        'src\plugins\pictview\WicImageTransforms.cpp'
+    ); Libraries = @() },
     @{ Name = 'pictview_wic_transforms'; Sources = @(
         'tools\tests\pictview_wic_transforms.cpp',
         'src\plugins\pictview\WicImageTransforms.cpp'
@@ -93,6 +97,20 @@ $specs += @{
         )
         Libraries = @('user32.lib','gdi32.lib','comdlg32.lib','windowscodecs.lib','ole32.lib')
     }
+
+$specs += @{
+    Name = 'pictview_wic_viewer_callbacks'
+    Sources = @(
+        'tools\tests\pictview_wic_viewer_callbacks.cpp',
+        'src\plugins\pictview\WicNativeViewer.cpp',
+        'src\plugins\pictview\WicImageClipboard.cpp',
+        'src\plugins\pictview\WicImageWriter.cpp',
+        'src\plugins\pictview\WicImageTransforms.cpp',
+        'src\plugins\pictview\WicImageDecoder.cpp',
+        'src\plugins\pictview\WicBitmapPresenter.cpp'
+    )
+    Libraries = @('user32.lib','gdi32.lib','comdlg32.lib','windowscodecs.lib','ole32.lib')
+}
 
 # Reject quoting syntax which cmd.exe could interpret as another command.
 function Quote-CmdArgument {
@@ -133,11 +151,11 @@ function Invoke-CompiledTest {
         ($compilerArgs -join ' '),
         'if errorlevel 1 exit /b 1'
     )
-    if ($Spec.Name -ne 'pictview_wic_window' -or $InteractiveWindowTests) {
+    if ($Spec.Name -notin @('pictview_wic_window','pictview_wic_viewer_callbacks') -or $InteractiveWindowTests) {
         $lines += @( (Quote-CmdArgument $binary), 'exit /b %errorlevel%' )
     } else {
         $lines += 'exit /b 0'
-        Write-Host "PictView [$Architecture] window test will be compiled but not executed."
+        Write-Host "PictView [$Architecture] $($Spec.Name) window test will be compiled but not executed."
     }
     $encoding = [Text.Encoding]::GetEncoding(
         [Globalization.CultureInfo]::CurrentCulture.TextInfo.OEMCodePage)
