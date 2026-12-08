@@ -1983,6 +1983,14 @@ public static class SalamanderGuiNative
         return LegacyFindListCount(window, pid, 2510);
     }
 
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern bool IsCharAlphaNumericA(byte value);
+
+    public static bool IsLegacyFindAlphanumeric(byte value)
+    {
+        return IsCharAlphaNumericA(value);
+    }
+
     public static int LegacyFindListCount(IntPtr window, uint pid, int id)
     {
         IntPtr list = VerifiedChild(window, pid, id);

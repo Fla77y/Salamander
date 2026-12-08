@@ -1400,6 +1400,12 @@ int SearchForward(CGrepData* data, char* txt, int size, int off)
 //
 // ****************************************************************************
 
+static bool IsFindWordSeparator(char value) noexcept
+{
+    const auto byte = static_cast<unsigned char>(value);
+    return byte != '_' && IsNotAlphaNorNum[byte] != FALSE;
+}
+
 BOOL TestFileContentAux(BOOL& ok, CQuadWord& fileOffset, const CQuadWord& totalSize,
                         DWORD viewSize, const wchar_t* path, char* txt, CGrepData* data)
 {
@@ -1480,9 +1486,8 @@ BOOL TestFileContentAux(BOOL& ok, CQuadWord& fileOffset, const CQuadWord& totalS
                     {
                         if (data->WholeWords)
                         {
-                            if ((found == 0 || *(beg + found - 1) != '_' && IsNotAlphaNorNum[*(beg + found - 1)]) &&
-                                (found + foundLen == (end - beg) ||
-                                 *(beg + found + foundLen) != '_' && IsNotAlphaNorNum[*(beg + found + foundLen)]))
+                            if ((found == 0 || IsFindWordSeparator(beg[found - 1])) &&
+                                (found + foundLen == (end - beg) || IsFindWordSeparator(beg[found + foundLen])))
                             {
                                 ok = TRUE; // found
                                 break;
@@ -1525,11 +1530,10 @@ BOOL TestFileContentAux(BOOL& ok, CQuadWord& fileOffset, const CQuadWord& totalS
                     if (data->WholeWords)
                     {
                         if ((fileOffset + CQuadWord(off, 0) == CQuadWord(0, 0) ||                                        // beginning of the file
-                             off > 0 && txt[off - 1] != '_' && IsNotAlphaNorNum[txt[off - 1]]) &&                        // not at the start of the buffer and no letter or digit before the pattern
+                             off > 0 && IsFindWordSeparator(txt[off - 1])) &&                                           // not at the start of the buffer and no letter or digit before the pattern
                             (fileOffset + CQuadWord(off, 0) + CQuadWord(data->SearchData.GetLength(), 0) >= totalSize || // end of the file
                              (DWORD)(off + data->SearchData.GetLength()) < viewSize &&                                   // not at the end of the buffer
-                                 txt[off + data->SearchData.GetLength()] != '_' &&
-                                 IsNotAlphaNorNum[txt[off + data->SearchData.GetLength()]])) // no letter or digit after the pattern
+                                 IsFindWordSeparator(txt[off + data->SearchData.GetLength()]))) // no letter or digit after the pattern
                         {
                             ok = TRUE; // found
                             break;

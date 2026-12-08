@@ -30,6 +30,8 @@ $checks = [ordered]@{
     GrepAndHex = $source1 -match 'IDC_FIND_GREP' -and
         $source1 -match 'IDC_FIND_HEX' -and
         $source1 -match 'IDC_FIND_WHOLE'
+    WholeWordsUseByteIndices = $worker -match 'IsNotAlphaNorNum\[byte\]' -and
+        $worker -match 'static_cast<unsigned char>\(value\)'
     Subdirectories = $source1 -match 'IDC_FIND_INCLUDE_SUBDIR'
     FilterCriteria = $source1 -match 'memmove\(&GrepData\.Criteria, &Data\.Criteria'
     FindDuplicates = $source1 -match 'case CM_FIND_DUPLICATES:'

@@ -232,6 +232,47 @@ function Test-LegacyFindRegexAcrossMappedViews {
         'All three searches preserve the source bytes')
 }
 
+function Test-LegacyFindWholeWordBytes {
+    param([string]$Fixture)
+
+    $folder = [IO.Directory]::CreateDirectory((Join-Path $Fixture 'whole-word-ansi')).FullName
+    $encoding = [Text.Encoding]::ASCII
+    [byte]$letter = 0x41
+    [byte]$separator = 0x20
+    foreach ($value in 128..255) {
+        if ([SalamanderGuiNative]::IsLegacyFindAlphanumeric([byte]$value)) {
+            $letter = [byte]$value
+        }
+        else {
+            $separator = [byte]$value
+        }
+    }
+    $word = $encoding.GetBytes('needle42')
+    $fixtures = [ordered]@{
+        'separator-left.txt'  = [byte[]](@($separator) + $word)
+        'separator-right.txt' = [byte[]]($word + $separator)
+        'letter-left.txt'     = [byte[]](@($letter) + $word)
+        'letter-right.txt'    = [byte[]]($word + $letter)
+        'underscore.txt'      = $encoding.GetBytes('_needle42_')
+    }
+    foreach ($entry in $fixtures.GetEnumerator()) {
+        [IO.File]::WriteAllBytes((Join-Path $folder $entry.Key), $entry.Value)
+    }
+
+    foreach ($mode in 'Whole', 'Regex') {
+        $pattern = if ($mode -eq 'Regex') { 'needle[0-9]+' } else { 'needle42' }
+        Set-LegacyFindQuery -SearchRoot $folder -Mask '*.txt' -Content $pattern -Mode $mode
+        if ($mode -eq 'Regex') {
+            [SalamanderGuiNative]::SetLegacyFindCheck($legacyWindow, [uint32]$process.Id, 2514, 1)
+        }
+        Invoke-LegacyFindQuery -Expected 2 -Description "$mode respects the Windows ANSI whole-word boundaries"
+        $observed = @(Read-LegacyFindResult -Index 0; Read-LegacyFindResult -Index 1)
+        foreach ($name in 'separator-left.txt', 'separator-right.txt') {
+            Assert-True ($observed -ccontains (Join-Path $folder $name)) "Only separator boundaries qualify in $mode"
+        }
+    }
+}
+
 function Test-LegacyFindContentControls {
     param([string]$Fixture)
 
@@ -1884,6 +1925,7 @@ function Test-LegacyFindGui {
             $legacyWindow, [uint32]$process.Id, 2522)) 'Reserved Search archives checkbox is hidden by the original dialog'
         Test-LegacyFindMasksAndContents -Fixture $fixture
         Test-LegacyFindRegexAcrossMappedViews -Fixture $fixture
+        Test-LegacyFindWholeWordBytes -Fixture $fixture
         Test-LegacyFindContentControls -Fixture $fixture
         Test-LegacyFindAdvanced -Fixture $fixture
         Test-LegacyFindRefinement -Fixture $fixture
