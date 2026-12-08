@@ -274,6 +274,7 @@ toolbars/UserMenu.svg	Release	Source	src/res/toolbars/UserMenu.svg	Toolbar image
 toolbars/View.svg	Release	Source	src/res/toolbars/View.svg	Toolbar image
 toolbars/Views.svg	Release	Source	src/res/toolbars/Views.svg	Toolbar image
 toolbars/WhatIsThis.svg	Release	Source	src/res/toolbars/WhatIsThis.svg	Toolbar image
+utils/salopen.exe	Release	Build	utils/salopen.exe	SalOpen external Unicode file launch runtime
 utils/sqlite.dll	Release	Build	utils/sqlite.dll	sqlite.vcxproj; SQLite runtime
 vccorlib140.dll	Release	Runtime	vccorlib140.dll	MSVC v143 x64 Release CRT redistributable
 vcruntime140_1.dll	Release	Runtime	vcruntime140_1.dll	MSVC v143 x64 Release CRT redistributable
