@@ -207,6 +207,7 @@ struct UnicodeTreeCopyPolicy
     void* context = nullptr;
     bool (*matchesFile)(void*, std::wstring_view, const WIN32_FILE_ATTRIBUTE_DATA&) = nullptr;
     bool skipEmptyDirectories = false;
+    bool preserveDirectoryTime = false; // original Preserve Dir Time: last-write only
 };
 
 inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16DiskPath& parent,
@@ -237,6 +238,7 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
     tree.front().path = source;
     std::size_t examined = 1;
     const bool skipEmpty = policy && policy->skipEmptyDirectories;
+    const bool preserveTime = policy && policy->preserveDirectoryTime;
     const auto matches = [&](std::wstring_view name, const WIN32_FILE_ATTRIBUTE_DATA& attributes)
     {
         return !policy || !policy->matchesFile ||
@@ -375,6 +377,26 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
         error = ERROR_INVALID_PARAMETER;
         return false;
     }
+    // Retain child directory handles for the postorder timestamp operation.
+    // Allocate before creating staging entries; do not reopen children by
+    // name after copying their descendants.
+    struct DirectoryHandles
+    {
+        std::vector<HANDLE> values;
+        void Close() noexcept
+        {
+            for (auto& handle : values)
+                if (handle != INVALID_HANDLE_VALUE)
+                {
+                    CloseHandle(handle);
+                    handle = INVALID_HANDLE_VALUE;
+                }
+        }
+        ~DirectoryHandles() { Close(); }
+    } directories;
+    if (preserveTime)
+        directories.values.resize(tree.size(), INVALID_HANDLE_VALUE);
+
     if (!CreateDirectoryW(stagePath.c_str(), nullptr))
     {
         error = GetLastError();
@@ -414,12 +436,53 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
                 error = GetLastError();
                 return false;
             }
+            if (preserveTime)
+            {
+                auto& directory = directories.values[index];
+                directory = CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES,
+                    FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+                    FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+                if (directory == INVALID_HANDLE_VALUE)
+                {
+                    error = GetLastError();
+                    return false;
+                }
+                BY_HANDLE_FILE_INFORMATION info{};
+                if (!GetFileInformationByHandle(directory, &info))
+                {
+                    error = GetLastError();
+                    return false;
+                }
+                if ((info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) !=
+                        FILE_ATTRIBUTE_DIRECTORY || (!info.nFileIndexHigh && !info.nFileIndexLow))
+                {
+                    error = ERROR_FILE_INVALID;
+                    return false;
+                }
+            }
         }
         else if (!TryCopyUnicodeFileNoOverwrite(entry.path, staged[index], error, &entry.info))
             return false;
     }
+    if (preserveTime)
+    {
+        // Match the worker's ocCopyDirTime: last-write only, after contents.
+        for (std::size_t index = tree.size(); index > 1; --index)
+        {
+            const HANDLE directory = directories.values[index - 1];
+            if (directory != INVALID_HANDLE_VALUE &&
+                !SetFileTime(directory, nullptr, nullptr, &tree[index - 1].info.ftLastWriteTime))
+            {
+                error = GetLastError();
+                return false;
+            }
+        }
+        // Some filesystems reject renaming with open descendant handles.
+        directories.Close();
+    }
     CloseHandle(stageGuard.handle);
-    stageGuard.handle = CreateFileW(stagePath.c_str(), DELETE | FILE_READ_ATTRIBUTES, FILE_SHARE_READ,
+    stageGuard.handle = CreateFileW(stagePath.c_str(),
+        DELETE | FILE_READ_ATTRIBUTES | (preserveTime ? FILE_WRITE_ATTRIBUTES : 0), FILE_SHARE_READ,
         nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
     if (stageGuard.handle == INVALID_HANDLE_VALUE)
     {
@@ -438,6 +501,12 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
         (!published.nFileIndexHigh && !published.nFileIndexLow))
     {
         error = ERROR_FILE_INVALID;
+        return false;
+    }
+    if (preserveTime && !SetFileTime(stageGuard.handle, nullptr, nullptr,
+                                     &tree.front().info.ftLastWriteTime))
+    {
+        error = GetLastError();
         return false;
     }
     // Never clean an unverified subtree after a publication failure.

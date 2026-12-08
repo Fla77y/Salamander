@@ -1515,6 +1515,7 @@ BOOL CFilesWindow::TryUnicodeSingleDirectoryCopy(CActionType type, CFilesWindow*
         return static_cast<UnicodeTransferCriteria*>(context)->Matches(name, attributes);
     };
     policy.skipEmptyDirectories = filters.Options.SkipEmptyDirs != FALSE;
+    policy.preserveDirectoryTime = filters.Options.PreserveDirTime != FALSE;
     ULONGLONG remainingBytes = 16ULL * 1024 * 1024;
     bool published = false;
     bool succeeded = false;

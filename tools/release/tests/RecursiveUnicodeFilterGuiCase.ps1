@@ -117,3 +117,27 @@ function Test-RecursiveUnicodeFilterGui {
         Assert-True ($actualRoots -ccontains $expectedRoot) "Exact published root: $expectedRoot"
     }
 }
+
+# Independent additional contract; no changes to the existing filter cases.
+function Test-RecursiveUnicodeDirectoryTimeGui {
+    param([object]$Fixture, [string]$Source)
+    $times = [ordered]@{}
+    $index = 0
+    foreach ($relative in (@('') + $Fixture.Dirs)) {
+        $path = if ($relative -eq '') { $Fixture.Root } else { Join-Path $Fixture.Root $relative }
+        $stamp = [DateTime]::new(2004,5,1,10,20,30,[DateTimeKind]::Utc).AddDays($index)
+        $index++
+        [IO.Directory]::SetLastWriteTimeUtc($path, $stamp)
+        Assert-True ([IO.Directory]::GetLastWriteTimeUtc($path) -eq $stamp) "Seed distinct last-write: $relative"
+        $times[$relative] = $stamp
+    }
+    Test-RecursiveUnicodeFilterGui -Fixture $Fixture -Mode 'KeepEmpty' -Source $Source
+    $copyRoot = Join-Path $Fixture.Target $Fixture.Name
+    foreach ($entry in $times.GetEnumerator()) {
+        $original = if ($entry.Key -eq '') { $Fixture.Root } else { Join-Path $Fixture.Root $entry.Key }
+        $copied = if ($entry.Key -eq '') { $copyRoot } else { Join-Path $copyRoot $entry.Key }
+        Assert-True ([IO.Directory]::GetLastWriteTimeUtc($original) -eq $entry.Value) "Source last-write unchanged: $($entry.Key)"
+        Assert-True ([IO.Directory]::GetLastWriteTimeUtc($copied) -eq $entry.Value) "Copied exact last-write: $($entry.Key)"
+    }
+}
+

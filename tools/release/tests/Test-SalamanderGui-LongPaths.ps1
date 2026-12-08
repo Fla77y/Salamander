@@ -34,7 +34,7 @@ param(
     [switch]$WicViewerVerified,
     [switch]$ShortUnicodeTransferOnly,
     [switch]$SavedUnicodeCopyFilter,
-    [ValidateSet('KeepEmpty','SkipEmpty')][string]$SavedUnicodeRecursiveFilter,
+    [ValidateSet('KeepEmpty','SkipEmpty','PreserveTime')][string]$SavedUnicodeRecursiveFilter,
     [switch]$SavedUnicodeIgnoreAds,
     [switch]$SavedUnicodeCopySpeed,
     [switch]$SavedUnicodeCopyAttributes,
@@ -2832,6 +2832,9 @@ function Initialize-IsolatedGuiConfiguration {
             $recursiveKey.SetValue('Use Name Masks', 1, [Microsoft.Win32.RegistryValueKind]::DWord)
             $recursiveKey.SetValue('Name Masks', '*.txt|*.skip.txt', [Microsoft.Win32.RegistryValueKind]::String)
             $recursiveKey.SetValue('Skip Empty Dirs', [int]($SavedUnicodeRecursiveFilter -eq 'SkipEmpty'), [Microsoft.Win32.RegistryValueKind]::DWord)
+            if ($SavedUnicodeRecursiveFilter -eq 'PreserveTime') {
+                $recursiveKey.SetValue('Preserve Dir Time', 1, [Microsoft.Win32.RegistryValueKind]::DWord)
+            }
         }
         finally { $recursiveKey.Dispose() }
     }
@@ -6209,7 +6212,12 @@ $temporary = $marker + '.tmp'
     }
 
     if ($SavedUnicodeRecursiveFilter) {
-        Test-RecursiveUnicodeFilterGui -Fixture $recursiveFilterFixture -Mode $SavedUnicodeRecursiveFilter -Source $source
+        if ($SavedUnicodeRecursiveFilter -eq 'PreserveTime') {
+            Test-RecursiveUnicodeDirectoryTimeGui -Fixture $recursiveFilterFixture -Source $source
+        }
+        else {
+            Test-RecursiveUnicodeFilterGui -Fixture $recursiveFilterFixture -Mode $SavedUnicodeRecursiveFilter -Source $source
+        }
         $passed = $true
         return
     }
