@@ -136,7 +136,9 @@ HRESULT EncodeImage(const DecodedImage& image, ImageFileFormat format,
 HRESULT WriteNewFile(const wchar_t* path, const std::uint8_t* bytes,
                      std::uint64_t count)
 {
-    HANDLE file = CreateFileW(path, GENERIC_WRITE, 0, nullptr,
+    // Keep DELETE access on the exact new object until write/flush succeeds.
+    // A name-based DeleteFile after CloseHandle could delete a replacement.
+    HANDLE file = CreateFileW(path, GENERIC_WRITE | DELETE, 0, nullptr,
                               CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE)
         return HRESULT_FROM_WIN32(GetLastError());
@@ -165,19 +167,21 @@ HRESULT WriteNewFile(const wchar_t* path, const std::uint8_t* bytes,
         written = false;
         error = GetLastError();
     }
+    if (!written)
+    {
+        // Cleanup by handle while the exclusive identity lock is still held.
+        // On unsupported filesystems leave the partial file rather than
+        // deleting whatever happens to occupy its old name.
+        FILE_DISPOSITION_INFO remove{TRUE};
+        SetFileInformationByHandle(file, FileDispositionInfo, &remove, sizeof(remove));
+    }
     if (!CloseHandle(file))
     {
         written = false;
         if (error == ERROR_SUCCESS)
             error = GetLastError();
     }
-    if (!written)
-    {
-        // The exclusive CREATE_NEW above proves ownership of this path.
-        DeleteFileW(path);
-        return HRESULT_FROM_WIN32(error ? error : ERROR_WRITE_FAULT);
-    }
-    return S_OK;
+    return written ? S_OK : HRESULT_FROM_WIN32(error ? error : ERROR_WRITE_FAULT);
 }
 
 HRESULT Save(const wchar_t* path, const DecodedImage& image,
@@ -207,7 +211,10 @@ HRESULT Save(const wchar_t* path, const DecodedImage& image,
         return hr;
     const auto* bytes = static_cast<const std::uint8_t*>(GlobalLock(memory));
     if (!bytes)
-        return HRESULT_FROM_WIN32(GetLastError());
+    {
+        const DWORD error = GetLastError();
+        return error ? HRESULT_FROM_WIN32(error) : E_FAIL;
+    }
 
     hr = WriteNewFile(path, bytes, size);
     GlobalUnlock(memory);
