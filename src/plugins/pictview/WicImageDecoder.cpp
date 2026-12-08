@@ -25,6 +25,63 @@ namespace
 constexpr std::uint64_t kBytesPerPixel = 4;
 constexpr std::uint64_t kMaximumDecodedBytes = 256ULL * 1024 * 1024;
 
+// The title describes the source format, not the always-32-bit BGRA
+// conversion buffer. Unrecognized formats report depth rather than an
+// invented number of colors. Palette count is the actual palette capacity.
+ImageColorDescription DescribeSourceColors(IWICImagingFactory& factory,
+                                           IWICBitmapSource& source) noexcept
+{
+    using Microsoft::WRL::ComPtr;
+    ImageColorDescription result;
+    WICPixelFormatGUID format{};
+    if (FAILED(source.GetPixelFormat(&format)))
+        return result;
+
+    ComPtr<IWICComponentInfo> component;
+    ComPtr<IWICPixelFormatInfo> info;
+    if (SUCCEEDED(factory.CreateComponentInfo(format, component.GetAddressOf())) &&
+        SUCCEEDED(component->QueryInterface(IID_PPV_ARGS(info.GetAddressOf()))))
+        info->GetBitsPerPixel(&result.bitsPerPixel);
+
+    if (format == GUID_WICPixelFormat1bppIndexed ||
+        format == GUID_WICPixelFormat2bppIndexed ||
+        format == GUID_WICPixelFormat4bppIndexed ||
+        format == GUID_WICPixelFormat8bppIndexed)
+    {
+        ComPtr<IWICPalette> palette;
+        if (SUCCEEDED(factory.CreatePalette(palette.GetAddressOf())) &&
+            SUCCEEDED(source.CopyPalette(palette.Get())))
+            palette->GetColorCount(&result.colorCount);
+    }
+    else if (format == GUID_WICPixelFormatBlackWhite)
+        result.colorCount = 2;
+    else if (format == GUID_WICPixelFormat2bppGray)
+        result.colorCount = 4;
+    else if (format == GUID_WICPixelFormat4bppGray)
+        result.colorCount = 16;
+    else if (format == GUID_WICPixelFormat8bppGray)
+        result.colorCount = 256;
+    else if (format == GUID_WICPixelFormat16bppGray)
+        result.colorCount = 65536;
+    else if (format == GUID_WICPixelFormat16bppBGR555 ||
+             format == GUID_WICPixelFormat16bppBGRA5551)
+        result.colorCount = 32768;
+    else if (format == GUID_WICPixelFormat16bppBGR565)
+        result.colorCount = 65536;
+    else if (format == GUID_WICPixelFormat24bppBGR ||
+             format == GUID_WICPixelFormat24bppRGB ||
+             format == GUID_WICPixelFormat32bppBGR ||
+             format == GUID_WICPixelFormat32bppBGRA ||
+             format == GUID_WICPixelFormat32bppPBGRA ||
+             format == GUID_WICPixelFormat32bppRGBA ||
+             format == GUID_WICPixelFormat32bppPRGBA)
+        result.colorCount = 16777216;
+    else if (format == GUID_WICPixelFormat32bppCMYK ||
+             format == GUID_WICPixelFormat64bppCMYK)
+        result.cmyk = true;
+    return result;
+}
+
 bool ReadExifUnsigned(IWICMetadataQueryReader& reader, const wchar_t* name, UINT& result) noexcept
 {
     PROPVARIANT value{};
@@ -255,6 +312,7 @@ HRESULT DecodeGifCanvas(IWICImagingFactory& factory, IWICBitmapDecoder& decoder,
             // Metadata is in hundredths of a second; zero/missing delay
             // receives a bounded default instead of a busy animation loop.
             targetDelay = delay == 0 || delay > 65535 ? 100 : delay * 10;
+            canvas.sourceColors = DescribeSourceColors(factory, *frame.Get());
         }
 
         if (cancelled())
@@ -490,6 +548,10 @@ HRESULT Decode(const wchar_t* path, UINT frameIndex, DecodedImage& image, UINT* 
     decoded.height = height;
     decoded.stride = stride;
     decoded.bgra.resize(bytes);
+    // Keep thumbnail cancellation semantics: no extra source metadata
+    // calls are necessary for the thumbnail-only pixel consumer.
+    if (!embedded)
+        decoded.sourceColors = DescribeSourceColors(*factory.Get(), *source);
 
     if (cancel)
     {
