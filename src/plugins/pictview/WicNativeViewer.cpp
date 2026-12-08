@@ -23,8 +23,11 @@ namespace pictview::wic
 namespace
 {
 constexpr wchar_t kViewerClass[] = L"OpenSalamander.PictView.WIC";
-constexpr int kMinimumZoom = 25;
-constexpr int kMaximumZoom = 400;
+// Historical PictView fixed-point zoom scale, 2^(1/3) steps and limits.
+constexpr int kZoomScale = 100000;
+constexpr int kZoomStep = 1259;
+constexpr int kMinimumZoom = 50;
+constexpr int kMaximumZoom = 16 * kZoomScale;
 enum class ZoomLayout { Fit, Width, Percent };
 
 struct WindowState
@@ -48,10 +51,10 @@ struct WindowState
     LONG_PTR savedStyle = 0;
     bool savedTopmost = false;
     ZoomLayout savedLayout = ZoomLayout::Fit;
-    int savedZoom = 100;
+    int savedZoom = kZoomScale;
     int savedScrollX = 0, savedScrollY = 0;
     ZoomLayout layout = ZoomLayout::Fit;
-    int zoom = 100;
+    int zoom = kZoomScale;
     int drawWidth = 0, drawHeight = 0;
     int pageWidth = 0, pageHeight = 0;
     int scrollX = 0, scrollY = 0;
@@ -263,9 +266,9 @@ bool ImageExtent(const WindowState& state, int cw, int ch,
     else
     {
         w = (std::max)(std::uint64_t{1},
-             static_cast<std::uint64_t>(state.image.width) * state.zoom / 100);
+             static_cast<std::uint64_t>(state.image.width) * state.zoom / kZoomScale);
         h = (std::max)(std::uint64_t{1},
-             static_cast<std::uint64_t>(state.image.height) * state.zoom / 100);
+             static_cast<std::uint64_t>(state.image.height) * state.zoom / kZoomScale);
     }
     if (w > INT_MAX || h > INT_MAX)
         return false;
@@ -296,7 +299,7 @@ int PreserveScroll(int oldPos, int oldExtent, int oldPage,
 // The guard prevents recursive WM_SIZE while USER32 changes the bars.
 void UpdateLayout(HWND hwnd, WindowState& state) noexcept
 {
-    if (state.updatingLayout)
+    if (state.updatingLayout || IsIconic(hwnd))
         return;
     RECT client{};
     if (!GetClientRect(hwnd, &client) || client.right <= 0 || client.bottom <= 0)
@@ -399,6 +402,61 @@ void RefreshLayout(HWND hwnd, WindowState& state) noexcept
     InvalidateRect(hwnd, nullptr, FALSE);
 }
 
+// Derive the legacy zoom lattice from powers of two and the historical
+// 1259/1000 approximation of the cube root of two. Use fixed point so
+// crossing 100%, 200%, ... does not accumulate floating-point drift.
+int ZoomAtStep(int step) noexcept
+{
+    std::int64_t factor = kZoomScale;
+    if (step > 0)
+    {
+        for (; step >= 3; step -= 3)
+            factor *= 2;
+        for (; step > 0; --step)
+            factor = factor * kZoomStep / 1000;
+    }
+    else
+    {
+        for (; step <= -3; step += 3)
+            factor /= 2;
+        for (; step < 0; ++step)
+            factor = factor * 1000 / kZoomStep;
+    }
+    return static_cast<int>(std::clamp(factor,
+        static_cast<std::int64_t>(kMinimumZoom), static_cast<std::int64_t>(kMaximumZoom)));
+}
+
+void StepZoom(HWND hwnd, WindowState& state, bool increase) noexcept
+{
+    if (!state.image.width)
+        return;
+    const int current = state.layout == ZoomLayout::Percent ? state.zoom :
+        static_cast<int>((std::max)(std::int64_t{1},
+            static_cast<std::int64_t>(state.drawWidth) * kZoomScale / state.image.width));
+
+    // The historical lower bound is reached after eleven negative octaves;
+    // the upper bound is sixteen times the source size (four octaves).
+    constexpr int first = -33, last = 12;
+    const int start = increase ? first : last;
+    const int end = increase ? last : first;
+    const int direction = increase ? 1 : -1;
+    for (int step = start; ; step += direction)
+    {
+        const int candidate = ZoomAtStep(step);
+        if ((increase ? candidate > current : candidate < current) &&
+            (candidate < kZoomScale / 4 ||
+             candidate / (kZoomScale / 100) != current / (kZoomScale / 100)))
+        {
+            state.layout = ZoomLayout::Percent;
+            state.zoom = candidate;
+            RefreshLayout(hwnd, state);
+            return;
+        }
+        if (step == end)
+            return;
+    }
+}
+
 void ScrollImage(HWND hwnd, WindowState& state, bool horizontal, UINT command) noexcept
 {
     const int extent = horizontal ? state.drawWidth : state.drawHeight;
@@ -418,9 +476,9 @@ void ScrollImage(HWND hwnd, WindowState& state, bool horizontal, UINT command) n
     case SB_TOP: next = 0; break;
     case SB_BOTTOM: next = limit; break;
     case SB_THUMBTRACK:
-    case SB_THUMBPOSITION:
     {
         // HIWORD(wParam) truncates large scrollbar positions to 16 bits.
+        // SIF_TRACKPOS is defined during SB_THUMBTRACK, not after release.
         SCROLLINFO info{};
         info.cbSize = sizeof(info);
         info.fMask = SIF_TRACKPOS;
@@ -429,6 +487,9 @@ void ScrollImage(HWND hwnd, WindowState& state, bool horizontal, UINT command) n
         next = info.nTrackPos;
         break;
     }
+    case SB_THUMBPOSITION:
+        // Every track message already commits the 32-bit position.
+        return;
     default: return;
     }
     const int clamped = static_cast<int>(std::clamp(next, std::int64_t{0},
@@ -557,7 +618,7 @@ void ToggleFullScreen(HWND hwnd, WindowState& state) noexcept
         state.savedScrollX = state.scrollX;
         state.savedScrollY = state.scrollY;
         state.layout = ZoomLayout::Fit;
-        state.zoom = 100;
+        state.zoom = kZoomScale;
         state.scrollX = state.scrollY = 0;
     }
     else
@@ -670,11 +731,9 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
     case WM_MOUSEWHEEL:
         if (state)
         {
-            state->layout = ZoomLayout::Percent;
-            state->zoom = std::clamp(state->zoom +
-                (GET_WHEEL_DELTA_WPARAM(wParam) > 0 ? 25 : -25),
-                kMinimumZoom, kMaximumZoom);
-            RefreshLayout(hwnd, *state);
+            const short delta = GET_WHEEL_DELTA_WPARAM(wParam);
+            if (delta)
+                StepZoom(hwnd, *state, delta > 0);
             return 0;
         }
         break;
@@ -692,15 +751,19 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                 return 0;
             case VK_ADD:
             case VK_OEM_PLUS:
-                state->layout = ZoomLayout::Percent;
-                state->zoom = (std::min)(kMaximumZoom, state->zoom + 25);
-                RefreshLayout(hwnd, *state);
+                StepZoom(hwnd, *state, true);
                 return 0;
             case VK_SUBTRACT:
             case VK_OEM_MINUS:
-                state->layout = ZoomLayout::Percent;
-                state->zoom = (std::max)(kMinimumZoom, state->zoom - 25);
-                RefreshLayout(hwnd, *state);
+                StepZoom(hwnd, *state, false);
+                return 0;
+            case VK_LEFT:
+            case VK_RIGHT:
+                ScrollImage(hwnd, *state, true, wParam == VK_LEFT ? SB_LINEUP : SB_LINEDOWN);
+                return 0;
+            case VK_UP:
+            case VK_DOWN:
+                ScrollImage(hwnd, *state, false, wParam == VK_UP ? SB_LINEUP : SB_LINEDOWN);
                 return 0;
             case VK_NEXT:
             case VK_PRIOR:
@@ -740,7 +803,7 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                                 state->frame = 0;
                                 state->frameCount = 1;
                                 state->layout = ZoomLayout::Fit;
-                                state->zoom = 100;
+                                state->zoom = kZoomScale;
                                 state->scrollX = state->scrollY = 0;
                                 SetWindowTextW(hwnd, L"PictView - Clipboard (unsaved)");
                                 RefreshLayout(hwnd, *state);
