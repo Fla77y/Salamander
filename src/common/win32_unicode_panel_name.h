@@ -393,9 +393,24 @@ inline bool TryCopyUnicodeNameToClipboard(HWND owner, const std::wstring& name)
         OPENSAL_FOCUSED_COPY_TRACE("wide-empty-name", owner, 0, 0);
         return false;
     }
-    if (!OpenClipboard(owner))
+    // Match the bounded acquisition retry of the legacy viewer clipboard
+    // path. Clipboard readers can briefly hold the global Win32 lock.
+    // Retry only acquisition; never repeat EmptyClipboard/SetClipboardData
+    // or re-resolve the selected row while waiting.
+    BOOL opened = OpenClipboard(owner);
+    DWORD openError = opened ? ERROR_SUCCESS : GetLastError();
+    int retries = 0;
+    while (!opened && openError == ERROR_ACCESS_DENIED && retries < 20)
     {
-        OPENSAL_FOCUSED_COPY_TRACE("wide-open-failed", owner, GetLastError(), static_cast<DWORD>(name.size()));
+        ++retries;
+        Sleep(10);
+        opened = OpenClipboard(owner);
+        openError = opened ? ERROR_SUCCESS : GetLastError();
+    }
+    if (!opened)
+    {
+        OPENSAL_FOCUSED_COPY_TRACE("wide-open-failed", owner, openError, static_cast<DWORD>(name.size()));
+        SetLastError(openError);
         return false;
     }
 
@@ -433,6 +448,10 @@ inline bool TryCopyUnicodeNameToClipboard(HWND owner, const std::wstring& name)
     if (!succeeded)
         GlobalFree(memory);
     CloseClipboard();
+#ifdef _DEBUG
+    if (retries != 0)
+        OPENSAL_FOCUSED_COPY_TRACE("wide-open-recovered", owner, static_cast<DWORD>(retries), static_cast<DWORD>(name.size()));
+#endif
     OPENSAL_FOCUSED_COPY_TRACE(emptied ? "wide-set" : "wide-empty-failed", owner, traceError, static_cast<DWORD>(name.size()));
     return succeeded;
 }
