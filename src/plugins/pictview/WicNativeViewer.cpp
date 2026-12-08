@@ -263,13 +263,13 @@ void DrawImage(WindowState& state, HWND hwnd, HDC dc)
                                static_cast<LONG>(x + w), static_cast<LONG>(y + h)};
             }
             else
-                FitImage(state.image.width, state.image.height, client, destination);
+                FitImage(state.image.width, state.image.height, client, destination, false);
         }
         else
-            FitImage(state.image.width, state.image.height, client, destination);
+            FitImage(state.image.width, state.image.height, client, destination, false);
     }
     else
-        FitImage(state.image.width, state.image.height, client, destination);
+        FitImage(state.image.width, state.image.height, client, destination, false);
 
     PaintOpaqueBgraAt(dc, destination, state.image.width,
                       state.image.height, state.image.stride, state.opaque);

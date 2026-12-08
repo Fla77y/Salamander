@@ -49,17 +49,25 @@ HRESULT PrepareOpaqueBgra(const DecodedImage& image,
     }
 }
 
-bool FitImage(UINT width, UINT height, const RECT& client, RECT& target) noexcept
+bool FitImage(UINT width, UINT height, const RECT& client, RECT& target,
+              bool allowUpscale) noexcept
 {
     target = {};
     const std::int64_t cw = static_cast<std::int64_t>(client.right) - client.left;
     const std::int64_t ch = static_cast<std::int64_t>(client.bottom) - client.top;
-    if (!width || !height || cw <= 0 || ch <= 0)
+    // StretchDIBits accepts signed int extents. Bound the client extents
+    // before multiplying by UINT source dimensions.
+    if (!width || !height || cw <= 0 || ch <= 0 || cw > INT_MAX || ch > INT_MAX)
         return false;
 
     std::int64_t dw = cw;
     std::int64_t dh = ch;
-    if (cw * height <= ch * width)
+    if (!allowUpscale && width <= cw && height <= ch)
+    {
+        dw = width;
+        dh = height;
+    }
+    else if (cw * height <= ch * width)
         dh = std::max<std::int64_t>(1, cw * height / width);
     else
         dw = std::max<std::int64_t>(1, ch * width / height);

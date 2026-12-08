@@ -18,7 +18,9 @@ HRESULT PrepareOpaqueBgra(const DecodedImage& image,
                           COLORREF background = RGB(255, 255, 255)) noexcept;
 
 // Determine centered, aspect-preserving fit. Dimensions are pixel counts.
-bool FitImage(UINT width, UINT height, const RECT& client, RECT& target) noexcept;
+// The historical viewer's shrink-to-fit mode never enlarges a small image.
+bool FitImage(UINT width, UINT height, const RECT& client, RECT& target,
+              bool allowUpscale = true) noexcept;
 
 // Draw already composited opaque BGRA without allocating in WM_PAINT.
 HRESULT PaintOpaqueBgraAt(HDC dc, const RECT& destination, UINT width,
