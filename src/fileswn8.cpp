@@ -17,6 +17,7 @@
 #include "pack.h"
 #include "mapi.h"
 #include "common/legacy_disk_name_safety.h"
+#include "common/legacy_find_masks.h"
 #include "common/win32_unicode_panel_name.h"
 #include "common/win32_unicode_file_ops.h"
 #include "common/win32_unicode_clipboard_files.h"
@@ -310,23 +311,58 @@ BOOL CFilesWindow::TryUnicodeSingleFileDelete()
     return TRUE;
 }
 
-static bool RefuseUnicodeFileCopyWithSavedFilters(HWND window, const wchar_t* title)
+// Capture the original transfer options before any modal confirmation.
+// The saved mask text still belongs to the existing ACP configuration;
+// compile it once and match the actual UTF-16 leaf, never its panel alias.
+// The same advanced attribute/size/time predicate as BuildScriptMain is used.
+class UnicodeTransferCriteria
 {
-    const CCriteriaData* criteria = CopyMoveOptions.Get();
-    if (criteria == NULL || (!criteria->UseMasks && !criteria->UseAdvanced))
+    Salamander::LegacyFindMasks WideMasks;
+
+public:
+    CCriteriaData Options;
+
+    bool Prepare(HWND window, const wchar_t* title)
+    try
+    {
+        if (const CCriteriaData* saved = CopyMoveOptions.Get())
+            Options = *saved;
+        if (Options.UseMasks &&
+            !WideMasks.PrepareAnsiGroup(Options.Masks.GetMasksString(),
+                                        Options.Masks.GetExtendedMode() != FALSE))
+        {
+            MessageBoxW(window, L"The saved transfer mask group is invalid. No files were changed.",
+                        title, MB_OK | MB_ICONWARNING);
+            return false;
+        }
+        if (Options.UseAdvanced)
+            Options.Advanced.PrepareForTest();
+        return true;
+    }
+    catch (const std::bad_alloc&)
+    {
+        MessageBoxW(window, GetErrorTextW(ERROR_NOT_ENOUGH_MEMORY), title, MB_OK | MB_ICONWARNING);
         return false;
+    }
 
-    MessageBoxW(window, L"The saved transfer filters still require the legacy name engine. "
-                        L"No files were changed.", title, MB_OK | MB_ICONWARNING);
-    return true;
-}
+    bool Matches(std::wstring_view name, const WIN32_FILE_ATTRIBUTE_DATA& attributes)
+    {
+        if (Options.UseMasks && !WideMasks.Matches(name))
+            return false;
+        if (Options.UseAdvanced)
+        {
+            const CQuadWord size(attributes.nFileSizeLow, attributes.nFileSizeHigh);
+            return Options.Advanced.Test(attributes.dwFileAttributes, &size,
+                                         &attributes.ftLastWriteTime) != FALSE;
+        }
+        return true;
+    }
+};
 
-static bool SavedUnicodeCopyRequiresWorker()
+static bool SavedUnicodeCopyRequiresWorker(const CCriteriaData& criteria)
 {
-    const CCriteriaData* criteria = CopyMoveOptions.Get();
-    return criteria != NULL &&
-        (criteria->CopyAttrs || criteria->CopySecurity || criteria->IgnoreADS || criteria->StartOnIdle ||
-         (criteria->UseSpeedLimit && criteria->SpeedLimit != 0));
+    return criteria.CopyAttrs || criteria.CopySecurity || criteria.IgnoreADS || criteria.StartOnIdle ||
+           (criteria.UseSpeedLimit && criteria.SpeedLimit != 0);
 }
 
 // Keep the original confirmation for a destination without persistent
@@ -334,8 +370,6 @@ static bool SavedUnicodeCopyRequiresWorker()
 static bool ConfirmUnicodeCopySecurity(HWND window, const std::wstring& directory,
                                        bool& copySecurity)
 {
-    const CCriteriaData* criteria = CopyMoveOptions.Get();
-    copySecurity = criteria != NULL && criteria->CopySecurity;
     if (!copySecurity)
         return true;
 
@@ -394,7 +428,7 @@ BOOL CFilesWindow::TryUnicodeMultiFileTransfer(CActionType type, CFilesWindow* t
     constexpr ULONGLONG MaxSynchronousBytes = 16ULL * 1024 * 1024;
     if (selectedCount < 2)
         return FALSE;
-    bool useWorker = selectedCount > MaxSynchronousItems;
+    bool useWorker = false;
 
     std::vector<int> indexes(static_cast<std::size_t>(selectedCount));
     if (GetSelItems(selectedCount, indexes.data()) != selectedCount)
@@ -428,6 +462,11 @@ BOOL CFilesWindow::TryUnicodeMultiFileTransfer(CActionType type, CFilesWindow* t
         (targetAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0 ||
         (targetAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
         return FALSE;
+
+    UnicodeTransferCriteria filters;
+    if (!filters.Prepare(HWindow, L"Unicode batch transfer"))
+        return TRUE;
+    CCriteriaData& criteria = filters.Options;
 
     struct Transfer
     {
@@ -502,12 +541,15 @@ BOOL CFilesWindow::TryUnicodeMultiFileTransfer(CActionType type, CFilesWindow* t
                 item.source, item.sourceIdentity, error))
             return FALSE;
 
+        if (!filters.Matches(item.original, attributes))
+            continue;
+
         const ULONGLONG bytes =
             (static_cast<ULONGLONG>(attributes.nFileSizeHigh) << 32) |
             attributes.nFileSizeLow;
         if (!useWorker)
         {
-            if (bytes > MaxSynchronousBytes - totalBytes)
+            if (transfers.size() >= MaxSynchronousItems || bytes > MaxSynchronousBytes - totalBytes)
                 useWorker = true;
             else
                 totalBytes += bytes;
@@ -521,13 +563,17 @@ BOOL CFilesWindow::TryUnicodeMultiFileTransfer(CActionType type, CFilesWindow* t
         transfers.push_back(std::move(item));
     }
 
-    if (type == atCopy && RefuseUnicodeFileCopyWithSavedFilters(HWindow, L"Unicode batch transfer"))
+    if (transfers.empty())
+    {
+        MessageBoxW(HWindow, L"No selected files match the saved transfer filters.",
+                    L"Unicode batch transfer", MB_OK | MB_ICONINFORMATION);
         return TRUE;
+    }
 
-    bool copySecurity = false;
+    bool copySecurity = criteria.CopySecurity != FALSE;
     if (type == atCopy && !ConfirmUnicodeCopySecurity(HWindow, targetDirectoryExtended, copySecurity))
         return TRUE;
-    const bool copyOptionsNeedWorker = type == atCopy && SavedUnicodeCopyRequiresWorker();
+    const bool copyOptionsNeedWorker = type == atCopy && SavedUnicodeCopyRequiresWorker(criteria);
     const bool protectCopyTarget = copyOptionsNeedWorker && !useWorker;
     useWorker = useWorker || copyOptionsNeedWorker;
 
@@ -605,6 +651,12 @@ BOOL CFilesWindow::TryUnicodeMultiFileTransfer(CActionType type, CFilesWindow* t
                         L"Unicode batch transfer", MB_OK | MB_ICONWARNING);
             return TRUE;
         }
+        if (!filters.Matches(item.original, attributes))
+        {
+            MessageBoxW(HWindow, L"A selected file no longer matches the saved transfer filters. "
+                        L"No files were transferred.", L"Unicode batch transfer", MB_OK | MB_ICONWARNING);
+            return TRUE;
+        }
         const ULONGLONG checkedBytes =
             (static_cast<ULONGLONG>(attributes.nFileSizeHigh) << 32) |
             attributes.nFileSizeLow;
@@ -639,19 +691,8 @@ BOOL CFilesWindow::TryUnicodeMultiFileTransfer(CActionType type, CFilesWindow* t
         // Their source identities are revalidated when opened by the worker.
         try
         {
-            CCriteriaData criteria;
-            if (CopyMoveOptions.Get() != NULL)
-                criteria = *CopyMoveOptions.Get();
-            if (criteria.UseMasks || criteria.UseAdvanced)
-            {
-                MessageBoxW(HWindow, L"The saved transfer filters still require "
-                    L"the legacy name engine. No files were changed.",
-                    L"Unicode batch transfer", MB_OK | MB_ICONWARNING);
-                return TRUE;
-            }
-
             std::unique_ptr<COperations, decltype(&FreeScript)> script(
-                new COperations(selectedCount, 16, NULL, NULL, NULL), FreeScript);
+                new COperations(static_cast<int>(transfers.size()), 16, NULL, NULL, NULL), FreeScript);
             if (script == NULL)
                 throw std::bad_alloc();
             script->CopyAttrs = criteria.CopyAttrs;
@@ -668,7 +709,7 @@ BOOL CFilesWindow::TryUnicodeMultiFileTransfer(CActionType type, CFilesWindow* t
                         script.get(), item.source, item.destination,
                         item.attributes, type == atMove ? FALSE : criteria.IgnoreADS,
                         error, type == atMove,
-                        &item.sourceIdentity, protectCopyTarget))
+                        &item.sourceIdentity, type == atCopy))
                 {
                     MessageBoxW(HWindow, GetErrorTextW(error),
                         L"Unicode batch transfer", MB_OK | MB_ICONWARNING);
@@ -868,8 +909,12 @@ BOOL CFilesWindow::TryUnicodeSingleFileTransfer(CActionType type, CFilesWindow* 
     const ULONGLONG fileSize =
         (static_cast<ULONGLONG>(attributes.nFileSizeHigh) << 32) |
         attributes.nFileSizeLow;
+    UnicodeTransferCriteria filters;
+    if (!filters.Prepare(HWindow, L"Unicode transfer"))
+        return TRUE;
+    CCriteriaData& criteria = filters.Options;
     const bool useWorker = type == atCopy && fileSize > MaxSynchronousTransferBytes;
-    const bool protectCopyTarget = !useWorker && type == atCopy && SavedUnicodeCopyRequiresWorker();
+    const bool protectCopyTarget = !useWorker && type == atCopy && SavedUnicodeCopyRequiresWorker(criteria);
     const bool largeMoveMayNeedWorker =
         type == atMove && fileSize > MaxSynchronousTransferBytes;
     // A same-volume F6 move is a metadata rename, not a byte copy. The
@@ -883,9 +928,13 @@ BOOL CFilesWindow::TryUnicodeSingleFileTransfer(CActionType type, CFilesWindow* 
         resolvedName != originalName)
         return FALSE;
 
-    if (type == atCopy && RefuseUnicodeFileCopyWithSavedFilters(HWindow, L"Unicode copy"))
+    if (!filters.Matches(originalName, attributes))
+    {
+        MessageBoxW(HWindow, L"The selected file does not match the saved transfer filters.",
+                    L"Unicode transfer", MB_OK | MB_ICONINFORMATION);
         return TRUE;
-    bool copySecurity = false;
+    }
+    bool copySecurity = criteria.CopySecurity != FALSE;
     if (type == atCopy && !ConfirmUnicodeCopySecurity(HWindow, wideTargetDirectory, copySecurity))
         return TRUE;
 
@@ -957,19 +1006,17 @@ BOOL CFilesWindow::TryUnicodeSingleFileTransfer(CActionType type, CFilesWindow* 
         return TRUE;
     }
 
+    if (!filters.Matches(originalName, currentAttributes))
+    {
+        MessageBoxW(HWindow, L"The selected file no longer matches the saved transfer filters. "
+                    L"No files were changed.", L"Unicode transfer", MB_OK | MB_ICONWARNING);
+        return TRUE;
+    }
+
     const auto startWideWorker = [&]() -> BOOL
     {
         try
         {
-            CCriteriaData criteria;
-            if (CopyMoveOptions.Get() != NULL)
-                criteria = *CopyMoveOptions.Get();
-            if (criteria.UseMasks || criteria.UseAdvanced)
-            {
-                MessageBoxW(HWindow, L"The saved transfer filters still require the legacy name engine. "
-                    L"No files were changed.", L"Unicode transfer", MB_OK | MB_ICONWARNING);
-                return TRUE;
-            }
             std::unique_ptr<COperations, decltype(&FreeScript)> script(
                 new COperations(1, 1, NULL, NULL, NULL), FreeScript);
             if (script == NULL)

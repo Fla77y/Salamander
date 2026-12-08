@@ -10,15 +10,18 @@
 
 namespace Salamander
 {
-// The original Find mask syntax, compiled once from the UTF-16 Named edit.
+// Original mask-group syntax, compiled once from the UTF-16 Named edit
+// or from an existing transfer mask group.
 // No normalization is applied to the mask or to enumerated disk names.
 class LegacyFindMasks
 {
 public:
-    bool Prepare(std::wstring_view text, size_t& errorOffset, bool expandBareWords = true)
+    bool Prepare(std::wstring_view text, size_t& errorOffset, bool expandBareWords = true,
+                 bool extendedMode = false)
     {
         Include.clear();
         Exclude.clear();
+        ExtendedMode = extendedMode;
         auto* group = &Include;
         std::wstring token;
         size_t separator = std::wstring_view::npos;
@@ -75,7 +78,7 @@ public:
         return true;
     }
 
-    bool PrepareAnsiGroup(const char* text)
+    bool PrepareAnsiGroup(const char* text, bool extendedMode = false)
     {
         const int units = MultiByteToWideChar(CP_ACP, MB_ERR_INVALID_CHARS, text, -1, NULL, 0);
         if (units <= 0)
@@ -85,7 +88,7 @@ public:
             return false;
         wide.pop_back();
         size_t errorOffset;
-        return Prepare(wide, errorOffset, false);
+        return Prepare(wide, errorOffset, false, extendedMode);
     }
 
     bool Matches(std::wstring_view name) const
@@ -118,7 +121,7 @@ private:
 
     // Retry from the last asterisk. Retry positions and '?' advance by a
     // complete UTF-16 character, including supplementary characters.
-    static bool MatchesOne(std::wstring_view name, std::wstring_view mask)
+    bool MatchesOne(std::wstring_view name, std::wstring_view mask) const
     {
         size_t n = 0;
         size_t m = 0;
@@ -137,6 +140,7 @@ private:
                 const int nameUnits = CharacterLength(name, n);
                 const int maskUnits = CharacterLength(mask, m);
                 if (mask[m] == L'?' ||
+                    (ExtendedMode && mask[m] == L'#' && name[n] >= L'0' && name[n] <= L'9') ||
                     (nameUnits == maskUnits &&
                      ((name[n] == mask[m] && nameUnits == 1) ||
                       CompareStringOrdinal(name.data() + n, nameUnits, mask.data() + m, maskUnits, TRUE) == CSTR_EQUAL)))
@@ -155,6 +159,7 @@ private:
         return mask.find_first_not_of(L'*', m) == std::wstring_view::npos;
     }
 
+    bool ExtendedMode = false;
     std::vector<std::wstring> Include;
     std::vector<std::wstring> Exclude;
 };
