@@ -64,15 +64,23 @@ protected:
 // CImgPropDialog
 //
 
+namespace pictview::wic { struct DecodedImage; }
+
 class CImgPropDialog : public CCommonDialog
 {
 protected:
     const PVImageInfo* PVII;
     const char* Comment;
     int nFrames;
+    const pictview::wic::DecodedImage* WicImage = nullptr;
+    UINT WicPage = 0, WicPageCount = 0;
+    bool WicAnimated = false, WicFileSource = false;
 
 public:
     CImgPropDialog(HWND hParent, const PVImageInfo* pvii, const char* comment, int frames);
+    CImgPropDialog(HWND hParent, const pictview::wic::DecodedImage& image, UINT page,
+                   UINT pageCount, bool animated, bool fileSource);
+    INT_PTR Execute();
 
 protected:
     virtual INT_PTR DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam);

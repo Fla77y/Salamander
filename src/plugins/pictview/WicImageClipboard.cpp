@@ -95,6 +95,12 @@ HRESULT ParseClipboardDib(const void* data, std::size_t size,
         next.height = height;
         next.stride = static_cast<UINT>(outputStride);
         next.sourceColors = {16777216, header.biBitCount, false};
+        next.source.uncompressed = true;
+        if (header.biXPelsPerMeter > 0 && header.biYPelsPerMeter > 0)
+        {
+            next.source.dpiX = static_cast<UINT>((static_cast<std::uint64_t>(header.biXPelsPerMeter) * 254 + 5000) / 10000);
+            next.source.dpiY = static_cast<UINT>((static_cast<std::uint64_t>(header.biYPelsPerMeter) * 254 + 5000) / 10000);
+        }
         next.bgra.resize(static_cast<std::size_t>(outputBytes));
         for (UINT y = 0; y < height; ++y)
         {

@@ -1526,6 +1526,27 @@ void ShowHistogram(HWND hwnd, WindowState& state) noexcept
         ArmAnimation(hwnd, state);
 }
 
+// Display the existing image-properties dialog using the decoded frame.
+// Keep the borrowed image stable throughout the modal loop, including GIFs.
+void ShowProperties(HWND hwnd, WindowState& state) noexcept
+{
+    if (!state.readInputPolicy || state.fileDialogActive || !state.image.width)
+        return;
+    const auto policy = state.readInputPolicy();
+    if (!policy.showProperties)
+        return;
+    state.fileDialogActive = true;
+    HidePipette(state);
+    if (state.draggingImage)
+        EndImageDrag(hwnd, state);
+    DisarmAnimation(hwnd, state);
+    policy.showProperties(hwnd, state.image, state.frame, state.frameCount,
+                          state.frameDelayMs != 0 && state.frameCount > 1, state.hasFileSource);
+    state.fileDialogActive = false;
+    if (IsWindow(hwnd))
+        ArmAnimation(hwnd, state);
+}
+
 // Use the original localized zoom/page dialogs through the plugin policy.
 // A nested dialog may dispatch close/configuration messages, but cannot
 // navigate or mutate the current frame through queued input or animation.
@@ -2081,6 +2102,12 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                 [[fallthrough]];
             case VK_OEM_PLUS:
                 StepZoom(hwnd, *state, true);
+                return 0;
+            case VK_F3:
+            case 'I':
+                if (GetKeyState(VK_CONTROL) >= 0 && GetKeyState(VK_SHIFT) >= 0 &&
+                    (lParam & (1L << 30)) == 0)
+                    ShowProperties(hwnd, *state);
                 return 0;
             case VK_MULTIPLY:
             case 'M':

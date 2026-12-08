@@ -14,7 +14,10 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cmath>
+#include <cwchar>
 #include <limits>
+#include <iterator>
 #include <new>
 #include <utility>
 
@@ -53,16 +56,20 @@ ImageColorDescription DescribeSourceColors(IWICImagingFactory& factory,
             SUCCEEDED(source.CopyPalette(palette.Get())))
             palette->GetColorCount(&result.colorCount);
     }
-    else if (format == GUID_WICPixelFormatBlackWhite)
-        result.colorCount = 2;
-    else if (format == GUID_WICPixelFormat2bppGray)
-        result.colorCount = 4;
-    else if (format == GUID_WICPixelFormat4bppGray)
-        result.colorCount = 16;
-    else if (format == GUID_WICPixelFormat8bppGray)
-        result.colorCount = 256;
-    else if (format == GUID_WICPixelFormat16bppGray)
-        result.colorCount = 65536;
+    else if (format == GUID_WICPixelFormatBlackWhite ||
+             format == GUID_WICPixelFormat2bppGray ||
+             format == GUID_WICPixelFormat4bppGray ||
+             format == GUID_WICPixelFormat8bppGray ||
+             format == GUID_WICPixelFormat16bppGray)
+    {
+        result.grayscale = true;
+        const UINT bits = format == GUID_WICPixelFormatBlackWhite ? 1 :
+            format == GUID_WICPixelFormat2bppGray ? 2 :
+            format == GUID_WICPixelFormat4bppGray ? 4 :
+            format == GUID_WICPixelFormat8bppGray ? 8 : 16;
+        result.bitsPerPixel = bits;
+        result.colorCount = 1U << bits;
+    }
     else if (format == GUID_WICPixelFormat16bppBGR555 ||
              format == GUID_WICPixelFormat16bppBGRA5551)
         result.colorCount = 32768;
@@ -91,6 +98,150 @@ bool ReadExifUnsigned(IWICMetadataQueryReader& reader, const wchar_t* name, UINT
         result = value.vt == VT_UI2 ? value.uiVal : value.ulVal;
     PropVariantClear(&value);
     return valid;
+}
+
+// Read optional source properties while the actual decoder/frame is alive.
+// The separately observed file length is a read-only snapshot of the exact
+// UTF-16 pathname, not a guarantee against concurrent external replacement.
+void ObserveFileSize(const wchar_t* path, ImageSourceDescription& result) noexcept
+{
+    HANDLE file = CreateFileW(path, FILE_READ_ATTRIBUTES,
+                              FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                              nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+        return;
+    LARGE_INTEGER size{};
+    if (GetFileSizeEx(file, &size) && size.QuadPart >= 0)
+    {
+        result.fileSizeKnown = true;
+        result.fileBytes = static_cast<std::uint64_t>(size.QuadPart);
+    }
+    CloseHandle(file);
+}
+
+template <std::size_t N>
+void CopyProperty(wchar_t (&destination)[N], const wchar_t* value) noexcept
+{
+    if (!value)
+        return;
+    const auto length = wcsnlen_s(value, N);
+    if (length < N)
+        std::copy_n(value, length + 1, destination);
+}
+
+UINT PropertyDpi(double value) noexcept
+{
+    if (!std::isfinite(value) || value < 0.5 ||
+        value > static_cast<double>((std::numeric_limits<UINT>::max)()) - 0.5)
+        return 0;
+    return static_cast<UINT>(value + 0.5);
+}
+
+bool ReadImageComment(IWICMetadataQueryReader& reader, const wchar_t* name,
+                      ImageSourceDescription& result) noexcept
+{
+    PROPVARIANT value{};
+    if (SUCCEEDED(reader.GetMetadataByName(name, &value)))
+    {
+        if (value.vt == VT_LPWSTR)
+            CopyProperty(result.comment, value.pwszVal);
+        else if (value.vt == VT_LPSTR && value.pszVal)
+        {
+            // Legacy EXIF descriptions can be ASCII. Do not guess the
+            // encoding of arbitrary non-ASCII byte-valued metadata.
+            std::size_t length = 0;
+            while (length < std::size(result.comment) && value.pszVal[length] &&
+                   static_cast<unsigned char>(value.pszVal[length]) < 128)
+                ++length;
+            if (length < std::size(result.comment) && !value.pszVal[length])
+                for (std::size_t i = 0; i <= length; ++i)
+                    result.comment[i] = static_cast<wchar_t>(value.pszVal[i]);
+        }
+    }
+    PropVariantClear(&value);
+    return result.comment[0] != 0;
+}
+
+ImageSourceDescription DescribeImageSource(IWICBitmapDecoder& decoder,
+                                           IWICBitmapFrameDecode& frame) noexcept
+{
+    using Microsoft::WRL::ComPtr;
+    ImageSourceDescription result;
+    double x = 0, y = 0;
+    if (SUCCEEDED(frame.GetResolution(&x, &y)))
+    {
+        result.dpiX = PropertyDpi(x);
+        result.dpiY = PropertyDpi(y);
+    }
+    GUID format{};
+    if (SUCCEEDED(decoder.GetContainerFormat(&format)))
+    {
+        if (format == GUID_ContainerFormatBmp)
+            CopyProperty(result.format, L"BMP");
+        else if (format == GUID_ContainerFormatJpeg)
+        {
+            CopyProperty(result.format, L"JPEG");
+            CopyProperty(result.compression, L"JPEG");
+        }
+        else if (format == GUID_ContainerFormatPng)
+        {
+            CopyProperty(result.format, L"PNG");
+            CopyProperty(result.compression, L"Deflate");
+        }
+        else if (format == GUID_ContainerFormatGif)
+        {
+            CopyProperty(result.format, L"GIF");
+            CopyProperty(result.compression, L"LZW");
+        }
+        else if (format == GUID_ContainerFormatTiff)
+            CopyProperty(result.format, L"TIFF");
+        else if (format == GUID_ContainerFormatIco)
+            CopyProperty(result.format, L"ICO");
+        else if (format == GUID_ContainerFormatWmp)
+            CopyProperty(result.format, L"JPEG XR");
+    }
+    if (!result.format[0])
+    {
+        ComPtr<IWICBitmapDecoderInfo> info;
+        UINT length = 0;
+        if (SUCCEEDED(decoder.GetDecoderInfo(info.GetAddressOf())) &&
+            FAILED(info->GetFriendlyName(static_cast<UINT>(std::size(result.format)),
+                                        result.format, &length)))
+            result.format[0] = 0;
+    }
+    ComPtr<IWICMetadataQueryReader> reader;
+    if (SUCCEEDED(frame.GetMetadataQueryReader(reader.GetAddressOf())))
+    {
+        if (format == GUID_ContainerFormatTiff)
+        {
+            UINT compression = 0;
+            if (ReadExifUnsigned(*reader.Get(), L"/ifd/{ushort=259}", compression))
+            {
+                switch (compression)
+                {
+                case 1: result.uncompressed = true; break;
+                case 2: CopyProperty(result.compression, L"CCITT RLE"); break;
+                case 3: CopyProperty(result.compression, L"CCITT T.4"); break;
+                case 4: CopyProperty(result.compression, L"CCITT T.6"); break;
+                case 5: CopyProperty(result.compression, L"LZW"); break;
+                case 6: case 7: CopyProperty(result.compression, L"JPEG"); break;
+                case 8: case 32946: CopyProperty(result.compression, L"Deflate"); break;
+                case 32773: CopyProperty(result.compression, L"PackBits"); break;
+                default: break;
+                }
+            }
+            ReadImageComment(*reader.Get(), L"/ifd/{ushort=270}", result);
+        }
+        else if (format == GUID_ContainerFormatJpeg)
+        {
+            if (!ReadImageComment(*reader.Get(), L"/com/Text", result))
+                ReadImageComment(*reader.Get(), L"/app1/ifd/{ushort=270}", result);
+        }
+        else if (format == GUID_ContainerFormatPng)
+            ReadImageComment(*reader.Get(), L"/tEXt/{str=Comment}", result);
+    }
+    result.format[std::size(result.format) - 1] = 0;
+    return result;
 }
 
 WICBitmapTransformOptions GetExifOrientation(IWICBitmapDecoder& decoder,
@@ -220,7 +371,7 @@ struct GifCanvasCursor
 HRESULT DecodeGifCanvas(IWICImagingFactory& factory, IWICBitmapDecoder& decoder,
                         UINT target, std::uint64_t maxPixels, DecodedImage& output,
                         ThumbnailCancel cancel, void* context, UINT* delayMs,
-                        GifCanvasCursor* cursor = nullptr)
+                        GifCanvasCursor* cursor = nullptr, bool describe = true)
 {
     using Microsoft::WRL::ComPtr;
     constexpr HRESULT cancellation = HRESULT_FROM_WIN32(ERROR_CANCELLED);
@@ -313,6 +464,8 @@ HRESULT DecodeGifCanvas(IWICImagingFactory& factory, IWICBitmapDecoder& decoder,
             // receives a bounded default instead of a busy animation loop.
             targetDelay = delay == 0 || delay > 65535 ? 100 : delay * 10;
             canvas.sourceColors = DescribeSourceColors(factory, *frame.Get());
+            if (describe)
+                canvas.source = DescribeImageSource(decoder, *frame.Get());
         }
 
         if (cancelled())
@@ -466,9 +619,15 @@ HRESULT Decode(const wchar_t* path, UINT frameIndex, DecodedImage& image, UINT* 
         container == GUID_ContainerFormatGif)
     {
         hr = DecodeGifCanvas(*factory.Get(), *decoder.Get(), frameIndex, maxPixels,
-                             image, cancel, context, count > 1 ? frameDelayMs : nullptr);
-        if (SUCCEEDED(hr) && frameCount)
-            *frameCount = count;
+                             image, cancel, context, count > 1 ? frameDelayMs : nullptr,
+                             nullptr, !embedded);
+        if (SUCCEEDED(hr))
+        {
+            if (!embedded)
+                ObserveFileSize(path, image.source);
+            if (frameCount)
+                *frameCount = count;
+        }
         return hr;
     }
     IWICBitmapSource* source = thumbnail ? thumbnail.Get() : frame.Get();
@@ -516,6 +675,7 @@ HRESULT Decode(const wchar_t* path, UINT frameIndex, DecodedImage& image, UINT* 
         return cancellation;
 
     Microsoft::WRL::ComPtr<IWICBitmapFlipRotator> rotated;
+    bool swapResolution = false;
     if (autoRotate)
     {
         const auto orientation = GetExifOrientation(*decoder.Get(), *frame.Get(), width, height);
@@ -524,6 +684,8 @@ HRESULT Decode(const wchar_t* path, UINT frameIndex, DecodedImage& image, UINT* 
             hr = factory->CreateBitmapFlipRotator(rotated.GetAddressOf());
             if (FAILED(hr))
                 return hr;
+            const auto quarterTurns = static_cast<unsigned>(orientation) & 3U;
+            swapResolution = quarterTurns == 1 || quarterTurns == 3;
             hr = rotated->Initialize(decodedSource, orientation);
             if (FAILED(hr))
                 return hr;
@@ -551,7 +713,13 @@ HRESULT Decode(const wchar_t* path, UINT frameIndex, DecodedImage& image, UINT* 
     // Keep thumbnail cancellation semantics: no extra source metadata
     // calls are necessary for the thumbnail-only pixel consumer.
     if (!embedded)
+    {
         decoded.sourceColors = DescribeSourceColors(*factory.Get(), *source);
+        decoded.source = DescribeImageSource(*decoder.Get(), *frame.Get());
+        if (swapResolution)
+            std::swap(decoded.source.dpiX, decoded.source.dpiY);
+        ObserveFileSize(path, decoded.source);
+    }
 
     if (cancel)
     {
@@ -598,6 +766,7 @@ struct GifFrameSequence::Impl
     Microsoft::WRL::ComPtr<IWICImagingFactory> factory;
     Microsoft::WRL::ComPtr<IWICBitmapDecoder> decoder;
     UINT count = 0;
+    ImageSourceDescription fileInfo;
     GifCanvasCursor cursor;
 };
 
@@ -643,6 +812,7 @@ HRESULT GifFrameSequence::Open(const wchar_t* path) noexcept
             return hr;
         if (candidate->count < 2)
             return S_FALSE;
+        ObserveFileSize(path, candidate->fileInfo);
         impl_ = std::move(candidate);
         return S_OK;
     }
@@ -670,7 +840,11 @@ HRESULT GifFrameSequence::ReadFrame(UINT index, DecodedImage& output,
             index, (std::numeric_limits<std::uint64_t>::max)(), output,
             nullptr, nullptr, &delayMs, &impl_->cursor);
         if (SUCCEEDED(hr))
+        {
             count = impl_->count;
+            output.source.fileBytes = impl_->fileInfo.fileBytes;
+            output.source.fileSizeKnown = impl_->fileInfo.fileSizeKnown;
+        }
         return hr;
     }
     catch (const std::bad_alloc&)

@@ -172,6 +172,13 @@ bool FormatWicPipette(bool hexadecimal, bool inImage, LONG x, LONG y,
 
 void ShowWicHistogram(HWND owner, DWORD (*data)[256], HWND* activeWindow) noexcept;
 
+void ShowWicProperties(HWND owner, const pictview::wic::DecodedImage& image, UINT page,
+                       UINT pageCount, bool animated, bool fileSource) noexcept
+{
+    try { CImgPropDialog(owner, image, page, pageCount, animated, fileSource).Execute(); }
+    catch (...) {}
+}
+
 bool ChooseWicZoom(HWND owner, int* zoom) noexcept
 {
     try { return CZoomDialog(owner, zoom).Execute() == IDOK; }
@@ -198,7 +205,7 @@ pictview::wic::NativeViewerInputPolicy ReadWicInputPolicy() noexcept
             IDC_SELECT, IDS_TITLE, IDS_TITLE_MULTI, IDS_PLUGINNAME, IDS_NCOLORS_CMYK,
             IDS_CLIPBOARD_TITLE, FormatWicColorCount,
             IDC_PIPETA, TIP_WINDOW_CLASSNAME, (options & kPipetteHex) != 0, FormatWicPipette,
-            ShowWicHistogram, WM_USER_SETTINGCHANGE, ChooseWicZoom, ChooseWicPage};
+            ShowWicHistogram, WM_USER_SETTINGCHANGE, ChooseWicZoom, ChooseWicPage, ShowWicProperties};
 }
 
 void PublishWicOptions() noexcept

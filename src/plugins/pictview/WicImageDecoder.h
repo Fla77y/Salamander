@@ -17,6 +17,21 @@ struct ImageColorDescription
     UINT colorCount = 0;
     UINT bitsPerPixel = 0;
     bool cmyk = false;
+    bool grayscale = false;
+};
+
+// Optional source information for the original properties dialog. Unknown
+// fields remain empty/zero; they never affect success of pixel decoding.
+// Fixed-size fields keep GIF canvas snapshots and image transformations cheap.
+struct ImageSourceDescription
+{
+    wchar_t format[128]{};
+    wchar_t compression[64]{};
+    wchar_t comment[1024]{};
+    UINT dpiX = 0, dpiY = 0;
+    std::uint64_t fileBytes = 0;
+    bool fileSizeKnown = false;
+    bool uncompressed = false;
 };
 
 // Top-down, unpremultiplied 32-bit BGRA pixels. Each row contains stride bytes.
@@ -28,6 +43,7 @@ struct DecodedImage
     UINT stride = 0;
     std::vector<std::uint8_t> bgra;
     ImageColorDescription sourceColors;
+    ImageSourceDescription source;
 };
 
 // Decode the first frame using the OS-provided Windows Imaging Component.

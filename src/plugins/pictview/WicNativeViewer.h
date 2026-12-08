@@ -9,6 +9,7 @@
 
 namespace pictview::wic
 {
+struct DecodedImage;
 // Convert a legacy plug-in SDK path to UTF-16 without code-page best-fit.
 // The original ANSI API cannot represent arbitrary UTF-16 names. Reject
 // invalid or non-round-trippable input rather than guessing an alias.
@@ -73,6 +74,8 @@ struct NativeViewerInputPolicy
     UINT histogramSettingsMessage = 0;
     bool (*chooseZoom)(HWND owner, int* zoom) noexcept = nullptr;
     bool (*choosePage)(HWND owner, DWORD* page, DWORD pageCount) noexcept = nullptr;
+    void (*showProperties)(HWND owner, const DecodedImage& image, UINT page,
+                           UINT pageCount, bool animated, bool fileSource) noexcept = nullptr;
 };
 using ViewerInputPolicyProvider = NativeViewerInputPolicy (*)() noexcept;
 

@@ -87,6 +87,8 @@ HRESULT TransformImage(DecodedImage& image, ImageTransform transform) noexcept
         image.height = destHeight;
         image.stride = static_cast<UINT>(destStride);
         image.bgra.swap(next);
+        if (rotation)
+            std::swap(image.source.dpiX, image.source.dpiY);
         return S_OK;
     }
     catch (const std::bad_alloc&)
@@ -121,6 +123,7 @@ HRESULT CopyImageRegion(const DecodedImage& source, const RECT& region,
         next.height = static_cast<UINT>(region.bottom - region.top);
         next.stride = next.width * 4;
         next.sourceColors = source.sourceColors;
+        next.source = source.source;
         next.bgra.resize(static_cast<std::size_t>(next.stride) * next.height);
         for (UINT y = 0; y < next.height; ++y)
         {

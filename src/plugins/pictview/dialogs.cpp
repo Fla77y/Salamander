@@ -13,6 +13,7 @@
 #include "exif/exif.h"
 #include "exif/libexif/exif-tag.h"
 #include "utils.h"
+#include "WicImageDecoder.h"
 
 // Enforces ANSI variant
 #define ListView_SetItemTextA(hwndLV, i, iSubItem_, pszText_) \
@@ -156,6 +157,125 @@ CImgPropDialog::CImgPropDialog(HWND hParent, const PVImageInfo* pvii, const char
     nFrames = frames;
 }
 
+CImgPropDialog::CImgPropDialog(HWND hParent, const pictview::wic::DecodedImage& image,
+                               UINT page, UINT pageCount, bool animated, bool fileSource)
+    : CCommonDialog(HLanguage, DLG_IMGPROP, DLG_IMGPROP, hParent),
+      PVII(nullptr), Comment(nullptr), nFrames(0), WicImage(&image),
+      WicPage(page), WicPageCount(pageCount), WicAnimated(animated), WicFileSource(fileSource)
+{
+}
+
+INT_PTR CImgPropDialog::Execute()
+{
+    if (!WicImage)
+        return CDialog::Execute();
+    // Use the identical localized template, but create Unicode controls so
+    // metadata text does not pass through the process ANSI code page.
+    Modal = TRUE;
+    return DialogBoxParamW(Modul, MAKEINTRESOURCEW(ResID), Parent,
+                           CDialog::CDialogProc, reinterpret_cast<LPARAM>(this));
+}
+
+namespace
+{
+std::wstring WicPropertyString(UINT id)
+{
+    LPWSTR text = nullptr;
+    const int size = LoadStringW(HLanguage, id, reinterpret_cast<LPWSTR>(&text), 0);
+    return size > 0 && text ? std::wstring(text, static_cast<std::size_t>(size)) : std::wstring{};
+}
+
+// Resource templates use decimal placeholders. Do not pass an unchecked
+// 64-bit value to a legacy 32-bit printf resource format.
+bool ReplaceWicPropertyNumber(std::wstring& format, std::uint64_t value)
+{
+    for (std::size_t i = 0; i + 1 < format.size(); ++i)
+    {
+        if (format[i] != L'%')
+            continue;
+        if (format[i + 1] == L'%') { ++i; continue; }
+        if (format[i + 1] != L'd' && format[i + 1] != L'i' && format[i + 1] != L'u')
+            return false;
+        format.replace(i, 2, std::to_wstring(value));
+        return true;
+    }
+    return false;
+}
+
+std::wstring WicPropertyQuantity(UINT id, std::uint64_t value)
+{
+    const CQuadWord count(static_cast<DWORD>(value), static_cast<DWORD>(value >> 32));
+    char format[128]{};
+    const int length = SalamanderGeneral->ExpandPluralString(format, SizeOf(format), LoadStr(id), 1, &count);
+    wchar_t wide[128]{};
+    if (length > 0 && length < static_cast<int>(SizeOf(format)) &&
+        MultiByteToWideChar(CP_ACP, MB_ERR_INVALID_CHARS, format, -1, wide, SizeOf(wide)) > 0)
+    {
+        std::wstring result(wide);
+        if (ReplaceWicPropertyNumber(result, value))
+            return result;
+    }
+    return std::to_wstring(value);
+}
+
+void FillWicImageProperties(HWND dialog, const pictview::wic::DecodedImage& image,
+                            UINT page, UINT pageCount, bool animated, bool fileSource)
+{
+    const auto unknown = WicPropertyString(IDS_UNKNOWN);
+    const auto set = [&](int id, const std::wstring& text) {
+        SetDlgItemTextW(dialog, id, text.c_str());
+    };
+    if (animated)
+    {
+        set(IDC_IMGPROP_PAGENUM_LBL, WicPropertyString(IDS_FRAMES));
+        set(IDC_IMGPROP_PAGENUM, std::to_wstring(pageCount));
+    }
+    else
+    {
+        auto pages = WicPropertyString(IDS_OF);
+        if (!ReplaceWicPropertyNumber(pages, static_cast<std::uint64_t>(page) + 1) ||
+            !ReplaceWicPropertyNumber(pages, pageCount))
+            pages = std::to_wstring(static_cast<std::uint64_t>(page) + 1) + L" / " + std::to_wstring(pageCount);
+        set(IDC_IMGPROP_PAGENUM, pages);
+    }
+    set(IDC_IMGPROP_WIDTH, WicPropertyQuantity(IDS_PIXELS, image.width));
+    set(IDC_IMGPROP_HEIGHT, WicPropertyQuantity(IDS_PIXELS, image.height));
+    const auto& colors = image.sourceColors;
+    std::wstring colorText;
+    if (colors.cmyk)
+        colorText = L"CMYK";
+    else if (colors.grayscale && colors.bitsPerPixel)
+    {
+        colorText = WicPropertyString(IDS_IMGPROP_GRAY_NBIT);
+        if (!ReplaceWicPropertyNumber(colorText, colors.bitsPerPixel))
+            colorText = std::to_wstring(colors.bitsPerPixel) + L" bpp";
+    }
+    else if (colors.colorCount == 32768 && colors.bitsPerPixel == 16)
+        colorText = L"HiColor 15Bit";
+    else if (colors.colorCount == 65536 && colors.bitsPerPixel == 16)
+        colorText = L"HiColor 16Bit";
+    else if (colors.colorCount == 16777216 && colors.bitsPerPixel)
+        colorText = L"TrueColor " + std::to_wstring(colors.bitsPerPixel) + L"Bit";
+    else if (colors.colorCount)
+        colorText = std::to_wstring(colors.colorCount);
+    else if (colors.bitsPerPixel)
+        colorText = std::to_wstring(colors.bitsPerPixel) + L" bpp";
+    set(IDC_IMGPROP_COLORS, colorText.empty() ? unknown : colorText);
+    // The WIC memory representation is normalized BGRA. Do not fabricate
+    // a source stride from color depth, especially for paletted or tiled data.
+    set(IDC_IMGPROP_SIZE, WicPropertyQuantity(IDS_BYTES, image.bgra.size()));
+    set(IDC_IMGPROP_FSIZE, fileSource && image.source.fileSizeKnown ?
+        WicPropertyQuantity(IDS_BYTES, image.source.fileBytes) : unknown);
+    set(IDC_IMGPROP_DPI, image.source.dpiX && image.source.dpiY ?
+        std::to_wstring(image.source.dpiX) + L"x" + std::to_wstring(image.source.dpiY) : unknown);
+    set(IDC_IMGPROP_FMT, fileSource ? (image.source.format[0] ? image.source.format : unknown) :
+        WicPropertyString(IDS_CLIPBOARD_TITLE));
+    set(IDC_IMGPROP_COMPR, image.source.uncompressed ? WicPropertyString(IDS_DLL + 57) :
+        (image.source.compression[0] ? std::wstring(image.source.compression) : unknown));
+    SetDlgItemTextW(dialog, IDC_IMGPROP_COMMENT, image.source.comment);
+}
+}
+
 INT_PTR
 CImgPropDialog::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
@@ -164,6 +284,19 @@ CImgPropDialog::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
     {
     case WM_INITDIALOG:
     {
+        if (WicImage)
+        {
+            try
+            {
+                FillWicImageProperties(HWindow, *WicImage, WicPage, WicPageCount,
+                                       WicAnimated, WicFileSource);
+            }
+            catch (...)
+            {
+                // No exception may escape the dialog procedure.
+            }
+            break;
+        }
         TCHAR buffer[96];
         const TCHAR* s;
         TCHAR fmt[32];
