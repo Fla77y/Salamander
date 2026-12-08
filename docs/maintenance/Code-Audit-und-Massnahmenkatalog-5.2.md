@@ -170,6 +170,7 @@
 | [AUD-PLUGIN-PICTVIEW-0001](#aud-plugin-pictview-0001) | Optionaler W-Export und Kopie des Pfads im Viewerthread | P1 | SUPERSEDED | ADVANCED |
 | [AUD-PLUGIN-PICTVIEW-0002](#aud-plugin-pictview-0002) | WIC-Thumbnails übergehen die gespeicherte Bildgrößengrenze und Vorschauoption | P1 | IMPLEMENTED_UNVERIFIED | STANDARD |
 | [AUD-PLUGIN-PICTVIEW-0003](#aud-plugin-pictview-0003) | Thumbnail-Abbruch wird erst nach vollständiger WIC-Dekodierung geprüft | P1 | IMPLEMENTED_UNVERIFIED | ADVANCED |
+| [AUD-PLUGIN-PICTVIEW-0004](#aud-plugin-pictview-0004) | WIC-Viewer ignoriert gespeichertes JPEG-AutoRotate | P1 | IMPLEMENTED_UNVERIFIED | STANDARD |
 | [AUD-TEST-PLUGIN-0001](#aud-test-plugin-0001) | ZIP-Baselines gruppieren und 7z/Renamer funktional absichern | P2 | READY | STANDARD |
 | [AUD-PLUGIN-7Z-0001](#aud-plugin-7z-0001) | Fehlgeschlagene Ermittlung der Eintragszahl meldet ein leeres erfolgreiches Listing | P1 | READY | STANDARD |
 | [AUD-PLUGIN-ZIP-0001](#aud-plugin-zip-0001) | ZIP-Listing verliert den Namen bereits im zentralen Verzeichniseintrag | P1 | OPEN | ADVANCED |
@@ -367,6 +368,8 @@ Der Dialog übernimmt das Suchfeld als UTF-16, zerlegt mehrere Wurzeln mit der h
 <a id="aud-find-0003"></a>
 
 ## AUD-FIND-0003 · Eigentum und Synchronisierung der Ignore-Regeln absichern
+
+**08.12.2026 – `65f222a0`.** Der direkte native Test der vollständigen Regel-Snapshots und der Legacy-Find-Quellvertrag bestanden erneut auf x86/x64 beziehungsweise in PowerShell. Tests paralleler Originaldialoge und der Fehleraufbereitung im aktiven Worker bleiben offen.
 
 **05.12.2026 – Statusabgleich auf `5295096829b2cca1af02d5cc1c6aed0020fd4ae3`.** Der bisherige Status READY im Index stammt vom ursprünglichen Befund. Besitz und Austausch der Snapshots sind seit `158258b366c2bca1e322618b50a33c96b543c74a` umgesetzt. Der zugehörige Journalnachweis J-20261204-17 enthält native x86/x64-Snapshottests und vier reale GUI-Erfolge für Baseline und UnicodeRootIgnore mit prozesslokalem TEMP. Die Integrationsnachweise für die Fehleraufbereitung im aktiven Worker und gleichzeitige Originaldialoge bleiben offen. Die UTF-16-Migration der gespeicherten Regeln gehört weiterhin zu AUD-FIND-0002.
 
@@ -1395,6 +1398,8 @@ Im Audit wurden Archive weder heruntergeladen noch entpackt und keine Installer 
 
 ## AUD-WORKER-0005 – Unicode-F6-Worker schützt belegte Ziele erst vollständig nach der ersten Zielöffnung
 
+**08.12.2026 – `65f222a0`.** Der registrierte Worker-I/O-Gegenlauf bestand auf x86 und x64 erneut, einschließlich Hardlink-Schutz, Zielidentität und Ablehnung von Metadaten-/ADS-Mutationen an einem ersetzten Ziel. Die aktive F6-GUI und Zweivolumen-Abnahme wurden in diesem Gegenlauf nicht ausgeführt.
+
 **P0 · CONFIRMED_RUNTIME · IMPLEMENTED_UNVERIFIED · STANDARD · A0/A1/A2/A8/A10 · UP-04, QA-01.**
 
 **06.12.2026 – AUD-WORKER-0005.** `032d61c6c9883ac68fe25aca96fdd6b03b510601` schützt ein bereits belegtes UTF-16-F6-Ziel vor Metadatenänderungen und Löschung, solange der Worker dort keine eigene Dateiidentität erfasst hat. Die Regressionsfixture blieb im Gegenlauf unter Windows x64 und Win32 in Inhalt und Attributen unverändert. Ein direkter GUI-Gegenlauf zu einer verspäteten Zielkollision steht aus.
@@ -1419,6 +1424,12 @@ Im Audit wurden Archive weder heruntergeladen noch entpackt und keine Installer 
 
 - **Befund.** Der SDK-Vertrag beschreibt den während `LoadThumbnail` blockierten Panelwechsel und verlangt Abbruchabfragen auch vor der Pufferverarbeitung. Der aktuelle Loader prüft vor `DecodeFirstFrame`, danach und zwischen den an den Host übergebenen Zeilenblöcken. `DecodeFirstFrame` öffnet den Decoder und materialisiert den vollständigen BGRA-Frame in einem `CopyPixels`-Aufruf. Die 16-Zeilen-Schleife beginnt nach dieser Arbeit. Das feste 256-MiB-Ausgabelimit des Decoders begrenzt die Framebytes. Die Reaktionszeit auf Abbruch ist für die Decoderphase offen. [SDK-Vertrag](https://github.com/Fla77y/Salamander/blob/b544e1417e89780852278bbe6f8421f542a67845/src/plugins/shared/spl_thum.h#L45) · [Thumbnail-Callback](https://github.com/Fla77y/Salamander/blob/b544e1417e89780852278bbe6f8421f542a67845/src/plugins/pictview/thumbs.cpp#L841) · [Vollbilddecode](https://github.com/Fla77y/Salamander/blob/b544e1417e89780852278bbe6f8421f542a67845/src/plugins/pictview/WicImageDecoder.cpp#L60)
 - **Abnahme.** Den bestehenden Host-Callback mit einem kontrollierbaren Thumbnail-Maker und kleinem, gewöhnlichem Bild testen. Abbruch während der Decoderarbeit deterministisch beobachten und zwischen Decoderzeit und Hostübergabe unterscheiden. Einen Gegenlauf im echten Panel mit Pfadwechsel und unveränderten Quelldateien ergänzen. Der native Codecvertrag prüft Endungen und Pixel. Ein Messnachweis für die Panelreaktionszeit fehlt.
+
+<a id="aud-plugin-pictview-0004"></a>
+
+## AUD-PLUGIN-PICTVIEW-0004 – WIC-Viewer ignoriert gespeichertes JPEG-AutoRotate
+
+**P1 · CONFIRMED_RUNTIME · IMPLEMENTED_UNVERIFIED · STANDARD · A0/A7/A8/A10 · WIC-01/06.** Auf `65f222a0` existieren Dialog und Persistenz, aber im WIC-Ladepfad fehlt die Anwendung der JPEG-Orientierung. RED x86/x64 mit synthetischen JPEGs und unabhängigen Eckpixeln auf dieser Produktbasis. `9e4b36cd` übernimmt die Option pro Vieweröffnung und stellt den JPEG-Weg einschließlich historischer Dimensionsprüfung mit der vorhandenen Windows Imaging Component wieder her. x86/x64-Nativmatrix vollständig GREEN, vier Plugin-Builds PASS. Echte Konfigurationsänderung und Bildanzeige im Plugin-Host sowie TIFF-Orientierung und weitere Paritätspunkte bleiben offen. [JPEG-Orientierung in WIC](https://learn.microsoft.com/en-us/windows/win32/wic/-wic-photoprop-system-photo-orientation)
 
 <a id="aud-find-0004"></a>
 

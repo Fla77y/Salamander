@@ -1416,6 +1416,8 @@ und das echte zweite Volume sind noch ausstehend.**
 
 ### [ ] UP-04 – Kopieren/Bewegen über Volume- und Worker-Grenzen (**P0**, TEILBELEGT)
 
+**08.12.2026 – Nativgegenlauf auf `65f222a0`.** `worker_copy_io` x64 und x86 Exit 0 mit geschützter Zielidentität, Wide-Metadaten/ADS und Hardlink-Kontrolle. Zweivolumen-/GUI-Abnahme bleibt separat.
+
 **06.12.2026 – AUD-WORKER-0003, Teilmaßnahme Start On Idle.** 26c9ffcd625525560b61f045afb1681cf1fb7549 stellt kleine reguläre UTF-16-F5-Aufträge mit gespeicherter Leerlaufoption in die vorhandene Worker-Warteschlange. Im GUI-Gegenlauf wartete die zweite Kopie auf einen kontrolliert angehaltenen 17-MiB-Auftrag. Ihr Ziel entstand erst nach Abschluss des ersten Auftrags. Debug/Release x64 und der unabhängige F6-Gegenlauf auf zwei NTFS-Volumes in x64/Win32 bestanden. ACL-Übernahme und die Anwendung gespeicherter Namens-/erweiterter Filter bleiben offen.
 
 **06.12.2026 – AUD-WORKER-0003, Teilmaßnahme Copy Attributes.** 5ea33c73c3ddb03f020b5ef18b9d4e38bdc1f4ca berücksichtigt die gespeicherte Attributübernahme bei kleinen regulären UTF-16-F5-Kopien. Auf NTFS erhält der vorhandene Worker die Komprimierung der Unicode-Datei und den unkomprimierten Zustand des ASCII-Kontrolleintrags. Einzel- und Mehrfachauswahl bestanden in Debug und Release x64. EFS und ACL-Übernahme benötigen separate Nachweise.
@@ -2340,6 +2342,8 @@ Technische Maßnahmen: [AUD-FIND-0001](Code-Audit-und-Massnahmenkatalog-5.2.md#a
 
 ### [ ] FIND-05 – Nebenläufigkeit und Fehlerpfade (**P2**, OFFEN)
 
+**08.12.2026 – `65f222a0`.** Suchregel-Snapshots und Suchabbruch nativ unter x64/Win32 PASS, ebenso Ressourcen-/Quellvertrag des Legacy-Dialogs. Parallele Originaldialoge und Fehleraufbereitung im aktiven Worker weiterhin offen.
+
 **05.12.2026 – AUD-FIND-0003.** Indexstatus auf implementiert/teilverifiziert nachgeführt. Die vorhandenen Snapshot- und Originaldialognachweise stehen in J-20261204-17. Parallele Dialoge und Filterfehler im echten Worker bleiben offen.
 
 J-20261204-17 / AUD-FIND-0003: Besitzende Ignore-Snapshots je Suchwurzel und synchronisierte Veröffentlichung. Quellen-RED/GREEN, native x86/x64-Prüfung, vier VS-2026-Hostbuilds und Originaldialogfälle Baseline/UnicodeRootIgnore in Debug und Release x64 mit Workspace-TEMP auf `158258b366c2bca1e322618b50a33c96b543c74a` belegt. Produkt und Tests sind bei der Übernahme `81123da44def06c7c26ff9c8e44e1d9dadd263cd` identisch. Worker-Fehlerinjektion und Parallel-GUI-Matrix bleiben offen.
@@ -2354,6 +2358,8 @@ J-20261204-17 / AUD-FIND-0003: Besitzende Ignore-Snapshots je Suchwurzel und syn
 **03.12.2026 – J-20261203-02 (WIC-01/02/07 / UP-02/06 / QA-03 / MGMT-03; A7/A10).** Nutzerprotokolle auf sauberem HEAD `e0bb5968fc3661543f7b18ef0de49879326f5eeb` (nur Dokumentationsänderungen gegenüber Vollregression): `--test-plugin-pictview --debug` 7/7 PASS, 77,510 s (`manage-20261203-000738-362-c2b41d.log`), `--release` 7/7 PASS, 76,968 s (`manage-20261203-000856-333-c93104.log`), `--test-plugin-pictview-unicode --debug` 1/1 PASS, 2,458 s (`manage-20261203-001013-750-c56500.log`), `--release` 1/1 PASS, 2,706 s (`manage-20261203-001016-650-731506.log`). Je regulärer Suite acht native WIC-Prüfungen je x86/x64, 13 registrierte Dateierweiterungen, Negativfälle, GDI, verlustfreier PNG-Export, Transformationen, DIB-Clipboard und HWND-/Lock-Vertrag PASS. Je x64-Hostvariante BMP/PNG/JPEG/GIF/TIFF/ICO sowie UnicodeLongPath F3 mit geladenem PictView-SPL, Viewer öffnen/schließen und unveränderten Bildbytes PASS. Langpfad: 399 UTF-16-Einheiten, verifizierter aktiver Panelpfad 383 Einheiten, Clipboard wiederhergestellt. 16/16 Planplätze, 14 zuvor ausgeschlossene F3-Hostfälle neu belegt; kumulativ auf produktgleichem Stand 415 PASS / 0 FAIL / 34 noch nicht ausgeführte bzw. ausgeschlossene Ergebnispositionen (keine neue Vollregression; zwei bereits belegte native Gruppen nicht doppelt gezählt). Historische Funktions-/Codec-Parität, weitere Umgebungen und vollständige Plugin-/Release-Abnahme offen. Keine Produkt-/Teständerung, keine Gap-ID geschlossen. Nächster Schritt: ausdrücklich autorisierte automatisierte Recycle-Restore-Suite `manage.cmd --test-recycle-restore --debug` und `--release`; anschließend Plugin-Initialisierung nur bei Vertrauen in sämtliche installierten Module (`--test-plugin-load --debug/--release`). Weitere Spezialvoraussetzungen und A10-Automatisierungslücken bleiben offen. Release NO-GO.
 
 ### [ ] WIC-01 – Native Codec-/Negativmatrix (**P1**, VORBEREITET)
+
+**08.12.2026 – `9e4b36cd`.** Sieben native WIC-Programme pro Architektur x86/x64 PASS. Die JPEG-Fixtures prüfen Orientierungen 1–8, alte Abmessungen, einen unbekannten Wert, abgeschaltete Option und Stabilität der TIFF-Frames.
 
 **25.11.2026 – PictView Opt-in GREEN auf `1d278190`:** `--test-pictview-window` 16/16 native x86/x64 PASS, 13 WIC-Endungen, Fenster-/Lock-, Transformations-, Schreib-, Clipboardverträge, 63,756 s (`manage-20261125-140551-021-c13787.log`); `--test-pictview-host` 6/6 BMP/PNG/JPEG/GIF/TIFF/ICO F3 PASS, 10,433 s (`manage-20261125-140655-228-adfaba.log`). Kein Nachweis vollständiger historischer Codec-/Funktionsparität.
 
@@ -2447,6 +2453,8 @@ J-20261204-17 / AUD-FIND-0003: Besitzende Ignore-Snapshots je Suchwurzel und syn
   PR #14 erweitert native Exportfälle; GUI-Parität fehlt.
 
 ### [ ] WIC-06 – Historische PictView-Funktionen und Codec-Parität (**P0**, BLOCKIERT)
+
+**08.12.2026 – AUD-PLUGIN-PICTVIEW-0004 auf `9e4b36cd`.** JPEG-AutoRotate wird im WIC-Viewer aus der bestehenden gespeicherten Option übernommen. Native Geometrie/Pixeldaten und vier Builds PASS. Host-Konfigurationsgegenlauf, TIFF-Orientierung, ICC und sonstige Paritätspunkte bleiben offen.
 
 **05.12.2026 – AUD-PLUGIN-PICTVIEW-0002.** Quellvergleich mit dem Vorgänger der WIC-Umstellung belegt die weggefallene Anwendung zweier sichtbarer Thumbnail-Einstellungen. A0-Abnahme über die echte Plugin-/Panelgrenze offen.
 - **Lücke:** Laut `docs/pictview-wic-migration.md` fehlen u. a.
