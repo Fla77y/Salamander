@@ -23,6 +23,8 @@ extern "C"
 }
 #include "salshlib.h"
 #include "zip.h"
+#include "common/legacy_find_masks.h"
+#include "common/utf16_disk_path.h"
 
 //****************************************************************************
 
@@ -107,6 +109,108 @@ BOOL CFilesWindow::FocusFindResult(const CFocusFindResultData& result)
         }
     }
     return FALSE;
+}
+
+// Called under FileNamesEnumDataSect for the current disk source only.
+// Keep the real row identities separate from legacy CFileData aliases.
+void CFilesWindow::FindWideViewerResult()
+{
+    auto& request = FileNamesEnumData;
+    if (request.WideLastFileName == NULL ||
+        (request.RequestType != fnertFindNext && request.RequestType != fnertFindPrevious))
+        return;
+
+    const auto& directory = GetDiskPathW();
+    Salamander::Utf16DiskPath parent;
+    Salamander::Utf16PathError pathError;
+    if (!Salamander::Utf16DiskPath::TryCreateAbsolute(
+            std::u16string(directory.begin(), directory.end()), parent, pathError))
+        return;
+
+    const auto resolve = [&](int row, std::wstring& name, Salamander::Utf16DiskPath& path) {
+        const auto& file = Files->At(row);
+        if (!UnicodeDiskNames.TryGetRow(file.Name, name))
+        {
+            // Old panel listings lack a W row key. Use the same verified
+            // unique-name fallback as the native ViewFile dispatch.
+            std::wstring liveName;
+            DWORD error = ERROR_SUCCESS;
+            if (!UnicodeDiskNames.TryGet(file.Name, name) ||
+                Salamander::ResolveUnicodePanelFileName(directory.c_str(), file.Name, liveName, error) !=
+                    Salamander::UnicodePanelNameResult::Unique ||
+                liveName != name)
+                return false;
+        }
+        Salamander::Utf16FileName leaf;
+        return Salamander::Utf16FileName::TryCreate(
+                   std::u16string(name.begin(), name.end()), leaf, pathError) &&
+               parent.TryAppend(leaf, path, pathError);
+    };
+
+    const int count = Files->Count;
+    const int step = request.RequestType == fnertFindPrevious ? -1 : 1;
+    int index = request.LastFileIndex;
+    std::wstring name;
+    Salamander::Utf16DiskPath path;
+    if (index < 0)
+        index = step > 0 ? -1 : count;
+    else if (index >= count || !resolve(index, name, path) ||
+             path.Value() != *request.WideLastFileName)
+    {
+        // Sorting/refresh may have moved the current row. Do not locate
+        // it by an ANSI alias, nor fold case-sensitive Unicode names.
+        for (int candidate = 0; candidate < count; ++candidate)
+        {
+            if (resolve(candidate, name, path) && path.Value() == *request.WideLastFileName)
+            {
+                index = candidate;
+                break;
+            }
+        }
+        if (index >= count)
+            index = step > 0 ? count - 1 : count;
+    }
+
+    Salamander::LegacyFindMasks masks;
+    if (request.OnlyAssociatedExtensions)
+    {
+        int wantedViewerType = VIEWER_INTERNAL;
+        if (request.Plugin != NULL)
+        {
+            const int pluginIndex = Plugins.GetIndex(request.Plugin);
+            if (pluginIndex < 0)
+                return;
+            wantedViewerType = -1 - pluginIndex;
+        }
+        CDynString viewerMasks;
+        if (!MainWindow->GetViewersAssoc(wantedViewerType, &viewerMasks) ||
+            !masks.PrepareAnsiGroup(viewerMasks.GetString()))
+            return;
+    }
+
+    bool preferSelected = false;
+    if (request.PreferSelected)
+    {
+        for (int row = 0; row < count; ++row)
+            if (Files->At(row).Selected)
+            {
+                preferSelected = true;
+                break;
+            }
+    }
+    for (index += step; index >= 0 && index < count; index += step)
+    {
+        if ((request.OnlySelected || preferSelected) && !Files->At(index).Selected)
+            continue;
+        if (!resolve(index, name, path) ||
+            (request.OnlyAssociatedExtensions && !masks.Matches(name)))
+            continue;
+        *request.WideResult = path.Value();
+        request.LastFileIndex = index;
+        request.Found = TRUE;
+        return;
+    }
+    request.NoMoreFiles = TRUE;
 }
 
 LRESULT
@@ -1165,6 +1269,20 @@ CFilesWindow::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
         {
             if (Files != NULL && Is(ptDisk))
             {
+                if (FileNamesEnumData.WideResult != NULL)
+                {
+                    try
+                    {
+                        FindWideViewerResult();
+                    }
+                    catch (const std::bad_alloc&)
+                    {
+                        TRACE_E(LOW_MEMORY);
+                    }
+                    SetEvent(FileNamesEnumDone);
+                    HANDLES(LeaveCriticalSection(&FileNamesEnumDataSect));
+                    return 0;
+                }
                 BOOL selExists = FALSE;
                 if (FileNamesEnumData.PreferSelected) // if needed, check whether anything is selected
                 {

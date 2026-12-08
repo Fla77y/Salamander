@@ -1556,6 +1556,7 @@ public:
     // forcePaint ensures repaint even when the index does not change
     void SetCaretIndex(int index, BOOL scroll, BOOL forcePaint = FALSE);
     BOOL FocusFindResult(const CFocusFindResultData& result);
+    void FindWideViewerResult();
     void ViewWideFindResult(const COpenWideFindViewerData& result, BOOL alternate);
     int GetCaretIndex();
 
