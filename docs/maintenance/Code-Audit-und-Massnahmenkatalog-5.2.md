@@ -1432,6 +1432,8 @@ Im Audit wurden Archive weder heruntergeladen noch entpackt und keine Installer 
 
 ## AUD-PKG-0002 – Wiederverwendete Buildoutputs sind keinem Quellstand zugeordnet
 
+**08.12.2026 – Paketblocker auf `d5939526` eingegrenzt.** Win32-Release-SFX scheitert mit x64-MSBuild auch seriell und ohne Signierung (MSB4175, Exit 1). Die reale Herkunftsprüfung bleibt damit lokal offen.
+
 **08.12.2026 – `57924d7a`.** Das öffentliche Manifest übernimmt die Release-Zeilen aus dem für die interne Artefakt-Provenienz nachgeprüften Hashstand. Reale Artefakt-Provenienz, spätere Dateiveränderungen und öffentliche Quellattestierung bleiben gesondert offen.
 
 **08.12.2026.** Synthetischer Windows-Gegenlauf der internen Artefaktbindung auf Teststand `49fcba1f` PASS, einschließlich Übereinstimmung der 242 Buildhashes, Ausschluss alter Setups, Abweisung geänderter Artefakte und Kennzeichnung unverifizierter Builds. Die Fachassertions liefen auf `91f2ca32` bereits durch, der Fixture-Cleanup scheiterte zweimal. Bereinigung korrigiert und mit den drei unveränderten Fixture-Blöcken verifiziert. Realer Gegenlauf auf `91f2ca32` bis einschließlich x64 Debug/Release, danach beim Win32-ZIP-SFX mit MSB4175 abgebrochen. Reale Artefaktbindung, öffentliches Pendant und Installer-/VM-Abnahme offen.

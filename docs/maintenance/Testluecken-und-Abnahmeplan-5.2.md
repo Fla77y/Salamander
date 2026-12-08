@@ -1839,6 +1839,8 @@ UP-07 bleibt TEILBELEGT.
 
 ### [ ] BUILD-02 – CI-Gates und reproduzierbare Artefakte (**P1**, OFFEN)
 
+**08.12.2026 – ZIP-SFX Win32 auf `d5939526`.** Separater x64-MSBuild-Lauf mit einem Knoten und deaktivierter Parallelisierung scheitert erneut mit MSB4175 beim Laden der MASM-Task. Kein neuer Paketgegenlauf. GitHub lieferte für `735db920` keine Push-Workflow-Läufe.
+
 **08.12.2026 – AUD-PKG-0002/0003 auf `57924d7a`.** Öffentliche Prüfsummen werden aus derselben Liste übernommen, die der Provenienzhelfer gegen die Paketbytes prüft. Synthetische RED/GREEN-Probe und produktive Manifestpublikation mit inerten Paketen in beiden Modi PASS auf dem Korrekturstand. Reale Artefakt-Herkunft und öffentlicher Quellnachweis ausstehend.
 
 **08.12.2026 – AUD-PKG-0002/0003.** Drei synthetische Paket-Fixtures auf Teststand `49fcba1f` mit Herkunftsrecord, 242 Buildhashes, Negativfällen und vollständiger Bereinigung PASS. Reale Paketpipeline auf `91f2ca32` nach Debug-/Release-x64-Rebuild beim ZIP-SFX Win32 mit MSB4175 abgebrochen, auch mit 64-Bit-MSBuild. Reale Artefakt-Provenienz und öffentliche Herkunftsbindung ausstehend.
