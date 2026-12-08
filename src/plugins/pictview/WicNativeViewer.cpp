@@ -35,6 +35,7 @@ struct WindowState
     DecodedImage image;
     std::vector<std::uint8_t> opaque;
     std::wstring path;
+    bool hasFileSource = true;
     UINT frame = 0;
     UINT frameCount = 0;
     UINT frameDelayMs = 0;
@@ -102,6 +103,40 @@ void RefreshColors(HWND hwnd, WindowState& state) noexcept
     }
 }
 
+// Only presentation strips the Win32 extended prefix. The decoder and host
+// callbacks continue to receive the original exact identity.
+std::wstring ViewerTitle(const WindowState& state)
+{
+    if (!state.hasFileSource)
+        return L"PictView - Clipboard (unsaved)";
+    if (!state.readInputPolicy)
+        return state.path;
+    if (!state.readInputPolicy().showFullPath)
+    {
+        const auto leaf = state.path.find_last_of(L'\\');
+        return leaf == std::wstring::npos ? state.path : state.path.substr(leaf + 1);
+    }
+    if (state.path.compare(0, 8, L"\\\\?\\UNC\\") == 0)
+        return L"\\\\" + state.path.substr(8);
+    if (state.path.compare(0, 4, L"\\\\?\\") == 0 &&
+        state.path.size() >= 7 && state.path[5] == L':' && state.path[6] == L'\\')
+        return state.path.substr(4);
+    return state.path;
+}
+
+void RefreshTitle(HWND hwnd, const WindowState& state) noexcept
+{
+    try
+    {
+        const auto title = ViewerTitle(state);
+        SetWindowTextW(hwnd, title.c_str());
+    }
+    catch (...)
+    {
+        // Keep the existing caption if allocation fails.
+    }
+}
+
 // Decode a frame transactionally. On failure the displayed frame is retained.
 bool LoadFrame(WindowState& state, UINT index)
 {
@@ -121,6 +156,23 @@ bool LoadFrame(WindowState& state, UINT index)
     state.frame = index;
     state.frameCount = frameCount;
     state.frameDelayMs = delay;
+    return true;
+}
+
+// Prepare the first frame and retained GIF state together. A valid still
+// frame remains available if opening the animation decoder fails.
+bool LoadSource(WindowState& state)
+{
+    if (!LoadFrame(state, 0))
+        return false;
+    if (state.frameDelayMs && state.frameCount > 1 &&
+        state.gif.Open(state.path.c_str()) == S_OK)
+    {
+        if (LoadFrame(state, 0))
+            state.animationPlaying = true;
+        else
+            state.gif.Reset();
+    }
     return true;
 }
 
@@ -508,6 +560,56 @@ void ScrollImage(HWND hwnd, WindowState& state, bool horizontal, UINT command) n
     }
 }
 
+// The candidate is complete before replacing displayed pixels. Reload keeps
+// the old cache lock; switching files releases it only after the old
+// decoder has been disposed of.
+void CommitSource(HWND hwnd, WindowState& state, WindowState& candidate,
+                  bool changedFile) noexcept
+{
+    StopAnimation(hwnd, state);
+    state.gif.Swap(candidate.gif);
+    candidate.gif.Reset();
+    if (changedFile && state.closedEvent && SetEvent(state.closedEvent))
+        state.closedEvent = nullptr;
+    state.path = std::move(candidate.path);
+    state.hasFileSource = true;
+    state.image = std::move(candidate.image);
+    state.opaque = std::move(candidate.opaque);
+    state.frame = candidate.frame;
+    state.frameCount = candidate.frameCount;
+    state.frameDelayMs = candidate.frameDelayMs;
+    state.animationPlaying = candidate.animationPlaying;
+    state.scrollX = state.scrollY = 0;
+    state.drawWidth = state.drawHeight = 0;
+    RefreshTitle(hwnd, state);
+    RefreshLayout(hwnd, state);
+    ArmAnimation(hwnd, state);
+}
+
+void ReloadSource(HWND hwnd, WindowState& state) noexcept
+{
+    if (!state.hasFileSource)
+        return;
+    try
+    {
+        WindowState candidate;
+        candidate.path = state.path;
+        candidate.autoRotate = state.autoRotate;
+        candidate.colors = state.colors;
+        candidate.fullScreen = state.fullScreen;
+        if (LoadSource(candidate))
+        {
+            CommitSource(hwnd, state, candidate, false);
+            return;
+        }
+    }
+    catch (...)
+    {
+        // Preserve the currently displayed image on failure.
+    }
+    MessageBoxW(hwnd, L"Could not reload the image.", L"PictView", MB_OK | MB_ICONERROR);
+}
+
 // Resolve the next exact file from the host, then decode into an independent
 // candidate. A failed decode never replaces the visible frame or its source.
 void NavigateImage(HWND hwnd, WindowState& state, bool previous,
@@ -545,34 +647,10 @@ void NavigateImage(HWND hwnd, WindowState& state, bool previous,
             candidate.autoRotate = state.autoRotate;
             candidate.colors = state.colors;
             candidate.fullScreen = state.fullScreen;
-            if (LoadFrame(candidate, 0))
+            if (LoadSource(candidate))
             {
-                if (candidate.frameDelayMs != 0 && candidate.frameCount > 1 &&
-                    candidate.gif.Open(candidate.path.c_str()) == S_OK)
-                {
-                    if (LoadFrame(candidate, 0))
-                        candidate.animationPlaying = true;
-                    else
-                        candidate.gif.Reset();
-                }
-                StopAnimation(hwnd, state);
-                state.gif.Swap(candidate.gif);
-                candidate.gif.Reset(); // release the old source before its cache lock
-                if (state.closedEvent && SetEvent(state.closedEvent))
-                    state.closedEvent = nullptr;
-                state.path = std::move(candidate.path);
-                state.image = std::move(candidate.image);
-                state.opaque = std::move(candidate.opaque);
-                state.frame = candidate.frame;
-                state.frameCount = candidate.frameCount;
-                state.frameDelayMs = candidate.frameDelayMs;
-                state.animationPlaying = candidate.animationPlaying;
                 navigation.index = index;
-                state.scrollX = state.scrollY = 0;
-                state.drawWidth = state.drawHeight = 0;
-                SetWindowTextW(hwnd, state.path.c_str());
-                RefreshLayout(hwnd, state);
-                ArmAnimation(hwnd, state);
+                CommitSource(hwnd, state, candidate, true);
                 return;
             }
             if (endpoint)
@@ -584,6 +662,46 @@ void NavigateImage(HWND hwnd, WindowState& state, bool previous,
     {
         // The HWND callback must not leak C++ exceptions into USER32.
     }
+}
+
+void PasteClipboard(HWND hwnd, WindowState& state) noexcept
+{
+    try
+    {
+        DecodedImage image;
+        if (SUCCEEDED(PasteImageFromClipboard(hwnd, image)))
+        {
+            std::vector<std::uint8_t> opaque;
+            if (SUCCEEDED(PrepareOpaqueBgra(image, opaque,
+                    ImageBackground(state.colors, state.fullScreen, 0))))
+            {
+                std::wstring clipboardPath(L"Clipboard");
+                StopAnimation(hwnd, state);
+                state.gif.Reset();
+                state.frameDelayMs = 0;
+                state.path = std::move(clipboardPath);
+                state.hasFileSource = false;
+                state.navigation.sourceUID = -1;
+                state.image = std::move(image);
+                state.opaque = std::move(opaque);
+                state.frame = 0;
+                state.frameCount = 1;
+                state.layout = ZoomLayout::Fit;
+                state.zoom = kZoomScale;
+                state.scrollX = state.scrollY = 0;
+                state.drawWidth = state.drawHeight = 0;
+                RefreshTitle(hwnd, state);
+                RefreshLayout(hwnd, state);
+                return;
+            }
+        }
+    }
+    catch (...)
+    {
+        // Preserve the prior image on failure.
+    }
+    MessageBoxW(hwnd, L"Clipboard does not contain a supported 24/32-bit bitmap.",
+                L"PictView", MB_OK | MB_ICONERROR);
 }
 
 // Scroll one wheel gesture using the host's line/character preference.
@@ -790,6 +908,7 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
     if (state && state->colorChangeMessage && message == state->colorChangeMessage)
     {
         RefreshColors(hwnd, *state);
+        RefreshTitle(hwnd, *state);
         return 0;
     }
 
@@ -939,6 +1058,11 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                     return 0;
                 }
                 // Original Ctrl+Insert/Shift+Insert are clipboard shortcuts.
+                if (GetKeyState(VK_SHIFT) < 0 && !(GetKeyState(VK_CONTROL) < 0))
+                {
+                    PasteClipboard(hwnd, *state);
+                    return 0;
+                }
                 if (GetKeyState(VK_CONTROL) < 0 && !(GetKeyState(VK_SHIFT) < 0))
                 {
                     if (FAILED(CopyImageToClipboard(hwnd, state->image)))
@@ -974,43 +1098,7 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
             case 'V':
                 if (GetKeyState(VK_CONTROL) < 0)
                 {
-                    try
-                    {
-                        DecodedImage image;
-                        if (SUCCEEDED(PasteImageFromClipboard(hwnd, image)))
-                        {
-                            std::vector<std::uint8_t> opaque;
-                            if (SUCCEEDED(PrepareOpaqueBgra(image, opaque,
-                                    ImageBackground(state->colors, state->fullScreen, 0))))
-                            {
-                                // Allocate the title/path before replacing either
-                                // pixel buffer, keeping allocation failures atomic.
-                                std::wstring clipboardPath(L"Clipboard");
-                                StopAnimation(hwnd, *state);
-                                state->gif.Reset();
-                                state->frameDelayMs = 0;
-                                state->path = std::move(clipboardPath);
-                                state->navigation.sourceUID = -1;
-                                state->image = std::move(image);
-                                state->opaque = std::move(opaque);
-                                state->frame = 0;
-                                state->frameCount = 1;
-                                state->layout = ZoomLayout::Fit;
-                                state->zoom = kZoomScale;
-                                state->scrollX = state->scrollY = 0;
-                                SetWindowTextW(hwnd, L"PictView - Clipboard (unsaved)");
-                                RefreshLayout(hwnd, *state);
-                                return 0;
-                            }
-                        }
-                    }
-                    catch (...)
-                    {
-                        // Never propagate C++ exceptions through the HWND callback.
-                    }
-                    MessageBoxW(hwnd,
-                        L"Clipboard does not contain a supported 24/32-bit bitmap.",
-                        L"PictView", MB_OK | MB_ICONERROR);
+                    PasteClipboard(hwnd, *state);
                     return 0;
                 }
                 if (TransformFrame(*state, ImageTransform::FlipVertical))
@@ -1041,10 +1129,24 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                 }
                 break;
             case 'R':
-                if (TransformFrame(*state,
-                                   GetKeyState(VK_SHIFT) < 0 ?
-                                       ImageTransform::RotateCounterclockwise :
-                                       ImageTransform::RotateClockwise))
+                if (GetKeyState(VK_CONTROL) < 0)
+                {
+                    ReloadSource(hwnd, *state);
+                    return 0;
+                }
+                if (TransformFrame(*state, GetKeyState(VK_SHIFT) < 0 ?
+                        ImageTransform::RotateCounterclockwise : ImageTransform::RotateClockwise))
+                {
+                    StopAnimation(hwnd, *state);
+                    RefreshLayout(hwnd, *state);
+                }
+                return 0;
+            case 'L':
+            case 'T':
+                if (GetKeyState(VK_CONTROL) < 0)
+                    break;
+                if (TransformFrame(*state, wParam == 'L' ?
+                        ImageTransform::RotateCounterclockwise : ImageTransform::Rotate180))
                 {
                     StopAnimation(hwnd, *state);
                     RefreshLayout(hwnd, *state);
@@ -1226,21 +1328,10 @@ static unsigned RunNativeViewerImpl(const char* path, const wchar_t* widePath, H
             return 1;
         }
 
-        if (!LoadFrame(state, 0) || !RegisterViewer(instance))
+        if (!LoadSource(state) || !RegisterViewer(instance))
         {
             notify();
             return 1;
-        }
-
-        if (state.frameDelayMs != 0 && state.frameCount > 1 &&
-            state.gif.Open(state.path.c_str()) == S_OK)
-        {
-            // Decode from the same retained source used by subsequent timer
-            // ticks. If this fails, retain the original valid still frame.
-            if (LoadFrame(state, 0))
-                state.animationPlaying = true;
-            else
-                state.gif.Reset();
         }
 
         if (returnLock)
@@ -1255,8 +1346,9 @@ static unsigned RunNativeViewerImpl(const char* path, const wchar_t* widePath, H
         }
         state.onClose = onClose;
 
+        const auto title = ViewerTitle(state);
         hwnd = CreateWindowExW(alwaysOnTop ? WS_EX_TOPMOST : 0,
-                               kViewerClass, state.path.c_str(),
+                               kViewerClass, title.c_str(),
                                WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
                                left, top, width > 0 ? width : 800,
                                height > 0 ? height : 600,

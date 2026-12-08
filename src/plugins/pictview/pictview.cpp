@@ -88,7 +88,8 @@ constexpr std::uint64_t kIgnoreEmbeddedThumbnail = 1ULL << 32;
 constexpr std::uint64_t kAutoRotate = 1ULL << 33;
 constexpr unsigned kInitialZoomShift = 34;
 constexpr std::uint64_t kPageScroll = 1ULL << 36;
-std::atomic<std::uint64_t> wicOptions{PV_MAX_IMG_SIZE_TO_THUMBNAIL | kAutoRotate | kPageScroll};
+constexpr std::uint64_t kShowFullPath = 1ULL << 37;
+std::atomic<std::uint64_t> wicOptions{PV_MAX_IMG_SIZE_TO_THUMBNAIL | kAutoRotate | kPageScroll | kShowFullPath};
 SRWLOCK wicColorsLock = SRWLOCK_INIT;
 pictview::wic::NativeViewerColors wicColors;
 
@@ -115,9 +116,11 @@ pictview::wic::NativeViewerColors ReadWicColors() noexcept
 // Both mouse-wheel queries are documented as callable from viewer threads.
 pictview::wic::NativeViewerInputPolicy ReadWicInputPolicy() noexcept
 {
-    return {(wicOptions.load(std::memory_order_relaxed) & kPageScroll) != 0,
+    const auto options = wicOptions.load(std::memory_order_relaxed);
+    return {(options & kPageScroll) != 0,
             SalamanderGeneral->GetMouseWheelScrollLines(),
-            SalamanderGeneral->GetMouseWheelScrollChars()};
+            SalamanderGeneral->GetMouseWheelScrollChars(),
+            (options & kShowFullPath) != 0};
 }
 
 void PublishWicOptions() noexcept
@@ -135,6 +138,7 @@ void PublishWicOptions() noexcept
                          (G.IgnoreThumbnails ? kIgnoreEmbeddedThumbnail : 0ULL) |
                          (G.AutoRotate ? kAutoRotate : 0ULL) |
                          (G.PageDnUpScrolls ? kPageScroll : 0ULL) |
+                         (G.bShowPathInTitle ? kShowFullPath : 0ULL) |
                          (static_cast<std::uint64_t>(initialZoom) << kInitialZoomShift),
                      std::memory_order_relaxed);
 }
@@ -1352,6 +1356,7 @@ BOOL InitViewer(HWND hParentWnd)
     G.AutoRotate = TRUE;
     //G.PipetteInHex = FALSE;
     G.MaxThumbImgSize = PV_MAX_IMG_SIZE_TO_THUMBNAIL;
+    G.bShowPathInTitle = TRUE;
     PublishWicOptions();
     G.WindowPos = WINDOW_POS_SAME;
     G.ToolbarVisible = TRUE;
@@ -1364,7 +1369,6 @@ BOOL InitViewer(HWND hParentWnd)
     G.CaptureCursor = FALSE;
     G.LastSaveAsFilterIndexMono = 14;  // index is 1-based (IDS_SAVEASFILTERMONO: 14=BMP)
     G.LastSaveAsFilterIndexColor = 13; // index is 1-based (IDS_SAVEASFILTERCOLOR: 13=BMP)
-    G.bShowPathInTitle = TRUE;
     G.Save.Flags = PVSF_GIF89;
     G.Save.JPEGQuality = 75;
     G.Save.JPEGSubsampling = 1;

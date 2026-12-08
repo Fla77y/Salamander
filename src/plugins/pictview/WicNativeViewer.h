@@ -40,6 +40,7 @@ struct NativeViewerInputPolicy
     bool pageScroll;
     DWORD wheelLines;
     DWORD wheelChars;
+    bool showFullPath = true;
 };
 using ViewerInputPolicyProvider = NativeViewerInputPolicy (*)() noexcept;
 

@@ -12,6 +12,7 @@ enum class ImageTransform
     RotateCounterclockwise,
     FlipHorizontal,
     FlipVertical,
+    Rotate180,
 };
 
 // The input is updated only on success. Pixels remain straight-alpha BGRA.

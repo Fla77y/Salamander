@@ -19,6 +19,7 @@ HRESULT TransformImage(DecodedImage& image, ImageTransform transform) noexcept
     case ImageTransform::RotateCounterclockwise:
     case ImageTransform::FlipHorizontal:
     case ImageTransform::FlipVertical:
+    case ImageTransform::Rotate180:
         break;
     default:
         return E_INVALIDARG;
@@ -66,6 +67,10 @@ HRESULT TransformImage(DecodedImage& image, ImageTransform transform) noexcept
                     break;
                 case ImageTransform::FlipVertical:
                     dx = x;
+                    dy = image.height - 1 - y;
+                    break;
+                case ImageTransform::Rotate180:
+                    dx = image.width - 1 - x;
                     dy = image.height - 1 - y;
                     break;
                 }
