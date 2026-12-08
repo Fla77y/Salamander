@@ -4,11 +4,14 @@
 #include "WicImageDecoder.h"
 
 #include <wincodec.h>
+#include <icm.h>
 #include <wrl/client.h>
 
 #pragma comment(lib, "windowscodecs.lib")
 #pragma comment(lib, "ole32.lib")
+#pragma comment(lib, "mscms.lib")
 
+#include <array>
 #include <cstdint>
 #include <limits>
 #include <new>
@@ -69,6 +72,70 @@ WICBitmapTransformOptions GetExifOrientation(IWICBitmapDecoder& decoder,
     case 8: return WICBitmapTransformRotate270;
     default: return WICBitmapTransformRotate0;
     }
+}
+
+// Read only frame-local embedded ICC profiles. An embedded preview may
+// have a different color space from its parent, so never reuse that profile
+// for the preview. Missing or unsupported profiles retain unmanaged decoding.
+bool TryCreateColorTransform(IWICImagingFactory& factory, IWICBitmapFrameDecode& frame,
+                             Microsoft::WRL::ComPtr<IWICColorTransform>& transform)
+{
+    constexpr UINT kMaxContexts = 16;
+    UINT count = 0;
+    if (FAILED(frame.GetColorContexts(0, nullptr, &count)) ||
+        count == 0 || count > kMaxContexts)
+        return false;
+
+    std::array<Microsoft::WRL::ComPtr<IWICColorContext>, kMaxContexts> contexts;
+    std::array<IWICColorContext*, kMaxContexts> pointers{};
+    for (UINT i = 0; i < count; ++i)
+    {
+        if (FAILED(factory.CreateColorContext(contexts[i].GetAddressOf())))
+            return false;
+        pointers[i] = contexts[i].Get();
+    }
+    UINT actual = 0;
+    if (FAILED(frame.GetColorContexts(count, pointers.data(), &actual)) || actual > count)
+        return false;
+
+    IWICColorContext* source = nullptr;
+    for (UINT i = 0; i < actual; ++i)
+    {
+        WICColorContextType type{};
+        if (SUCCEEDED(contexts[i]->GetType(&type)) && type == WICColorContextProfile)
+        {
+            source = contexts[i].Get();
+            break;
+        }
+    }
+    if (!source)
+        return false;
+
+    // Obtain the registered standard sRGB profile without hardcoding the
+    // Windows directory. The API reports a byte count, not a WCHAR count.
+    DWORD bytes = 0;
+    GetStandardColorSpaceProfileW(nullptr, LCS_sRGB, nullptr, &bytes);
+    if (bytes == 0 || bytes % sizeof(wchar_t) != 0 ||
+        bytes > 32768 * sizeof(wchar_t))
+        return false;
+    std::vector<wchar_t> path(bytes / sizeof(wchar_t) + 1, L'\0');
+    if (!GetStandardColorSpaceProfileW(nullptr, LCS_sRGB, path.data(), &bytes) ||
+        path.front() == L'\0')
+        return false;
+
+    Microsoft::WRL::ComPtr<IWICColorContext> destination;
+    if (FAILED(factory.CreateColorContext(destination.GetAddressOf())) ||
+        FAILED(destination->InitializeFromFilename(path.data())))
+        return false;
+
+    Microsoft::WRL::ComPtr<IWICColorTransform> candidate;
+    if (FAILED(factory.CreateColorTransformer(candidate.GetAddressOf())) ||
+        FAILED(candidate->Initialize(&frame, source, destination.Get(),
+                                     GUID_WICPixelFormat32bppBGRA)))
+        return false;
+
+    transform = std::move(candidate);
+    return true;
 }
 
 HRESULT Decode(const wchar_t* path, UINT frameIndex, DecodedImage& image, UINT* frameCount,
@@ -146,22 +213,35 @@ HRESULT Decode(const wchar_t* path, UINT frameIndex, DecodedImage& image, UINT* 
 
     if (cancelled())
         return cancellation;
+    Microsoft::WRL::ComPtr<IWICColorTransform> colorTransform;
     Microsoft::WRL::ComPtr<IWICFormatConverter> converter;
-    hr = factory->CreateFormatConverter(converter.GetAddressOf());
-    if (FAILED(hr))
-        return hr;
+    IWICBitmapSource* decodedSource = nullptr;
+    // Transform the original format directly (e.g. CMYK must not be
+    // converted to RGB before applying its source ICC profile).
+    if (!thumbnail && TryCreateColorTransform(*factory.Get(), *frame.Get(), colorTransform))
+        decodedSource = colorTransform.Get();
+    else
+    {
+        if (cancelled())
+            return cancellation;
+        hr = factory->CreateFormatConverter(converter.GetAddressOf());
+        if (FAILED(hr))
+            return hr;
 
+        if (cancelled())
+            return cancellation;
+        // BGRA (not PBGRA) preserves straight alpha for later viewer operations.
+        hr = converter->Initialize(source, GUID_WICPixelFormat32bppBGRA,
+                                   WICBitmapDitherTypeNone, nullptr, 0.0,
+                                   WICBitmapPaletteTypeCustom);
+        if (FAILED(hr))
+            return hr;
+        decodedSource = converter.Get();
+    }
     if (cancelled())
         return cancellation;
-    // BGRA (not PBGRA) preserves straight alpha for later viewer operations.
-    hr = converter->Initialize(source, GUID_WICPixelFormat32bppBGRA,
-                               WICBitmapDitherTypeNone, nullptr, 0.0,
-                               WICBitmapPaletteTypeCustom);
-    if (FAILED(hr))
-        return hr;
 
     Microsoft::WRL::ComPtr<IWICBitmapFlipRotator> rotated;
-    IWICBitmapSource* decodedSource = converter.Get();
     if (autoRotate)
     {
         const auto orientation = GetExifOrientation(*decoder.Get(), *frame.Get(), width, height);
@@ -170,7 +250,7 @@ HRESULT Decode(const wchar_t* path, UINT frameIndex, DecodedImage& image, UINT* 
             hr = factory->CreateBitmapFlipRotator(rotated.GetAddressOf());
             if (FAILED(hr))
                 return hr;
-            hr = rotated->Initialize(converter.Get(), orientation);
+            hr = rotated->Initialize(decodedSource, orientation);
             if (FAILED(hr))
                 return hr;
             // Orthogonal transforms preserve the validated pixel count.

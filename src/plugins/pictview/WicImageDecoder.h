@@ -23,6 +23,8 @@ struct DecodedImage
 // The caller must have initialized COM on the calling thread.
 // This is a read-only operation on the original UTF-16 file path.
 // On failure, output is reset to an empty image. No exceptions escape.
+// Embedded frame ICC profiles are converted to standard sRGB when supported;
+// absent or unsupported profiles retain the unmanaged decode path.
 // An explicit 256 MiB decoded-pixel limit prevents unbounded allocation
 // from untrusted images (independent of the compressed file size).
 HRESULT DecodeFirstFrame(const wchar_t* path, DecodedImage& output) noexcept;
