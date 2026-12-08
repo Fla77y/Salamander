@@ -1000,17 +1000,6 @@ LABEL_QuickSort:
 
 #define DUPLICATES_BUFFER_SIZE 16384 // buffer size for MD5 calculation
 
-static std::string FindResultLabel(const char* directory, const char* name)
-{
-    if (!*directory || !*name)
-        return {}; // the legacy diagnostic cannot display this path losslessly
-    std::string path(directory);
-    if (path.back() != '\\')
-        path.push_back('\\');
-    path += name;
-    return path;
-}
-
 static HANDLE OpenFindResultForReading(const Salamander::LegacyFindUtf16Identity& identity)
 {
     const auto path = identity.FullPath();
@@ -1029,12 +1018,10 @@ static HANDLE OpenFindResultForReading(const Salamander::LegacyFindUtf16Identity
 BOOL CDuplicateCandidates::GetMD5Digest(CGrepData* data, CFoundFilesData* file,
                                         int* progress, CQuadWord* readSize, const CQuadWord* totalSize)
 {
-    const auto label = FindResultLabel(file->Path, file->Name);
-    const char* fullPath = label.c_str();
     const auto identity = file->UnicodeIdentity.FullPath();
     const std::wstring widePath(identity.begin(), identity.end());
 
-    data->SearchingText->Set(fullPath); // set the current file
+    data->SearchingText->Set(widePath.c_str()); // set the current file
 
     // open the file for reading with sequential access
     HANDLE hFile = OpenFindResultForReading(file->UnicodeIdentity);
@@ -1077,12 +1064,12 @@ BOOL CDuplicateCandidates::GetMD5Digest(CGrepData* data, CFoundFilesData* file,
 
                 // compute and display progress (if the 'progress' value changed)
                 *readSize += CQuadWord(read, 0);
-                char buff[100];
+                wchar_t buff[2];
                 int newProgress = *readSize >= *totalSize ? (totalSize->Value == 0 ? 0 : 100) : (int)((*readSize * CQuadWord(100, 0)) / *totalSize).Value;
                 if (newProgress != *progress)
                 {
                     *progress = newProgress;
-                    buff[0] = (BYTE)newProgress; // pass the numeric value directly instead of a string
+                    buff[0] = static_cast<wchar_t>(newProgress); // pass the numeric value directly instead of a string
                     buff[1] = 0;
                     data->SearchingText2->Set(buff); // update the total progress
                 }
@@ -1584,8 +1571,8 @@ BOOL TestFileContentAux(BOOL& ok, CQuadWord& fileOffset, const CQuadWord& totalS
     }
 }
 
-BOOL TestFileContent(DWORD sizeLow, DWORD sizeHigh, const char* path,
-                     const Salamander::LegacyFindUtf16Identity& identity, CGrepData* data, BOOL isLink)
+static BOOL TestFileContent(DWORD sizeLow, DWORD sizeHigh,
+                            const Salamander::LegacyFindUtf16Identity& identity, CGrepData* data, BOOL isLink)
 {
     const auto fullPath = identity.FullPath();
     const std::wstring widePath(fullPath.begin(), fullPath.end());
@@ -1597,7 +1584,7 @@ BOOL TestFileContent(DWORD sizeLow, DWORD sizeHigh, const char* path,
     if (totalSize > CQuadWord(0, 0) || isLink)
     {
         DWORD err = ERROR_SUCCESS;
-        data->SearchingText->Set(path); // set the current file
+        data->SearchingText->Set(widePath.c_str()); // set the current file
         HANDLE hFile = OpenFindResultForReading(identity);
         BOOL getLinkFileSizeErr = FALSE;
         if (hFile != INVALID_HANDLE_VALUE)
@@ -1883,7 +1870,7 @@ static void SearchDirectory(const std::wstring& root, const Salamander::LegacyFi
             continue;
         }
         FindEnumeration enumeration{handle};
-        data->SearchingText->Set(label.c_str());
+        data->SearchingText->Set(directory.c_str());
         const size_t childBegin = pending.size();
         const std::u16string utf16Directory(directory.begin(), directory.end());
         do
@@ -1921,7 +1908,7 @@ static void SearchDirectory(const std::wstring& root, const Salamander::LegacyFi
                 continue;
             }
             if (!data->Grep || TestFileContent(file.nFileSizeLow, file.nFileSizeHigh,
-                    FindResultLabel(label.c_str(), ansiName).c_str(), identity, data, isLink))
+                    identity, data, isLink))
             {
                 AddFoundItem(label.c_str(), ansiName, file.nFileSizeLow, file.nFileSizeHigh,
                              file.dwFileAttributes, &file.ftLastWriteTime, isDir,
@@ -1980,10 +1967,9 @@ static void RefineData(const Salamander::LegacyFindMasks& masks, CGrepData* data
                 ok = FALSE; // a directory cannot be grepped
             else
             {
-                const auto label = FindResultLabel(refineData->Path, refineData->Name);
                 const bool isLink = (refineData->Attr & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
                 ok = TestFileContent(refineData->Size.LoDWord, refineData->Size.HiDWord,
-                                     label.c_str(), refineData->UnicodeIdentity, data, isLink);
+                                     refineData->UnicodeIdentity, data, isLink);
             }
         }
 
@@ -2174,23 +2160,34 @@ CSearchingString::~CSearchingString()
 void CSearchingString::SetBase(const char* buf)
 {
     HANDLES(EnterCriticalSection(&Section));
-    lstrcpyn(Buffer, buf, MAX_PATH + 50);
-    BaseLen = (int)strlen(Buffer);
+    if (MultiByteToWideChar(CP_ACP, 0, buf, -1, Buffer, Capacity) == 0)
+        Buffer[0] = 0;
+    BaseLen = lstrlenW(Buffer);
     HANDLES(LeaveCriticalSection(&Section));
 }
 
 void CSearchingString::Set(const char* buf)
 {
     HANDLES(EnterCriticalSection(&Section));
-    lstrcpyn(Buffer + BaseLen, buf, MAX_PATH + 50 - BaseLen);
+    // Only localized messages use the ACP overload; paths use UTF-16.
+    if (MultiByteToWideChar(CP_ACP, 0, buf, -1, Buffer + BaseLen, Capacity - BaseLen) == 0)
+        Buffer[BaseLen] = 0;
     Dirty = TRUE;
     HANDLES(LeaveCriticalSection(&Section));
 }
 
-void CSearchingString::Get(char* buf, int bufSize)
+void CSearchingString::Set(const wchar_t* buf)
 {
     HANDLES(EnterCriticalSection(&Section));
-    lstrcpyn(buf, Buffer, bufSize);
+    lstrcpynW(Buffer + BaseLen, buf, Capacity - BaseLen);
+    Dirty = TRUE;
+    HANDLES(LeaveCriticalSection(&Section));
+}
+
+void CSearchingString::Get(wchar_t* buf, int bufSize)
+{
+    HANDLES(EnterCriticalSection(&Section));
+    lstrcpynW(buf, Buffer, bufSize);
     HANDLES(LeaveCriticalSection(&Section));
 }
 

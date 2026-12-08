@@ -3167,11 +3167,10 @@ try
     {
         if (wParam == IDT_REPAINT)
         {
-            char buf[MAX_PATH + 50];
+            wchar_t buf[2];
             if (SearchingText.GetDirty())
             {
                 SearchingText.SetDirty(FALSE); // already being redrawn - Get will be called; better to refresh twice than not at all
-                                               //          SearchingText.Get(buf, MAX_PATH + 50);
                 SendMessage(HStatusBar, SB_SETTEXT, 1 | SBT_NOBORDERS | SBT_OWNERDRAW, 0);
             }
             if (SearchingText2.GetDirty())
@@ -3179,7 +3178,7 @@ try
                 if (!TwoParts)
                     SetTwoStatusParts(TRUE);
                 SearchingText2.SetDirty(FALSE); // already being redrawn - Get will be called; better to refresh twice than not at all
-                SearchingText2.Get(buf, MAX_PATH + 50);
+                SearchingText2.Get(buf, _countof(buf));
                 int pos = buf[0]; // extract the value directly instead of the string
                 SendMessage(HProgressBar, PBM_SETPOS, pos, 0);
             }
@@ -3963,9 +3962,9 @@ MENU_TEMPLATE_ITEM FindLookInBrowseMenu[] =
         {
             DRAWITEMSTRUCT* di = (DRAWITEMSTRUCT*)lParam;
             int prevBkMode = SetBkMode(di->hDC, TRANSPARENT);
-            char buff[MAX_PATH + 50];
-            SearchingText.Get(buff, MAX_PATH + 50);
-            DrawText(di->hDC, buff, (int)strlen(buff), &di->rcItem, DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_PATH_ELLIPSIS);
+            wchar_t buff[CSearchingString::Capacity];
+            SearchingText.Get(buff, _countof(buff));
+            DrawTextW(di->hDC, buff, lstrlenW(buff), &di->rcItem, DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_PATH_ELLIPSIS);
             SetBkMode(di->hDC, prevBkMode);
             return TRUE;
         }

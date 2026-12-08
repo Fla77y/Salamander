@@ -103,8 +103,12 @@ bool TryLegacyFindWorkerRoot(const std::wstring& directory, char (&path)[MAX_PAT
 
 class CSearchingString
 {
+public:
+    // Full Win32 extended-length path plus the localized status prefix and NUL.
+    static constexpr int Capacity = 32768 + MAX_PATH + 50;
+
 protected:
-    char Buffer[MAX_PATH + 50];
+    wchar_t Buffer[Capacity];
     int BaseLen;
     BOOL Dirty;
     CRITICAL_SECTION Section;
@@ -115,10 +119,11 @@ public:
 
     // sets the base to which additional text is appended via Set, and sets dirty to FALSE
     void SetBase(const char* buf);
-    // appending to the base value set via SetBase
+    // Append localized ACP text or an exact UTF-16 path to the status prefix.
     void Set(const char* buf);
-    // returns the complete string
-    void Get(char* buf, int bufSize);
+    void Set(const wchar_t* buf);
+    // Return a synchronized snapshot (capacity is measured in UTF-16 units).
+    void Get(wchar_t* buf, int bufSize);
 
     // sets the dirty flag (is a redraw already pending?)
     void SetDirty(BOOL dirty);
