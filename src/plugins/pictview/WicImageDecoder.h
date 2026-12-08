@@ -32,8 +32,14 @@ HRESULT DecodeFirstFrame(const wchar_t* path, DecodedImage& output) noexcept;
 // 1024*1024 pixels of the selected source, checked before pixel allocation.
 // Zero disallows all images. The viewer's general decode limit is unchanged.
 // embedded is true only on successful decode of an embedded thumbnail.
+// The optional synchronous cancellation callback receives the number of
+// successfully copied rows (zero during preparation). It must not throw.
+// Cancellation returns HRESULT_FROM_WIN32(ERROR_CANCELLED), without pixels.
+// Individual synchronous WIC calls cannot be interrupted by this callback.
+using ThumbnailCancel = bool (*)(void* context, UINT rowsDecoded) noexcept;
 HRESULT DecodeThumbnail(const wchar_t* path, DWORD maxMegapixels, bool preferEmbedded,
-                        DecodedImage& output, bool& embedded) noexcept;
+                        DecodedImage& output, bool& embedded,
+                        ThumbnailCancel cancel = nullptr, void* context = nullptr) noexcept;
 
 // Decode a selected frame with the same ownership, size and failure guarantees.
 // 'frameCount' receives the total count on success; nullptr is accepted.

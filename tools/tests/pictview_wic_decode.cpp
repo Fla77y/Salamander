@@ -125,7 +125,7 @@ bool WriteBytes(const std::wstring& path, const unsigned char* data, DWORD size)
 
 // Generate uncompressed BMPs on either side of the legacy binary-megapixel
 // threshold without relying on the production decoder to construct them.
-bool WriteLimitBmp(const std::wstring& path, DWORD width, DWORD height)
+bool WriteLimitBmp(const std::wstring& path, DWORD width, DWORD height, bool rowPattern = false)
 {
     const DWORD stride = (width * 3 + 3) & ~3UL;
     const DWORD pixelBytes = stride * height;
@@ -139,6 +139,18 @@ bool WriteLimitBmp(const std::wstring& path, DWORD width, DWORD height)
     setDword(18, width);
     setDword(22, height);
     setDword(34, pixelBytes);
+    if (rowPattern)
+    {
+        // BMP stores bottom-up rows. Encode the independent expected
+        // top-down row number in red and the column number in green.
+        for (DWORD row = 0; row < height; ++row)
+            for (DWORD col = 0; col < width; ++col)
+            {
+                const auto offset = 54 + (height - 1 - row) * stride + col * 3;
+                bytes[offset + 1] = static_cast<unsigned char>(col);
+                bytes[offset + 2] = static_cast<unsigned char>(row);
+            }
+    }
     return WriteBytes(path, bytes.data(), static_cast<DWORD>(bytes.size()));
 }
 
@@ -197,6 +209,91 @@ bool TestThumbnailPolicy(const std::wstring& folder)
     DeleteFileW(bmp.c_str());
     if (ok)
         std::puts("PASS: WIC thumbnail preview preference, fallback and megapixel limit");
+    return ok;
+}
+
+// Deterministic cancellation during actual CopyPixels, without sleeps,
+// worker timing assumptions, or changing the source file.
+struct ThumbnailCancellationProbe
+{
+    UINT cancelAt;
+    UINT lastRow = 0;
+    UINT nonzeroCalls = 0;
+    bool increasing = true;
+};
+
+bool CancelThumbnail(void* context, UINT rows) noexcept
+{
+    auto& probe = *static_cast<ThumbnailCancellationProbe*>(context);
+    if (rows != 0)
+    {
+        probe.increasing &= rows > probe.lastRow;
+        probe.lastRow = rows;
+        ++probe.nonzeroCalls;
+    }
+    return rows >= probe.cancelAt;
+}
+
+bool TestThumbnailCancellation(const std::wstring& folder)
+{
+    using pictview::wic::DecodeThumbnail;
+    const auto path = folder + L"\\thumbnail-cancel.bmp";
+    if (!Check(WriteLimitBmp(path, 5, 37, true), "patterned thumbnail cancellation fixture"))
+        return false;
+    pictview::wic::DecodedImage result;
+    bool embedded = false;
+    const HRESULT cancelled = HRESULT_FROM_WIN32(ERROR_CANCELLED);
+    ThumbnailCancellationProbe completed{38};
+    const auto hr = DecodeThumbnail(path.c_str(), 1, false, result, embedded,
+                                    CancelThumbnail, &completed);
+    bool ok = Check(SUCCEEDED(hr) && !embedded && result.width == 5 &&
+                    result.height == 37 && result.stride == 20 &&
+                    result.bgra.size() == 740 && completed.increasing &&
+                    completed.lastRow == 37 && completed.nonzeroCalls >= 2,
+                    "chunked decode completes with multiple increasing progress checkpoints");
+    if (ok)
+    {
+        for (UINT row = 0; row < 37; ++row)
+            for (UINT col = 0; col < 5; ++col)
+            {
+                const auto* pixel = result.bgra.data() + row * 20 + col * 4;
+                ok &= Check(pixel[0] == 0 && pixel[1] == col &&
+                            pixel[2] == row && pixel[3] == 255,
+                            "chunked decode preserves exact top-down BGRA row order");
+            }
+    }
+
+    ThumbnailCancellationProbe during{1};
+    const auto mid = DecodeThumbnail(path.c_str(), 1, false, result, embedded,
+                                     CancelThumbnail, &during);
+    ok &= Check(mid == cancelled && during.lastRow > 0 && during.lastRow < 37 &&
+                during.nonzeroCalls == 1 && !embedded && result.width == 0 &&
+                result.height == 0 && result.bgra.empty(),
+                "cancel during pixel decoding stops before final row and clears output");
+
+    ThumbnailCancellationProbe last{37};
+    const auto final = DecodeThumbnail(path.c_str(), 1, false, result, embedded,
+                                       CancelThumbnail, &last);
+    ok &= Check(final == cancelled && last.lastRow == 37 && result.bgra.empty() &&
+                !embedded && result.width == 0,
+                "cancel at final strip prevents publication");
+
+    ThumbnailCancellationProbe early{0};
+    const auto before = DecodeThumbnail((folder + L"\\absent-cancel.bmp").c_str(),
+                                        1, false, result, embedded, CancelThumbnail, &early);
+    ok &= Check(before == cancelled && early.nonzeroCalls == 0 &&
+                result.bgra.empty() && !embedded,
+                "cancel before opening prevents file access");
+
+    ThumbnailCancellationProbe again{38};
+    const auto retry = DecodeThumbnail(path.c_str(), 1, false, result, embedded,
+                                       CancelThumbnail, &again);
+    ok &= Check(SUCCEEDED(retry) && result.bgra.size() == 740 &&
+                again.lastRow == 37 && !embedded,
+                "fresh decode after cancellation still succeeds");
+    DeleteFileW(path.c_str());
+    if (ok)
+        std::puts("PASS: WIC thumbnail cooperative cancellation and exact strip pixels");
     return ok;
 }
 
@@ -395,6 +492,7 @@ bool Tests()
     }
 
     ok = TestThumbnailPolicy(folder) && ok;
+    ok = TestThumbnailCancellation(folder) && ok;
 
     DeleteFileW(imagePath.c_str());
     DeleteFileW(alphaPath.c_str());

@@ -841,9 +841,12 @@ BOOL CPluginInterfaceForThumbLoader::LoadThumbnail(LPCTSTR filename, int thumbWi
         GetWicThumbnailOptions(maxMegapixels, ignoreEmbedded);
         bool embedded = false;
         pictview::wic::DecodedImage image;
+        const auto cancelDecode = [](void* context, UINT) noexcept {
+            return static_cast<CSalamanderThumbnailMakerAbstract*>(context)->GetCancelProcessing() != FALSE;
+        };
         if (FAILED(pictview::wic::DecodeThumbnail(path.c_str(), maxMegapixels,
                                                   fastThumbnail && !ignoreEmbedded,
-                                                  image, embedded)) ||
+                                                  image, embedded, cancelDecode, thumbMaker)) ||
             image.width > INT_MAX || image.height > INT_MAX ||
             thumbMaker->GetCancelProcessing())
             break;
