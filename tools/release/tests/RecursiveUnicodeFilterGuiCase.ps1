@@ -191,3 +191,44 @@ function Test-RecursiveUnicodeIgnoreAdsGui {
     Assert-True ([IO.File]::ReadAllBytes($original + $empty).Length -eq 0) 'Empty source ADS unchanged'
     Assert-True (@(Get-Item -LiteralPath $original -Stream *).Count -eq 3) 'Exact source stream count unchanged'
 }
+
+# Real-host counterpart to the directory stream and budget regression.
+function Test-RecursiveUnicodeDirectoryStreamsGui {
+    param([object]$Fixture, [string]$Source)
+    $stream = ':directory_識別_😀'
+    $empty = ':empty'
+    $cases = @(
+        @{ Relative = ''; Bytes = [byte[]]@(0, 0xFE, 1) }
+        @{ Relative = $Fixture.Dirs[1]; Bytes = [byte[]]@(0x81, 0, 3, 5) }
+        @{ Relative = 'empty'; Bytes = [byte[]]@(11, 12) }
+    )
+    foreach ($case in $cases) {
+        $path = if ($case.Relative -eq '') { $Fixture.Root } else { Join-Path $Fixture.Root $case.Relative }
+        [IO.File]::WriteAllBytes($path + $stream, $case.Bytes)
+        [IO.File]::WriteAllBytes($path + $empty, [byte[]]::new(0))
+        Assert-True ([Linq.Enumerable]::SequenceEqual[byte](
+            [IO.File]::ReadAllBytes($path + $stream), $case.Bytes)) 'Seed distinct directory ADS'
+        Assert-True ([IO.File]::ReadAllBytes($path + $empty).Length -eq 0) 'Seed empty directory ADS'
+    }
+    $originalFile = Join-Path $Fixture.Root $Fixture.Keep
+    $fileStream = [byte[]]@(8, 0, 0xFF, 3)
+    [IO.File]::WriteAllBytes($originalFile + $stream, $fileStream)
+    Test-RecursiveUnicodeFilterGui -Fixture $Fixture -Mode 'KeepEmpty' -Source $Source
+    $copyRoot = Join-Path $Fixture.Target $Fixture.Name
+    foreach ($case in $cases) {
+        foreach ($root in @($Fixture.Root, $copyRoot)) {
+            $path = if ($case.Relative -eq '') { $root } else { Join-Path $root $case.Relative }
+            Assert-True ([Linq.Enumerable]::SequenceEqual[byte](
+                [IO.File]::ReadAllBytes($path + $stream), $case.Bytes)) "Exact directory ADS bytes: $path"
+            Assert-True ([IO.File]::ReadAllBytes($path + $empty).Length -eq 0) "Empty directory ADS: $path"
+            $named = @(Get-Item -LiteralPath $path -Stream * | Where-Object { $_.Stream -ne ':$DATA' })
+            Assert-True ($named.Count -eq 2) "Exact named directory stream count: $path"
+        }
+    }
+    $copiedFile = Join-Path $copyRoot $Fixture.Keep
+    foreach ($path in @($originalFile, $copiedFile)) {
+        Assert-True ([Linq.Enumerable]::SequenceEqual[byte](
+            [IO.File]::ReadAllBytes($path + $stream), $fileStream)) 'Regular file ADS retained'
+        Assert-True (@(Get-Item -LiteralPath $path -Stream *).Count -eq 2) 'Exact file stream inventory'
+    }
+}

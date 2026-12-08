@@ -5,6 +5,7 @@
 
 #include "win32_unicode_file_ops.h"
 #include "win32_long_directory.h"
+#include "win32_named_streams.h"
 
 #include <shlobj.h>
 #include <cstring>
@@ -209,7 +210,8 @@ struct UnicodeTreeCopyPolicy
     bool skipEmptyDirectories = false;
     bool preserveDirectoryTime = false; // original Preserve Dir Time: last-write only
     bool copyBasicDirectoryAttributes = false; // F5 legacy hidden/system/archive flags
-    bool ignoreAlternateStreams = false; // saved Ignore ADS for regular files
+    bool ignoreAlternateStreams = false; // saved Ignore ADS
+    bool preserveNamedStreams = false; // F5: file and directory ADS when not ignored
 };
 
 inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16DiskPath& parent,
@@ -227,6 +229,7 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
         Utf16DiskPath path;
         std::wstring leaf;
         BY_HANDLE_FILE_INFORMATION info{};
+        NamedStreamsDetail::Inventory streams;
         bool included = true;
     };
     struct LockedEntries
@@ -242,7 +245,8 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
     const bool skipEmpty = policy && policy->skipEmptyDirectories;
     const bool preserveTime = policy && policy->preserveDirectoryTime;
     const bool copyBasicAttributes = policy && policy->copyBasicDirectoryAttributes;
-    const bool retainDirectories = preserveTime || copyBasicAttributes;
+    const bool preserveStreams = policy && policy->preserveNamedStreams && !policy->ignoreAlternateStreams;
+    const bool retainDirectories = preserveTime || copyBasicAttributes || preserveStreams;
     const auto matches = [&](std::wstring_view name, const WIN32_FILE_ATTRIBUTE_DATA& attributes)
     {
         return !policy || !policy->matchesFile ||
@@ -343,6 +347,109 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
         }
     }
 
+    // Account only for included entries after pruning. Keep both stream
+    // metadata and aggregate named-stream count bounded before any staging.
+    const auto queryStreams = [&](HANDLE file, NamedStreamsDetail::Inventory& inventory)
+    {
+        DWORD flags = 0;
+        if (!GetVolumeInformationByHandleW(file, nullptr, 0, nullptr, nullptr, &flags, nullptr, 0))
+        {
+            error = GetLastError();
+            return false;
+        }
+        if (!(flags & FILE_NAMED_STREAMS))
+            return true;
+        error = NamedStreamsDetail::Query(file, inventory);
+        return error == ERROR_SUCCESS;
+    };
+    if (preserveStreams)
+    {
+        std::size_t streamCount = 0;
+        for (std::size_t index = 0; index < tree.size(); ++index)
+        {
+            auto& entry = tree[index];
+            if (!entry.included)
+                continue;
+            if (!queryStreams(locked.handles[index], entry.streams))
+                return false;
+            if (entry.streams.size() > maxEntries - streamCount)
+            {
+                error = ERROR_BUFFER_OVERFLOW;
+                return false;
+            }
+            streamCount += entry.streams.size();
+            for (const auto& stream : entry.streams)
+            {
+                const auto bytes = static_cast<ULONGLONG>(stream.second);
+                if (bytes > remainingBytes)
+                {
+                    error = ERROR_FILE_TOO_LARGE;
+                    return false;
+                }
+                remainingBytes -= bytes;
+            }
+        }
+        if (streamCount != 0)
+        {
+            std::wstring parentPath;
+            if (!UnicodeFileOperationsDetail::TryGetExtendedPath(parent, parentPath, error))
+                return false;
+            const HANDLE targetParent = CreateFileW(parentPath.c_str(), FILE_READ_ATTRIBUTES,
+                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+            if (targetParent == INVALID_HANDLE_VALUE)
+            {
+                error = GetLastError();
+                return false;
+            }
+            DWORD flags = 0;
+            const BOOL queried = GetVolumeInformationByHandleW(targetParent, nullptr, 0, nullptr,
+                nullptr, &flags, nullptr, 0);
+            error = queried ? ERROR_SUCCESS : GetLastError();
+            CloseHandle(targetParent);
+            if (!queried)
+                return false;
+            if (!(flags & FILE_NAMED_STREAMS))
+            {
+                error = ERROR_NOT_SUPPORTED; // never silently discard requested ADS
+                return false;
+            }
+        }
+    }
+
+    const auto checkStreams = [&](std::size_t index, HANDLE target)
+    {
+        NamedStreamsDetail::Inventory sourceNow, targetNow;
+        if (!queryStreams(locked.handles[index], sourceNow) || !queryStreams(target, targetNow))
+            return false;
+        if (sourceNow != tree[index].streams || targetNow != tree[index].streams)
+        {
+            error = ERROR_INVALID_DATA;
+            return false;
+        }
+        return true;
+    };
+    const auto copyDirectoryStreams = [&](std::size_t index, HANDLE directory)
+    {
+        if (!preserveStreams)
+            return true;
+        const auto& expected = tree[index].streams;
+        if (expected.empty())
+            return checkStreams(index, directory);
+        NamedStreamsDetail::Inventory before;
+        if (!queryStreams(directory, before))
+            return false;
+        if (!before.empty())
+        {
+            error = ERROR_ALREADY_EXISTS;
+            return false;
+        }
+        // Only BACKUP_ALTERNATE_DATA is restored to the verified new
+        // directory. Do not copy security, links or other backup records.
+        error = NamedStreamsDetail::Copy(locked.handles[index], directory, expected);
+        return error == ERROR_SUCCESS && checkStreams(index, directory);
+    };
+
     static std::atomic<unsigned long long> nextStage{0};
     wchar_t stageName[64];
     swprintf_s(stageName, L".opensal-tree-%08lX-%016llX-%016llX", GetCurrentProcessId(),
@@ -406,7 +513,8 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
         error = GetLastError();
         return false;
     }
-    const HANDLE stage = CreateFileW(stagePath.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE,
+    const HANDLE stage = CreateFileW(stagePath.c_str(), FILE_READ_ATTRIBUTES |
+        (tree.front().streams.empty() ? 0 : GENERIC_WRITE), FILE_SHARE_READ | FILE_SHARE_WRITE,
         nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
     if (stage == INVALID_HANDLE_VALUE)
     {
@@ -424,6 +532,16 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
     {
         error = ERROR_DIRECTORY;
         return false;
+    }
+    if (preserveStreams)
+    {
+        if (!stageInfo.nFileIndexHigh && !stageInfo.nFileIndexLow)
+        {
+            error = ERROR_FILE_INVALID;
+            return false;
+        }
+        if (!copyDirectoryStreams(0, stage))
+            return false;
     }
     for (std::size_t index = 1; index < tree.size(); ++index)
     {
@@ -443,7 +561,8 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
             if (retainDirectories)
             {
                 auto& directory = directories.values[index];
-                directory = CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES,
+                directory = CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES |
+                    (entry.streams.empty() ? 0 : GENERIC_WRITE),
                     FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
                     FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
                 if (directory == INVALID_HANDLE_VALUE)
@@ -463,11 +582,30 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
                     error = ERROR_FILE_INVALID;
                     return false;
                 }
+                if (!copyDirectoryStreams(index, directory))
+                    return false;
             }
         }
-        else if (!TryCopyUnicodeFileNoOverwrite(entry.path, staged[index], error, &entry.info,
-                                                nullptr, policy && policy->ignoreAlternateStreams))
-            return false;
+        else
+        {
+            // Inspect the actual retained file after the existing CopyFileEx
+            // path, before publishing the root.
+            HANDLE copied = INVALID_HANDLE_VALUE;
+            struct CopyGuard
+            {
+                HANDLE& handle;
+                ~CopyGuard() { if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle); }
+            } copyGuard{copied};
+            if (!TryCopyUnicodeFileNoOverwrite(entry.path, staged[index], error, &entry.info,
+                    preserveStreams ? &copied : nullptr, policy && policy->ignoreAlternateStreams))
+                return false;
+            if (preserveStreams && (copied == INVALID_HANDLE_VALUE || !checkStreams(index, copied)))
+            {
+                if (copied == INVALID_HANDLE_VALUE)
+                    error = ERROR_INVALID_HANDLE;
+                return false;
+            }
+        }
     }
     const auto applyMetadata = [&](HANDLE directory, const BY_HANDLE_FILE_INFORMATION& sourceInfo)
     {
@@ -517,7 +655,9 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
         for (std::size_t index = tree.size(); index > 1; --index)
         {
             const HANDLE directory = directories.values[index - 1];
-            if (directory != INVALID_HANDLE_VALUE && !applyMetadata(directory, tree[index - 1].info))
+            if (directory != INVALID_HANDLE_VALUE &&
+                ((preserveStreams && !checkStreams(index - 1, directory)) ||
+                 !applyMetadata(directory, tree[index - 1].info)))
                 return false;
         }
         // Some filesystems reject renaming with open descendant handles.
@@ -546,6 +686,8 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
         error = ERROR_FILE_INVALID;
         return false;
     }
+    if (preserveStreams && !checkStreams(0, stageGuard.handle))
+        return false;
     if (retainDirectories && !applyMetadata(stageGuard.handle, tree.front().info))
         return false;
     // Never clean an unverified subtree after a publication failure.

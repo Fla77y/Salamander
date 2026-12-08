@@ -34,7 +34,7 @@ param(
     [switch]$WicViewerVerified,
     [switch]$ShortUnicodeTransferOnly,
     [switch]$SavedUnicodeCopyFilter,
-    [ValidateSet('KeepEmpty','SkipEmpty','PreserveTime','Attributes','IgnoreAds')][string]$SavedUnicodeRecursiveFilter,
+    [ValidateSet('KeepEmpty','SkipEmpty','PreserveTime','Attributes','IgnoreAds','DirectoryStreams')][string]$SavedUnicodeRecursiveFilter,
     [switch]$SavedUnicodeIgnoreAds,
     [switch]$SavedUnicodeCopySpeed,
     [switch]$SavedUnicodeCopyAttributes,
@@ -2837,6 +2837,9 @@ function Initialize-IsolatedGuiConfiguration {
             }
             if ($SavedUnicodeRecursiveFilter -eq 'IgnoreAds') {
                 $recursiveKey.SetValue('Ignore ADS', 1, [Microsoft.Win32.RegistryValueKind]::DWord)
+            }
+            if ($SavedUnicodeRecursiveFilter -eq 'DirectoryStreams') {
+                $recursiveKey.SetValue('Ignore ADS', 0, [Microsoft.Win32.RegistryValueKind]::DWord)
             }
         }
         finally { $recursiveKey.Dispose() }
@@ -6223,6 +6226,9 @@ $temporary = $marker + '.tmp'
         }
         elseif ($SavedUnicodeRecursiveFilter -eq 'IgnoreAds') {
             Test-RecursiveUnicodeIgnoreAdsGui -Fixture $recursiveFilterFixture -Source $source
+        }
+        elseif ($SavedUnicodeRecursiveFilter -eq 'DirectoryStreams') {
+            Test-RecursiveUnicodeDirectoryStreamsGui -Fixture $recursiveFilterFixture -Source $source
         }
         else {
             Test-RecursiveUnicodeFilterGui -Fixture $recursiveFilterFixture -Mode $SavedUnicodeRecursiveFilter -Source $source

@@ -1518,6 +1518,7 @@ BOOL CFilesWindow::TryUnicodeSingleDirectoryCopy(CActionType type, CFilesWindow*
     policy.preserveDirectoryTime = filters.Options.PreserveDirTime != FALSE;
     policy.copyBasicDirectoryAttributes = true;
     policy.ignoreAlternateStreams = filters.Options.IgnoreADS != FALSE;
+    policy.preserveNamedStreams = true;
     ULONGLONG remainingBytes = 16ULL * 1024 * 1024;
     bool published = false;
     bool succeeded = false;
