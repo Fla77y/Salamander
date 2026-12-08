@@ -452,6 +452,12 @@
       "Reason": ""
     },
     {
+      "Path": "tools/tests/unicode_tree_readonly_indexing.cpp",
+      "Kind": "Automatic",
+      "Owner": "tools/Manage-Salamander.ps1",
+      "Reason": ""
+    },
+    {
       "Path": "tools/tests/unicode_tree_named_streams.cpp",
       "Kind": "Automatic",
       "Owner": "tools/Manage-Salamander.ps1",

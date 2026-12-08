@@ -232,3 +232,44 @@ function Test-RecursiveUnicodeDirectoryStreamsGui {
         Assert-True (@(Get-Item -LiteralPath $path -Stream *).Count -eq 2) 'Exact file stream inventory'
     }
 }
+
+# Independent real-host check of ordinary read-only and indexing attributes.
+function Test-RecursiveUnicodeReadOnlyIndexingGui {
+    param([object]$Fixture, [string]$Source)
+    $mask = [IO.FileAttributes]::ReadOnly -bor [IO.FileAttributes]::NotContentIndexed
+    $flags = [ordered]@{}
+    $flags[''] = $mask
+    $flags[$Fixture.Dirs[0]] = [IO.FileAttributes]::NotContentIndexed
+    $flags[$Fixture.Dirs[1]] = [IO.FileAttributes]::ReadOnly
+    $flags['empty'] = [IO.FileAttributes]::ReadOnly
+    $flags['filtered'] = [IO.FileAttributes]0
+    $flags[$Fixture.Keep] = $mask
+    $copyRoot = Join-Path $Fixture.Target $Fixture.Name
+    try {
+        foreach ($entry in $flags.GetEnumerator()) {
+            $path = if ($entry.Key -eq '') { $Fixture.Root } else { Join-Path $Fixture.Root $entry.Key }
+            $value = if ([int]$entry.Value -eq 0) { [IO.FileAttributes]::Normal } else { $entry.Value }
+            [IO.File]::SetAttributes($path, $value)
+            Assert-True (([IO.File]::GetAttributes($path) -band $mask) -eq $entry.Value) "Seed distinct read-only/indexing flags: $($entry.Key)"
+        }
+        Test-RecursiveUnicodeFilterGui -Fixture $Fixture -Mode 'KeepEmpty' -Source $Source
+        foreach ($entry in $flags.GetEnumerator()) {
+            foreach ($root in @($Fixture.Root, $copyRoot)) {
+                $path = if ($entry.Key -eq '') { $root } else { Join-Path $root $entry.Key }
+                Assert-True (([IO.File]::GetAttributes($path) -band $mask) -eq $entry.Value) "Exact read-only/indexing flags: $path"
+            }
+        }
+    }
+    finally {
+        foreach ($root in @($Fixture.Root, $copyRoot)) {
+            foreach ($relative in $flags.Keys) {
+                $path = if ($relative -eq '') { $root } else { Join-Path $root $relative }
+                if ([IO.File]::Exists($path) -or [IO.Directory]::Exists($path)) {
+                    $remaining = [IO.File]::GetAttributes($path) -band (-bnot [int][IO.FileAttributes]::ReadOnly)
+                    $value = if ([int]$remaining -eq 0) { [IO.FileAttributes]::Normal } else { [IO.FileAttributes]$remaining }
+                    [IO.File]::SetAttributes($path, $value)
+                }
+            }
+        }
+    }
+}

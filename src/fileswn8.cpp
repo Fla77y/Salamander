@@ -1460,6 +1460,8 @@ BOOL CFilesWindow::TryUnicodeSingleDirectoryCopy(CActionType type, CFilesWindow*
                     MB_OK | MB_ICONWARNING);
         return TRUE;
     }
+    const bool clearReadOnly = Salamander::ResolveUnicodeCopyReadOnly(
+        Configuration.ClearReadOnly != FALSE, source, root);
     CloseHandle(root);
     if (!(expectedRoot.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
         return TRUE;
@@ -1519,6 +1521,7 @@ BOOL CFilesWindow::TryUnicodeSingleDirectoryCopy(CActionType type, CFilesWindow*
     policy.copyBasicDirectoryAttributes = true;
     policy.ignoreAlternateStreams = filters.Options.IgnoreADS != FALSE;
     policy.preserveNamedStreams = true;
+    policy.clearReadOnly = clearReadOnly;
     ULONGLONG remainingBytes = 16ULL * 1024 * 1024;
     bool published = false;
     bool succeeded = false;

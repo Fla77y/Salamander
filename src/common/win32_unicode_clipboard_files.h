@@ -201,6 +201,36 @@ inline std::wstring UnicodeClipboardVolumeName(HANDLE file)
     return path;
 }
 
+// Legacy BuildScriptMain clears the read-only attribute only for CD-ROM
+// drives or remote CDFS sources, and only if the global option is enabled.
+inline bool ShouldClearUnicodeCopyReadOnly(bool enabled, UINT driveType, const wchar_t* fileSystem) noexcept
+{
+    return enabled && (driveType == DRIVE_CDROM ||
+        (driveType == DRIVE_REMOTE && fileSystem &&
+         CompareStringOrdinal(fileSystem, -1, L"CDFS", -1, TRUE) == CSTR_EQUAL));
+}
+
+// Resolve this policy against the selected source's retained handle. UNC
+// paths are remote, as in BuildScriptMain; mapped drive letters use Win32.
+inline bool ResolveUnicodeCopyReadOnly(bool enabled, const Utf16DiskPath& source, HANDLE sourceHandle)
+{
+    if (!enabled)
+        return false;
+    const auto& path = source.Value();
+    UINT driveType = DRIVE_REMOTE;
+    if (path.size() >= 3 && path[1] == u':')
+    {
+        const wchar_t root[]{static_cast<wchar_t>(path[0]), L':', L'\\', L'\0'};
+        driveType = GetDriveTypeW(root);
+    }
+    wchar_t fileSystem[MAX_PATH]{};
+    if (driveType == DRIVE_REMOTE &&
+        !GetVolumeInformationByHandleW(sourceHandle, nullptr, 0, nullptr, nullptr, nullptr,
+                                        fileSystem, MAX_PATH))
+        return false; // same conservative default as the original volume query
+    return ShouldClearUnicodeCopyReadOnly(enabled, driveType, fileSystem);
+}
+
 // Optional F5 policy. Clipboard transfers retain the original unfiltered
 // behavior. Filter regular files, never the directory names themselves.
 struct UnicodeTreeCopyPolicy
@@ -209,7 +239,8 @@ struct UnicodeTreeCopyPolicy
     bool (*matchesFile)(void*, std::wstring_view, const WIN32_FILE_ATTRIBUTE_DATA&) = nullptr;
     bool skipEmptyDirectories = false;
     bool preserveDirectoryTime = false; // original Preserve Dir Time: last-write only
-    bool copyBasicDirectoryAttributes = false; // F5 legacy hidden/system/archive flags
+    bool copyBasicDirectoryAttributes = false; // ordinary legacy directory flags
+    bool clearReadOnly = false; // resolved optical-media policy, never a global clear
     bool ignoreAlternateStreams = false; // saved Ignore ADS
     bool preserveNamedStreams = false; // F5: file and directory ADS when not ignored
 };
@@ -597,7 +628,8 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
                 ~CopyGuard() { if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle); }
             } copyGuard{copied};
             if (!TryCopyUnicodeFileNoOverwrite(entry.path, staged[index], error, &entry.info,
-                    preserveStreams ? &copied : nullptr, policy && policy->ignoreAlternateStreams))
+                    preserveStreams ? &copied : nullptr, policy && policy->ignoreAlternateStreams,
+                    policy && policy->clearReadOnly))
                 return false;
             if (preserveStreams && (copied == INVALID_HANDLE_VALUE || !checkStreams(index, copied)))
             {
@@ -611,36 +643,16 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
     {
         if (copyBasicAttributes)
         {
-            // The original DoCreateDir applies ordinary source attributes
-            // even without CopyAttrs. Do not copy compression/encryption or
-            // change the existing read-only/indexing policy in this step.
-            constexpr DWORD mask = FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_ARCHIVE;
-            BY_HANDLE_FILE_INFORMATION current{};
-            if (!GetFileInformationByHandle(directory, &current))
-            {
-                error = GetLastError();
+            // The original DoCreateDir applies ordinary attributes even
+            // without CopyAttrs. Compression/EFS require separate handling.
+            constexpr DWORD mask = FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM |
+                FILE_ATTRIBUTE_ARCHIVE | FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_NOT_CONTENT_INDEXED;
+            DWORD desired = sourceInfo.dwFileAttributes & mask;
+            if (policy->clearReadOnly)
+                desired &= ~FILE_ATTRIBUTE_READONLY;
+            if (!UnicodeFileOperationsDetail::SetVerifiedCopyBasicAttributes(
+                    directory, desired, mask, error))
                 return false;
-            }
-            const DWORD desired = sourceInfo.dwFileAttributes & mask;
-            if ((current.dwFileAttributes & mask) != desired)
-            {
-                FILE_BASIC_INFO basic{};
-                basic.FileAttributes = desired | (current.dwFileAttributes &
-                    (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_NOT_CONTENT_INDEXED));
-                if (!basic.FileAttributes)
-                    basic.FileAttributes = FILE_ATTRIBUTE_NORMAL;
-                if (!SetFileInformationByHandle(directory, FileBasicInfo, &basic, sizeof(basic)) ||
-                    !GetFileInformationByHandle(directory, &current))
-                {
-                    error = GetLastError();
-                    return false;
-                }
-                if ((current.dwFileAttributes & mask) != desired)
-                {
-                    error = ERROR_INVALID_DATA;
-                    return false;
-                }
-            }
         }
         // Match ocCopyDirTime: apply last-write after all child operations.
         if (preserveTime && !SetFileTime(directory, nullptr, nullptr, &sourceInfo.ftLastWriteTime))

@@ -151,9 +151,45 @@ inline bool VerifyOnlyPrimaryCopyStream(HANDLE file, DWORD& error)
     return true;
 }
 
+// Change only the requested ordinary attributes on a pinned copy object.
+// Preserve other settable flags; do not pass filesystem-managed flags such
+// as compression, encryption, directory or reparse-point to FileBasicInfo.
+inline bool SetVerifiedCopyBasicAttributes(HANDLE object, DWORD desired, DWORD mask, DWORD& error)
+{
+    constexpr DWORD settable = FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN |
+        FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_ARCHIVE | FILE_ATTRIBUTE_NOT_CONTENT_INDEXED |
+        FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_TEMPORARY;
+    BY_HANDLE_FILE_INFORMATION current{};
+    if (!GetFileInformationByHandle(object, &current))
+    {
+        error = GetLastError();
+        return false;
+    }
+    desired &= mask;
+    if ((current.dwFileAttributes & mask) == desired)
+        return true;
+    FILE_BASIC_INFO basic{};
+    basic.FileAttributes = (current.dwFileAttributes & settable & ~mask) | desired;
+    if (!basic.FileAttributes)
+        basic.FileAttributes = FILE_ATTRIBUTE_NORMAL;
+    if (!SetFileInformationByHandle(object, FileBasicInfo, &basic, sizeof(basic)) ||
+        !GetFileInformationByHandle(object, &current))
+    {
+        error = GetLastError();
+        return false;
+    }
+    if ((current.dwFileAttributes & mask) != desired)
+    {
+        error = ERROR_INVALID_DATA;
+        return false;
+    }
+    return true;
+}
+
 inline bool PublishVerifiedCopy(const std::wstring& temporary, const std::wstring& destination,
                                 const BY_HANDLE_FILE_INFORMATION& expected, DWORD& error,
-                                HANDLE* retainDestination = nullptr, bool onlyPrimaryStream = false)
+                                HANDLE* retainDestination = nullptr, bool onlyPrimaryStream = false,
+                                bool clearReadOnly = false)
 {
     // A cross-volume move retains this exact published file for byte/stream
     // verification. Request read access before publication, not by releasing
@@ -181,6 +217,9 @@ inline bool PublishVerifiedCopy(const std::wstring& temporary, const std::wstrin
     }
 
     if (onlyPrimaryStream && !VerifyOnlyPrimaryCopyStream(staged, error))
+        return false;
+
+    if (clearReadOnly && !SetVerifiedCopyBasicAttributes(staged, 0, FILE_ATTRIBUTE_READONLY, error))
         return false;
 
     if (TryRenameOpenFileNoOverwrite(staged, destination, error))
@@ -247,9 +286,10 @@ inline bool TryCopyUnicodeFileNoOverwrite(const Utf16DiskPath& source,
                                           DWORD& error,
                                           const BY_HANDLE_FILE_INFORMATION* expectedSource = nullptr,
                                           HANDLE* retainDestination = nullptr,
-                                          bool ignoreAlternateStreams = false)
+                                          bool ignoreAlternateStreams = false,
+                                          bool clearReadOnly = false)
 {
-    if (ignoreAlternateStreams && expectedSource == nullptr)
+    if ((ignoreAlternateStreams || clearReadOnly) && expectedSource == nullptr)
     {
         if (retainDestination)
             *retainDestination = INVALID_HANDLE_VALUE;
@@ -336,7 +376,7 @@ inline bool TryCopyUnicodeFileNoOverwrite(const Utf16DiskPath& source,
                 return false;
             }
             return UnicodeFileOperationsDetail::PublishVerifiedCopy(temporary, destinationPath, check.staging,
-                                                                     error, retainDestination, ignoreAlternateStreams);
+                                                                     error, retainDestination, ignoreAlternateStreams, clearReadOnly);
         }
 
         if (MoveFileExW(temporary.c_str(), destinationPath.c_str(), 0))
