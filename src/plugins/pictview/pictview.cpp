@@ -87,6 +87,28 @@ namespace
 constexpr std::uint64_t kIgnoreEmbeddedThumbnail = 1ULL << 32;
 constexpr std::uint64_t kAutoRotate = 1ULL << 33;
 std::atomic<std::uint64_t> wicOptions{PV_MAX_IMG_SIZE_TO_THUMBNAIL | kAutoRotate};
+SRWLOCK wicColorsLock = SRWLOCK_INIT;
+pictview::wic::NativeViewerColors wicColors;
+
+// The configuration and system-color callbacks run on the host side.
+// Publish the four colors together; viewers never read mutable G.Colors.
+void PublishWicColors() noexcept
+{
+    const pictview::wic::NativeViewerColors colors{
+        GetCOLORREF(G.Colors[vceBackground]), GetCOLORREF(G.Colors[vceTransparent]),
+        GetCOLORREF(G.Colors[vceFSBackground]), GetCOLORREF(G.Colors[vceFSTransparent])};
+    AcquireSRWLockExclusive(&wicColorsLock);
+    wicColors = colors;
+    ReleaseSRWLockExclusive(&wicColorsLock);
+}
+
+pictview::wic::NativeViewerColors ReadWicColors() noexcept
+{
+    AcquireSRWLockShared(&wicColorsLock);
+    const auto colors = wicColors;
+    ReleaseSRWLockShared(&wicColorsLock);
+    return colors;
+}
 
 void PublishWicOptions() noexcept
 {
@@ -424,6 +446,7 @@ void InitGlobalGUIParameters(void)
     G.rgbPanelBackground = SalamanderGeneral->GetCurrentColor(SALCOL_ITEM_BK_NORMAL);
 
     RebuildColors(G.Colors);
+    PublishWicColors();
 
     G.TotalNCWidth = 2 * GetSystemMetrics(SM_CXFRAME) + 2 * GetSystemMetrics(SM_CXEDGE); // edges of renderer
     G.TotalNCHeight = 2 * GetSystemMetrics(SM_CYFRAME) + 2 * GetSystemMetrics(SM_CYEDGE) // edges of renderer
@@ -972,6 +995,7 @@ void OnConfiguration(HWND hParent)
     if (CConfigDialog(hParent).Execute() == IDOK)
     {
         PublishWicOptions();
+        PublishWicColors();
         ViewerWindowQueue.BroadcastMessage(WM_USER_VIEWERCFGCHNG, 0, 0);
         if (ignoreThumbnails != G.IgnoreThumbnails || maxThumbImgSize != G.MaxThumbImgSize)
         { // if the panel contains thumbnails, a refresh is needed
@@ -1651,11 +1675,13 @@ unsigned CViewerThread::Body()
         return pictview::wic::RunNativeViewerW(
             WideName.c_str(), DLLInstance, Left, Top, Width, Height,
             ShowCmd, AlwaysOnTop, ReturnLock, Lock, LockOwner,
-            Continue, Success, RegisterWicViewer, UnregisterWicViewer, AutoRotate);
+            Continue, Success, RegisterWicViewer, UnregisterWicViewer, AutoRotate,
+            ReadWicColors, WM_USER_VIEWERCFGCHNG);
     return pictview::wic::RunNativeViewer(
         Name.c_str(), DLLInstance, Left, Top, Width, Height,
         ShowCmd, AlwaysOnTop, ReturnLock, Lock, LockOwner,
-        Continue, Success, RegisterWicViewer, UnregisterWicViewer, AutoRotate);
+        Continue, Success, RegisterWicViewer, UnregisterWicViewer, AutoRotate,
+            ReadWicColors, WM_USER_VIEWERCFGCHNG);
 }
 
 static BOOL StartPictViewViewer(LPCTSTR name, const WCHAR* wideName,

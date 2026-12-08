@@ -17,6 +17,14 @@ namespace
 {
 std::atomic<HWND> opened{nullptr};
 std::atomic<int> closed{0};
+constexpr UINT kTestColorChange = WM_APP + 51;
+std::atomic<bool> changedAppearance{false};
+
+pictview::wic::NativeViewerColors ReadTestColors() noexcept
+{
+    return {changedAppearance.load() ? RGB(50, 60, 70) : RGB(10, 20, 30),
+            RGB(80, 90, 100), RGB(110, 120, 130), RGB(140, 150, 160)};
+}
 
 void OnOpen(HWND window)
 {
@@ -126,6 +134,63 @@ bool WaitForViewerColor(HWND hwnd, HDC dc, COLORREF expected)
     return false;
 }
 
+bool ReadViewerCorner(HWND hwnd, HDC dc, COLORREF expected)
+{
+    DWORD_PTR result = 0;
+    if (!SendMessageTimeoutW(hwnd, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(dc),
+                             PRF_CLIENT, SMTO_BLOCK | SMTO_ABORTIFHUNG, 1000, &result))
+        return false;
+    return GetPixel(dc, 0, 0) == expected;
+}
+
+bool TestViewerAppearance(HWND hwnd, HDC dc)
+{
+    RECT normal{}, client{};
+    MONITORINFO monitor{};
+    monitor.cbSize = sizeof(monitor);
+    if (!GetWindowRect(hwnd, &normal) || !GetClientRect(hwnd, &client) ||
+        !GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &monitor) ||
+        client.right == client.bottom ||
+        !ReadViewerCorner(hwnd, dc, RGB(10, 20, 30)))
+        return false;
+
+    // Live configuration broadcast must redraw the already open image.
+    changedAppearance.store(true);
+    DWORD_PTR result = 0;
+    if (!SendMessageTimeoutW(hwnd, kTestColorChange, 0, 0,
+            SMTO_BLOCK | SMTO_ABORTIFHUNG, 1000, &result) ||
+        !ReadViewerCorner(hwnd, dc, RGB(50, 60, 70)))
+        return false;
+
+    if (!SendMessageTimeoutW(hwnd, WM_KEYDOWN, VK_F11, 0,
+            SMTO_BLOCK | SMTO_ABORTIFHUNG, 1000, &result))
+        return false;
+    RECT fullscreen{};
+    if (!GetWindowRect(hwnd, &fullscreen) ||
+        !EqualRect(&fullscreen, &monitor.rcMonitor) ||
+        !(GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) ||
+        (GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_CAPTION))
+        return false;
+
+    // In a square monitor the 1x1 test frame fills the entire client;
+    // otherwise the corner is the independently configured workspace.
+    const COLORREF corner = fullscreen.right - fullscreen.left ==
+                            fullscreen.bottom - fullscreen.top
+                          ? RGB(255, 0, 0) : RGB(110, 120, 130);
+    if (!ReadViewerCorner(hwnd, dc, corner))
+        return false;
+
+    // The original double-click gesture must restore the window.
+    if (!SendMessageTimeoutW(hwnd, WM_LBUTTONDBLCLK, MK_LBUTTON, 0,
+            SMTO_BLOCK | SMTO_ABORTIFHUNG, 1000, &result))
+        return false;
+    RECT restored{};
+    return GetWindowRect(hwnd, &restored) && EqualRect(&normal, &restored) &&
+           !(GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) &&
+           (GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_CAPTION) &&
+           ReadViewerCorner(hwnd, dc, RGB(50, 60, 70));
+}
+
 bool TestGifPlayback()
 {
     std::wstring path;
@@ -139,6 +204,7 @@ bool TestGifPlayback()
     }
     opened.store(nullptr);
     closed.store(0);
+    changedAppearance.store(false);
     HANDLE lock = nullptr;
     BOOL lockOwner = FALSE, created = FALSE;
     std::atomic<unsigned> viewerResult{UINT_MAX};
@@ -146,7 +212,7 @@ bool TestGifPlayback()
         viewerResult.store(pictview::wic::RunNativeViewerW(
             path.c_str(), GetModuleHandleW(nullptr), CW_USEDEFAULT, CW_USEDEFAULT,
             640, 480, SW_SHOWNORMAL, FALSE, TRUE, &lock, &lockOwner, ready, &created,
-            OnOpen, OnClose));
+            OnOpen, OnClose, false, ReadTestColors, kTestColorChange));
     });
     const DWORD startup = WaitForSingleObject(ready, 15000);
     const HWND hwnd = opened.load();
@@ -178,6 +244,11 @@ bool TestGifPlayback()
             pass = ReadViewerPixel(hwnd, dc, pixel) && pixel == RGB(255, 0, 0);
             Sleep(30);
         }
+        // Separate functional checks after the animation has been paused.
+        const bool appearance = pass && TestViewerAppearance(hwnd, dc);
+        std::puts(appearance ? "PASS: WIC live workspace colors, fullscreen and normal placement"
+                             : "FAIL: WIC live workspace colors, fullscreen or normal placement");
+        pass = pass && appearance;
     }
 
     if (hwnd && IsWindow(hwnd))

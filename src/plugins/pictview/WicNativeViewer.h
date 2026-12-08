@@ -18,13 +18,26 @@ bool ConvertSdkPath(const char* path, std::wstring& output) noexcept;
 // signaling it. 'onOpen'/'onClose' attach to Salamander's viewer window queue.
 void UnregisterNativeViewerClass(HINSTANCE instance) noexcept;
 
+// The existing color configuration is published as a coherent snapshot.
+// A provider is optional; the change message is the existing plugin broadcast.
+struct NativeViewerColors
+{
+    COLORREF workspace = RGB(255, 255, 255);
+    COLORREF transparent = RGB(255, 255, 255);
+    COLORREF fullWorkspace = RGB(0, 0, 0);
+    COLORREF fullTransparent = RGB(255, 255, 255);
+};
+using ViewerColorProvider = NativeViewerColors (*)() noexcept;
+
 unsigned RunNativeViewer(const char* path, HINSTANCE instance,
                          int left, int top, int width, int height,
                          UINT showCommand, BOOL alwaysOnTop,
                          BOOL returnLock, HANDLE* lock, BOOL* lockOwner,
                          HANDLE ready, BOOL* created,
                          void (*onOpen)(HWND), void (*onClose)(HWND),
-                         bool autoRotate = false) noexcept;
+                         bool autoRotate = false,
+                         ViewerColorProvider readColors = nullptr,
+                         UINT colorChangeMessage = 0) noexcept;
 
 // Native SDK entry: retain the exact UTF-16 path, with the same HWND, ready
 // and lock contract as the legacy ANSI entry point.
@@ -34,5 +47,7 @@ unsigned RunNativeViewerW(const wchar_t* path, HINSTANCE instance,
                           BOOL returnLock, HANDLE* lock, BOOL* lockOwner,
                           HANDLE ready, BOOL* created,
                           void (*onOpen)(HWND), void (*onClose)(HWND),
-                          bool autoRotate = false) noexcept;
+                          bool autoRotate = false,
+                         ViewerColorProvider readColors = nullptr,
+                         UINT colorChangeMessage = 0) noexcept;
 } // namespace pictview::wic

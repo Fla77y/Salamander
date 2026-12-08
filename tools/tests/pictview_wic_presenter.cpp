@@ -43,6 +43,24 @@ int main()
               Check(std::equal(pixels.begin(), pixels.end(), expected.begin(), expected.end()),
                     "exact opaque pixel bytes");
 
+    // The viewer's stored transparency background is not necessarily white.
+    // These values are independent integer alpha-composition results.
+    const std::array<std::uint8_t, 8> coloredExpected =
+        {14, 9, 132, 255, 0, 255, 0, 255};
+    const auto sourcePixels = image.bgra;
+    ok &= Check(PrepareOpaqueBgra(image, pixels, RGB(10, 20, 30)) == S_OK &&
+                std::equal(pixels.begin(), pixels.end(),
+                           coloredExpected.begin(), coloredExpected.end()) &&
+                image.bgra == sourcePixels,
+                "configured colored alpha background and unchanged source");
+
+    DecodedImage transparent{1, 1, 4, {200, 150, 100, 0}};
+    const std::array<std::uint8_t, 4> solidBackground = {60, 40, 20, 255};
+    ok &= Check(PrepareOpaqueBgra(transparent, pixels, RGB(20, 40, 60)) == S_OK &&
+                std::equal(pixels.begin(), pixels.end(),
+                           solidBackground.begin(), solidBackground.end()),
+                "fully transparent pixel uses exact configured background");
+
     // Arrange: inconsistent buffer length must never be read.
     image.bgra.pop_back();
     // Act

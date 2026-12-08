@@ -12,7 +12,7 @@
 namespace pictview::wic
 {
 HRESULT PrepareOpaqueBgra(const DecodedImage& image,
-                          std::vector<std::uint8_t>& opaque) noexcept
+                          std::vector<std::uint8_t>& opaque, COLORREF background) noexcept
 {
     opaque.clear();
     const std::uint64_t stride = static_cast<std::uint64_t>(image.width) * 4;
@@ -24,6 +24,8 @@ HRESULT PrepareOpaqueBgra(const DecodedImage& image,
 
     try
     {
+        const unsigned backgroundChannels[] = {
+            GetBValue(background), GetGValue(background), GetRValue(background)};
         std::vector<std::uint8_t> result(image.bgra);
         for (std::size_t i = 0; i < result.size(); i += 4)
         {
@@ -31,7 +33,7 @@ HRESULT PrepareOpaqueBgra(const DecodedImage& image,
             for (unsigned channel = 0; channel < 3; ++channel)
                 result[i + channel] = static_cast<std::uint8_t>(
                     (static_cast<unsigned>(result[i + channel]) * alpha +
-                     255U * (255U - alpha)) / 255U);
+                     backgroundChannels[channel] * (255U - alpha)) / 255U);
             result[i + 3] = 255;
         }
         opaque = std::move(result);

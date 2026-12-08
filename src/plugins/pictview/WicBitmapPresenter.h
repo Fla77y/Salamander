@@ -10,10 +10,12 @@
 
 namespace pictview::wic
 {
-// Composite straight-alpha BGRA over an opaque white background for GDI SRCCOPY.
+// Composite straight-alpha BGRA over the selected opaque background for GDI SRCCOPY.
+// White remains the default for standalone callers, export and clipboard.
 // On failure the destination is empty. The source image is never modified.
 HRESULT PrepareOpaqueBgra(const DecodedImage& image,
-                          std::vector<std::uint8_t>& opaque) noexcept;
+                          std::vector<std::uint8_t>& opaque,
+                          COLORREF background = RGB(255, 255, 255)) noexcept;
 
 // Determine centered, aspect-preserving fit. Dimensions are pixel counts.
 bool FitImage(UINT width, UINT height, const RECT& client, RECT& target) noexcept;

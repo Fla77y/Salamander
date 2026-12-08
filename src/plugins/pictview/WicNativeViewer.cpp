@@ -39,12 +39,57 @@ struct WindowState
     UINT_PTR animationTimer = 0;
     UINT_PTR nextTimerId = 0;
     bool autoRotate = false;
+    NativeViewerColors colors;
+    ViewerColorProvider readColors = nullptr;
+    UINT colorChangeMessage = 0;
+    bool fullScreen = false;
+    WINDOWPLACEMENT savedPlacement{};
+    LONG_PTR savedStyle = 0;
+    bool savedTopmost = false;
+    bool savedFit = true;
+    int savedZoom = 100;
     bool fit = true;
     int zoom = 100;
     HANDLE closedEvent = nullptr; // caller owns this handle
     void (*onClose)(HWND) = nullptr;
     bool registeredWithHost = false;
 };
+
+COLORREF WorkspaceColor(const NativeViewerColors& colors, bool fullScreen) noexcept
+{
+    return fullScreen ? colors.fullWorkspace : colors.workspace;
+}
+
+COLORREF ImageBackground(const NativeViewerColors& colors, bool fullScreen,
+                         UINT frameDelayMs) noexcept
+{
+    // The historical GIF sequence simplifier composites over workspace;
+    // ordinary transparent images use the separate transparency color.
+    if (frameDelayMs)
+        return WorkspaceColor(colors, fullScreen);
+    return fullScreen ? colors.fullTransparent : colors.transparent;
+}
+
+bool Recompose(const WindowState& state, const NativeViewerColors& colors,
+               bool fullScreen, std::vector<std::uint8_t>& opaque) noexcept
+{
+    return SUCCEEDED(PrepareOpaqueBgra(state.image, opaque,
+        ImageBackground(colors, fullScreen, state.frameDelayMs)));
+}
+
+void RefreshColors(HWND hwnd, WindowState& state) noexcept
+{
+    if (!state.readColors)
+        return;
+    const auto colors = state.readColors();
+    std::vector<std::uint8_t> opaque;
+    if (Recompose(state, colors, state.fullScreen, opaque))
+    {
+        state.colors = colors;
+        state.opaque = std::move(opaque);
+        InvalidateRect(hwnd, nullptr, FALSE);
+    }
+}
 
 // Decode a frame transactionally. On failure the displayed frame is retained.
 bool LoadFrame(WindowState& state, UINT index)
@@ -57,7 +102,8 @@ bool LoadFrame(WindowState& state, UINT index)
     if (FAILED(hr))
         return false;
     std::vector<std::uint8_t> opaque;
-    if (FAILED(PrepareOpaqueBgra(next, opaque)))
+    if (FAILED(PrepareOpaqueBgra(next, opaque,
+            ImageBackground(state.colors, state.fullScreen, delay))))
         return false;
     state.image = std::move(next);
     state.opaque = std::move(opaque);
@@ -107,7 +153,8 @@ bool TransformFrame(WindowState& state, ImageTransform operation) noexcept
         if (FAILED(TransformImage(transformed, operation)))
             return false;
         std::vector<std::uint8_t> opaque;
-        if (FAILED(PrepareOpaqueBgra(transformed, opaque)))
+        if (FAILED(PrepareOpaqueBgra(transformed, opaque,
+                ImageBackground(state.colors, state.fullScreen, state.frameDelayMs))))
             return false;
         state.image = std::move(transformed);
         state.opaque = std::move(opaque);
@@ -190,7 +237,14 @@ void DrawImage(WindowState& state, HWND hwnd, HDC dc)
 
     RECT client{};
     GetClientRect(hwnd, &client);
-    FillRect(dc, &client, reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1));
+    const COLORREF oldColor = SetDCBrushColor(dc, WorkspaceColor(state.colors, state.fullScreen));
+    if (oldColor != CLR_INVALID)
+    {
+        FillRect(dc, &client, reinterpret_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+        SetDCBrushColor(dc, oldColor);
+    }
+    else
+        FillRect(dc, &client, reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1));
 
     RECT destination = client;
     if (!state.fit)
@@ -230,6 +284,85 @@ void Paint(WindowState& state, HWND hwnd)
     EndPaint(hwnd, &paint);
 }
 
+bool SetViewerStyle(HWND hwnd, LONG_PTR style) noexcept
+{
+    SetLastError(ERROR_SUCCESS);
+    return SetWindowLongPtrW(hwnd, GWL_STYLE, style) != 0 ||
+           GetLastError() == ERROR_SUCCESS;
+}
+
+// Preserve the normal placement, topmost option and zoom while using the
+// complete current monitor in the original F11/double-click fullscreen mode.
+void ToggleFullScreen(HWND hwnd, WindowState& state) noexcept
+{
+    std::vector<std::uint8_t> opaque;
+    const bool entering = !state.fullScreen;
+    if (!Recompose(state, state.colors, entering, opaque))
+        return;
+
+    constexpr UINT frameFlags = SWP_FRAMECHANGED | SWP_NOOWNERZORDER | SWP_NOACTIVATE;
+    if (entering)
+    {
+        WINDOWPLACEMENT placement{};
+        placement.length = sizeof(placement);
+        MONITORINFO monitor{};
+        monitor.cbSize = sizeof(monitor);
+        if (!GetWindowPlacement(hwnd, &placement) ||
+            !GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &monitor))
+            return;
+
+        const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+        const bool topmost = (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+        const LONG_PTR fullscreenStyle = (style & ~static_cast<LONG_PTR>(WS_OVERLAPPEDWINDOW)) |
+                                         static_cast<LONG_PTR>(WS_POPUP);
+        if (!SetViewerStyle(hwnd, fullscreenStyle))
+            return;
+        const RECT& rect = monitor.rcMonitor;
+        if (!SetWindowPos(hwnd, HWND_TOPMOST, rect.left, rect.top,
+                          rect.right - rect.left, rect.bottom - rect.top, frameFlags))
+        {
+            SetViewerStyle(hwnd, style);
+            SetWindowPos(hwnd, topmost ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
+                         frameFlags | SWP_NOMOVE | SWP_NOSIZE);
+            SetWindowPlacement(hwnd, &placement);
+            return;
+        }
+
+        state.savedPlacement = placement;
+        state.savedStyle = style;
+        state.savedTopmost = topmost;
+        state.savedFit = state.fit;
+        state.savedZoom = state.zoom;
+        state.fit = true;
+        state.zoom = 100;
+    }
+    else
+    {
+        const LONG_PTR fullscreenStyle = GetWindowLongPtrW(hwnd, GWL_STYLE);
+        RECT fullscreenRect{};
+        if (!GetWindowRect(hwnd, &fullscreenRect) ||
+            !SetViewerStyle(hwnd, state.savedStyle))
+            return;
+        if (!SetWindowPos(hwnd, state.savedTopmost ? HWND_TOPMOST : HWND_NOTOPMOST,
+                          0, 0, 0, 0, frameFlags | SWP_NOMOVE | SWP_NOSIZE) ||
+            !SetWindowPlacement(hwnd, &state.savedPlacement))
+        {
+            // If restoration fails, restore the actual fullscreen geometry
+            // and keep its corresponding pixel/zoom state.
+            SetViewerStyle(hwnd, fullscreenStyle);
+            SetWindowPos(hwnd, HWND_TOPMOST, fullscreenRect.left, fullscreenRect.top,
+                         fullscreenRect.right - fullscreenRect.left,
+                         fullscreenRect.bottom - fullscreenRect.top, frameFlags);
+            return;
+        }
+        state.fit = state.savedFit;
+        state.zoom = state.savedZoom;
+    }
+    state.fullScreen = entering;
+    state.opaque = std::move(opaque);
+    InvalidateRect(hwnd, nullptr, FALSE);
+}
+
 // The HWND has a stack-owned state whose lifetime ends only after DestroyWindow.
 LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
 {
@@ -242,6 +375,12 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
         // Let USER32 initialize the native caption from CREATESTRUCTW.
         // Returning TRUE directly skips the default WM_NCCREATE handling.
         return DefWindowProcW(hwnd, message, wParam, lParam);
+    }
+
+    if (state && state->colorChangeMessage && message == state->colorChangeMessage)
+    {
+        RefreshColors(hwnd, *state);
+        return 0;
     }
 
     switch (message)
@@ -284,6 +423,13 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
     case WM_SIZE:
         InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
+    case WM_LBUTTONDBLCLK:
+        if (state && !(wParam & (MK_CONTROL | MK_SHIFT)))
+        {
+            ToggleFullScreen(hwnd, *state);
+            return 0;
+        }
+        break;
     case WM_MOUSEWHEEL:
         if (state)
         {
@@ -302,6 +448,10 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
             {
             case VK_ESCAPE:
                 DestroyWindow(hwnd);
+                return 0;
+            case VK_F11:
+                if ((lParam & (1L << 30)) == 0) // ignore key autorepeat
+                    ToggleFullScreen(hwnd, *state);
                 return 0;
             case VK_ADD:
             case VK_OEM_PLUS:
@@ -338,7 +488,8 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                         if (SUCCEEDED(PasteImageFromClipboard(hwnd, image)))
                         {
                             std::vector<std::uint8_t> opaque;
-                            if (SUCCEEDED(PrepareOpaqueBgra(image, opaque)))
+                            if (SUCCEEDED(PrepareOpaqueBgra(image, opaque,
+                                    ImageBackground(state->colors, state->fullScreen, 0))))
                             {
                                 // Allocate the title/path before replacing either
                                 // pixel buffer, keeping allocation failures atomic.
@@ -450,6 +601,7 @@ bool RegisterViewer(HINSTANCE instance)
 {
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);
+    wc.style = CS_DBLCLKS;
     wc.hInstance = instance;
     wc.lpszClassName = kViewerClass;
     wc.lpfnWndProc = ViewerProc;
@@ -512,7 +664,8 @@ static unsigned RunNativeViewerImpl(const char* path, const wchar_t* widePath, H
                          BOOL returnLock, HANDLE* lock, BOOL* lockOwner,
                          HANDLE ready, BOOL* created,
                          void (*onOpen)(HWND), void (*onClose)(HWND),
-                         bool autoRotate) noexcept
+                         bool autoRotate, ViewerColorProvider readColors,
+                         UINT colorChangeMessage) noexcept
 {
     if (!ready || !created)
         return 1;
@@ -550,6 +703,12 @@ static unsigned RunNativeViewerImpl(const char* path, const wchar_t* widePath, H
     try
     {
         state.autoRotate = autoRotate;
+        state.readColors = readColors;
+        state.colorChangeMessage = colorChangeMessage;
+        if (readColors)
+            state.colors = readColors();
+        else
+            state.colors.workspace = GetSysColor(COLOR_WINDOW);
         if (widePath && *widePath)
             state.path.assign(widePath);
         else if (!ConvertSdkPath(path, state.path))
@@ -651,11 +810,13 @@ unsigned RunNativeViewer(const char* path, HINSTANCE instance,
                          BOOL returnLock, HANDLE* lock, BOOL* lockOwner,
                          HANDLE ready, BOOL* created,
                          void (*onOpen)(HWND), void (*onClose)(HWND),
-                         bool autoRotate) noexcept
+                         bool autoRotate, ViewerColorProvider readColors,
+                         UINT colorChangeMessage) noexcept
 {
     return RunNativeViewerImpl(path, nullptr, instance, left, top, width, height,
                                showCommand, alwaysOnTop, returnLock, lock, lockOwner,
-                               ready, created, onOpen, onClose, autoRotate);
+                               ready, created, onOpen, onClose, autoRotate,
+                               readColors, colorChangeMessage);
 }
 
 unsigned RunNativeViewerW(const wchar_t* path, HINSTANCE instance,
@@ -664,11 +825,13 @@ unsigned RunNativeViewerW(const wchar_t* path, HINSTANCE instance,
                           BOOL returnLock, HANDLE* lock, BOOL* lockOwner,
                           HANDLE ready, BOOL* created,
                           void (*onOpen)(HWND), void (*onClose)(HWND),
-                          bool autoRotate) noexcept
+                          bool autoRotate, ViewerColorProvider readColors,
+                         UINT colorChangeMessage) noexcept
 {
     return RunNativeViewerImpl(nullptr, path, instance, left, top, width, height,
                                showCommand, alwaysOnTop, returnLock, lock, lockOwner,
-                               ready, created, onOpen, onClose, autoRotate);
+                               ready, created, onOpen, onClose, autoRotate,
+                               readColors, colorChangeMessage);
 }
 
 void UnregisterNativeViewerClass(HINSTANCE instance) noexcept
