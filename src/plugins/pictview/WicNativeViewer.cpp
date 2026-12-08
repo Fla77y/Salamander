@@ -1270,6 +1270,7 @@ void SetViewerTool(HWND hwnd, WindowState& state, ViewerTool tool) noexcept
     if (tool == ViewerTool::Pipette)
         UpdatePipette(hwnd, state);
     UpdateStatusBar(hwnd, state);
+    InvalidateRect(hwnd, nullptr, FALSE); // also publish the changed toolbar tool
 }
 
 void StartRegionDrag(HWND hwnd, WindowState& state, POINT point) noexcept
@@ -1944,6 +1945,48 @@ void DrawImage(WindowState& state, HWND hwnd, HDC dc)
         drawCage(working);
 }
 
+// Snapshot only on the owning UI thread; no source mutation during queries.
+NativeViewerMenuState MenuState(const WindowState& state, const NativeViewerInputPolicy& policy) noexcept
+{
+    NativeViewerMenuState menu;
+    menu.image = state.image.width != 0;
+    menu.file = menu.image && state.hasFileSource;
+    menu.exif = menu.file && state.image.source.exifKind != ImageExifKind::None;
+    menu.selection = !IsRectEmpty(&state.selection);
+    menu.crop = menu.selection && !(state.frameDelayMs && state.frameCount > 1);
+    menu.paste = IsClipboardFormatAvailable(CF_DIB) != FALSE;
+    menu.navigation = menu.file && state.navigation.navigate && state.navigation.sourceUID >= 0;
+    menu.toggleSelection = menu.file && state.navigation.toggleSelection &&
+        state.navigation.sourceUID >= 0 && state.navigation.index >= 0;
+    menu.previousPage = state.frame > 0;
+    menu.nextPage = state.frameCount > 0 && state.frame < state.frameCount - 1;
+    menu.statusAvailable = state.statusContext != nullptr;
+    menu.statusVisible = state.statusVisible;
+    menu.fullScreen = state.fullScreen;
+    menu.pipette = menu.image && policy.pipetteClass && policy.formatPipette;
+    switch (state.tool)
+    {
+    case ViewerTool::Hand: menu.tool = NativeViewerStatusTool::Hand; break;
+    case ViewerTool::Select: menu.tool = NativeViewerStatusTool::Select; break;
+    case ViewerTool::Zoom: menu.tool = NativeViewerStatusTool::Zoom; break;
+    case ViewerTool::Pipette: menu.tool = NativeViewerStatusTool::Pipette; break;
+    }
+    if (state.image.width)
+        menu.zoomPercent = static_cast<int>(std::clamp(
+            state.layout == ZoomLayout::Percent ? static_cast<std::int64_t>(state.zoom) / 1000 :
+            static_cast<std::int64_t>(state.drawWidth) * 100 / state.image.width,
+            std::int64_t{0}, static_cast<std::int64_t>(INT_MAX)));
+    return menu;
+}
+
+void UpdateToolbar(WindowState& state) noexcept
+{
+    if (!state.menuContext || !state.readInputPolicy) return;
+    const auto policy = state.readInputPolicy();
+    if (policy.updateToolbar)
+        policy.updateToolbar(state.menuContext, MenuState(state, policy));
+}
+
 void Paint(WindowState& state, HWND hwnd)
 {
     PAINTSTRUCT paint{};
@@ -1954,6 +1997,7 @@ void Paint(WindowState& state, HWND hwnd)
     if (state.tool == ViewerTool::Pipette)
         UpdatePipette(hwnd, state);
     UpdateStatusBar(hwnd, state);
+    UpdateToolbar(state);
 }
 
 bool SetViewerStyle(HWND hwnd, LONG_PTR style) noexcept
@@ -2200,27 +2244,40 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
     if (state && state->menuContext && state->readInputPolicy)
     {
         const auto policy = state->readInputPolicy();
-        if (policy.menuNotification && (message == policy.menuInitMessage ||
-            message == policy.histogramSettingsMessage))
+        if (policy.toolbarZoomMessage && message == policy.toolbarZoomMessage)
         {
-            NativeViewerMenuState menu;
-            menu.image = state->image.width != 0;
-            menu.file = menu.image && state->hasFileSource;
-            menu.exif = menu.file && state->image.source.exifKind != ImageExifKind::None;
-            menu.selection = !IsRectEmpty(&state->selection);
-            menu.crop = menu.selection && !(state->frameDelayMs && state->frameCount > 1);
-            menu.paste = IsClipboardFormatAvailable(CF_DIB) != FALSE;
-            menu.navigation = menu.file && state->navigation.navigate && state->navigation.sourceUID >= 0;
-            menu.toggleSelection = menu.file && state->navigation.toggleSelection &&
-                state->navigation.sourceUID >= 0 && state->navigation.index >= 0;
-            menu.previousPage = state->frame > 0;
-            menu.nextPage = state->frameCount > 0 && state->frame < state->frameCount - 1;
-            menu.statusAvailable = state->statusContext != nullptr;
-            menu.statusVisible = state->statusVisible;
-            menu.fullScreen = state->fullScreen;
-            menu.pipette = menu.image && policy.pipetteClass && policy.formatPipette;
-            if (policy.menuNotification(state->menuContext, message, wParam, lParam, menu))
+            if (!state->fileDialogActive && !state->regionDragging && !state->draggingImage &&
+                wParam >= static_cast<WPARAM>(kMinimumZoom / 10) &&
+                wParam <= static_cast<WPARAM>(kMaximumZoom / 10) && lParam == 0)
+            {
+                state->layout = ZoomLayout::Percent;
+                state->zoom = static_cast<int>(wParam) * 10; // hundredths of percent
+                RefreshLayout(hwnd, *state);
+            }
+            return 0;
+        }
+        if (policy.menuNotification && (message == policy.menuInitMessage ||
+            message == policy.histogramSettingsMessage || message == policy.toolbarTooltipMessage ||
+            message == policy.toolbarDropdownMessage))
+        {
+            const bool dropdown = message == policy.toolbarDropdownMessage;
+            if (dropdown && (state->fileDialogActive || state->regionDragging || state->draggingImage))
                 return 0;
+            if (dropdown)
+            {
+                state->fileDialogActive = true;
+                HidePipette(*state);
+                DisarmAnimation(hwnd, *state);
+            }
+            LRESULT result = 0;
+            const bool handled = policy.menuNotification(state->menuContext, message, wParam,
+                lParam, MenuState(*state, policy), &result);
+            if (dropdown)
+            {
+                state->fileDialogActive = false;
+                if (IsWindow(hwnd)) ArmAnimation(hwnd, *state);
+            }
+            if (handled) return result;
         }
     }
 
@@ -2254,7 +2311,17 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
     {
     case WM_CREATE:
         if (state)
+        {
             InitializeStatusChrome(hwnd, *state);
+            if (state->menuContext)
+            {
+                AddClipboardFormatListener(hwnd);
+                UpdateToolbar(*state);
+            }
+        }
+        return 0;
+    case WM_CLIPBOARDUPDATE:
+        if (state) UpdateToolbar(*state);
         return 0;
     case WM_COMMAND:
         if (state && state->readInputPolicy && lParam == 0 &&
@@ -2266,6 +2333,12 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                 return 0;
             const auto policy = state->readInputPolicy();
             const UINT id = LOWORD(wParam);
+            if (state->menuContext && policy.toolbarCommand && id == policy.toolbarCommand)
+            {
+                if (policy.toggleToolbar && policy.toggleToolbar(state->menuContext))
+                    RefreshLayout(hwnd, *state);
+                return 0;
+            }
             if (state->statusContext && policy.statusBarCommand && id == policy.statusBarCommand)
             {
                 state->statusVisible = !state->statusVisible;
@@ -2380,6 +2453,7 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
         }
         return 0;
     case WM_ACTIVATE:
+        if (state) UpdateToolbar(*state);
         if (state && LOWORD(wParam) == WA_INACTIVE)
         {
             HidePipette(*state);
@@ -2826,6 +2900,7 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
     case WM_DESTROY:
         if (state)
         {
+            if (state->menuContext) RemoveClipboardFormatListener(hwnd);
             ClosePipette(*state);
             CancelRegionDrag(hwnd, *state);
             StopAnimation(hwnd, *state);

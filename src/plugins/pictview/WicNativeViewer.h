@@ -67,6 +67,8 @@ struct NativeViewerMenuState
     bool paste = false, navigation = false, toggleSelection = false;
     bool previousPage = false, nextPage = false, statusAvailable = false;
     bool statusVisible = false, fullScreen = false, pipette = false;
+    NativeViewerStatusTool tool = NativeViewerStatusTool::Hand;
+    int zoomPercent = 0;
 };
 
 // The plugin supplies a thread-safe snapshot of the existing input policy.
@@ -125,9 +127,13 @@ struct NativeViewerInputPolicy
     int (*layoutMenuBar)(void* context, int width, int height, bool visible) noexcept = nullptr;
     bool (*menuMessage)(void* context, const MSG* message) noexcept = nullptr;
     bool (*menuNotification)(void* context, UINT message, WPARAM wParam, LPARAM lParam,
-                             const NativeViewerMenuState& state) noexcept = nullptr;
+                             const NativeViewerMenuState& state, LRESULT* result) noexcept = nullptr;
     void (*releaseMenuBar)(void* context) noexcept = nullptr;
     UINT menuInitMessage = 0;
+    UINT toolbarCommand = 0, toolbarTooltipMessage = 0, toolbarDropdownMessage = 0;
+    UINT toolbarZoomMessage = 0;
+    bool (*toggleToolbar)(void* context) noexcept = nullptr;
+    void (*updateToolbar)(void* context, const NativeViewerMenuState& state) noexcept = nullptr;
 };
 using ViewerInputPolicyProvider = NativeViewerInputPolicy (*)() noexcept;
 
