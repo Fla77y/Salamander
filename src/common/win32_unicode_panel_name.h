@@ -6,6 +6,7 @@
 #include "win32_long_directory.h"
 #include "legacy_disk_name_safety.h"
 #include "win32_unicode_primary_panel.h"
+#include "debug_focused_copy_trace.h"
 
 #include <windows.h>
 #include <string>
@@ -387,31 +388,52 @@ inline bool UnicodePanelPathAffected(std::wstring_view changed, std::wstring_vie
 // SetClipboardData. Do not publish partial UTF-16 strings.
 inline bool TryCopyUnicodeNameToClipboard(HWND owner, const std::wstring& name)
 {
-    if (name.empty() || !OpenClipboard(owner))
+    if (name.empty())
+    {
+        OPENSAL_FOCUSED_COPY_TRACE("wide-empty-name", owner, 0, 0);
         return false;
+    }
+    if (!OpenClipboard(owner))
+    {
+        OPENSAL_FOCUSED_COPY_TRACE("wide-open-failed", owner, GetLastError(), static_cast<DWORD>(name.size()));
+        return false;
+    }
 
     const SIZE_T bytes = (name.size() + 1) * sizeof(wchar_t);
     HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, bytes);
     if (memory == nullptr)
     {
+#ifdef _DEBUG
+        const DWORD traceError = GetLastError();
+#endif
         CloseClipboard();
+        OPENSAL_FOCUSED_COPY_TRACE("wide-alloc-failed", owner, traceError, static_cast<DWORD>(name.size()));
         return false;
     }
 
     wchar_t* target = static_cast<wchar_t*>(GlobalLock(memory));
     if (target == nullptr)
     {
+#ifdef _DEBUG
+        const DWORD traceError = GetLastError();
+#endif
         GlobalFree(memory);
         CloseClipboard();
+        OPENSAL_FOCUSED_COPY_TRACE("wide-lock-failed", owner, traceError, static_cast<DWORD>(name.size()));
         return false;
     }
 
     memcpy(target, name.c_str(), bytes);
     GlobalUnlock(memory);
-    bool succeeded = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, memory) != nullptr;
+    const bool emptied = EmptyClipboard() != FALSE;
+    bool succeeded = emptied && SetClipboardData(CF_UNICODETEXT, memory) != nullptr;
+#ifdef _DEBUG
+    const DWORD traceError = succeeded ? ERROR_SUCCESS : GetLastError();
+#endif
     if (!succeeded)
         GlobalFree(memory);
     CloseClipboard();
+    OPENSAL_FOCUSED_COPY_TRACE(emptied ? "wide-set" : "wide-empty-failed", owner, traceError, static_cast<DWORD>(name.size()));
     return succeeded;
 }
 } // namespace Salamander

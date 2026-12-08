@@ -27,6 +27,7 @@ extern "C"
 #include "salshlib.h"
 #include "common/win32_unicode_clipboard_files.h"
 #include "common/win32_unicode_panel_name.h"
+#include "common/debug_focused_copy_trace.h"
 #include <algorithm>
 
 // !!! do not use StdColumnsPrivate directly, use GetStdColumn()
@@ -2283,9 +2284,15 @@ BOOL CFilesWindow::CopyFocusedNameToClipboard(CCopyFocusedNameModeEnum mode)
 
     if (FocusedIndex == 0 && FocusedIndex < Dirs->Count &&
         strcmp(Dirs->At(0).Name, "..") == 0)
+    {
+        OPENSAL_FOCUSED_COPY_TRACE("row-parent", HWindow, static_cast<DWORD>(FocusedIndex), static_cast<DWORD>(Dirs->Count));
         return FALSE; // ignore the up-directory entry
+    }
     if (FocusedIndex < 0 || FocusedIndex >= Files->Count + Dirs->Count)
+    {
+        OPENSAL_FOCUSED_COPY_TRACE("row-invalid", HWindow, static_cast<DWORD>(FocusedIndex), static_cast<DWORD>(Dirs->Count + Files->Count));
         return FALSE; // ignore an invalid index
+    }
 
     CFileData* focusedItem = (FocusedIndex < Dirs->Count)
                                 ? &Dirs->At(FocusedIndex)
@@ -2325,13 +2332,17 @@ BOOL CFilesWindow::CopyFocusedNameToClipboard(CCopyFocusedNameModeEnum mode)
         if (!hasRowIdentity &&
             !UnicodeDiskNames.TryGetLossy(focusedItem->Name, indexedName))
         {
+            OPENSAL_FOCUSED_COPY_TRACE("row-wide-identity-missing", HWindow, static_cast<DWORD>(FocusedIndex), static_cast<DWORD>(Dirs->Count));
             TRACE_E("Cannot resolve Unicode disk name for focused row");
             return FALSE;
         }
 
         const auto& unicodeDirectory = GetDiskPathW();
         if (unicodeDirectory.empty())
+        {
+            OPENSAL_FOCUSED_COPY_TRACE("row-wide-directory-empty", HWindow, 0, 0);
             return FALSE;
+        }
 
         DWORD error = ERROR_SUCCESS;
         if (!hasRowIdentity)
@@ -2345,6 +2356,7 @@ BOOL CFilesWindow::CopyFocusedNameToClipboard(CCopyFocusedNameModeEnum mode)
                     Salamander::UnicodePanelNameResult::Unique ||
                 resolvedName != indexedName)
             {
+                OPENSAL_FOCUSED_COPY_TRACE("row-wide-alias-refused", HWindow, error, static_cast<DWORD>(FocusedIndex));
                 TRACE_E("Unicode disk name changed or became ambiguous (error " << error << ")");
                 return FALSE;
             }
@@ -2360,12 +2372,18 @@ BOOL CFilesWindow::CopyFocusedNameToClipboard(CCopyFocusedNameModeEnum mode)
         std::wstring extendedPath;
         if (!Salamander::TryMakeExtendedLengthPath(
                 unicodeFullPath.c_str(), extendedPath, error))
+        {
+            OPENSAL_FOCUSED_COPY_TRACE("row-wide-path-refused", HWindow, error, static_cast<DWORD>(FocusedIndex));
             return FALSE;
+        }
         const DWORD attributes = GetFileAttributesW(extendedPath.c_str());
         if (attributes == INVALID_FILE_ATTRIBUTES ||
             ((attributes & FILE_ATTRIBUTE_DIRECTORY) != 0) !=
                 ((focusedItem->Attr & FILE_ATTRIBUTE_DIRECTORY) != 0))
+        {
+            OPENSAL_FOCUSED_COPY_TRACE("row-wide-attributes-refused", HWindow, attributes, attributes == INVALID_FILE_ATTRIBUTES ? GetLastError() : ERROR_SUCCESS);
             return FALSE;
+        }
 
         if (mode == cfnmShort)
             return Salamander::TryCopyUnicodeNameToClipboard(

@@ -39,6 +39,7 @@ extern "C"
 #include "worker.h"
 #include "find.h"
 #include "viewer.h"
+#include "common/debug_focused_copy_trace.h"
 
 // critical shutdown: the maximum time that can be spent in WM_QUERYENDSESSION (after that,
 // Windows sends KILL) is 5 s (5 s with an open message box, 10 s without pumping
@@ -2697,14 +2698,28 @@ MENU_TEMPLATE_ITEM AddToSystemMenu[] =
         case CM_CLIPCOPYFULLNAME:
         {
             activePanel->UserWorkedOnThisPath = TRUE;
+#ifdef _DEBUG
+            Salamander::ScopedFocusedCopyTrace focusedCopyTrace;
+            const DWORD sequenceBefore = GetClipboardSequenceNumber();
+            const BOOL copied = activePanel->CopyFocusedNameToClipboard(cfnmFull);
+            OPENSAL_FOCUSED_COPY_TRACE("command-709-return", HWindow, copied, sequenceBefore);
+#else
             activePanel->CopyFocusedNameToClipboard(cfnmFull);
+#endif
             return 0;
         }
 
         case CM_CLIPCOPYNAME:
         {
             activePanel->UserWorkedOnThisPath = TRUE;
+#ifdef _DEBUG
+            Salamander::ScopedFocusedCopyTrace focusedCopyTrace;
+            const DWORD sequenceBefore = GetClipboardSequenceNumber();
+            const BOOL copied = activePanel->CopyFocusedNameToClipboard(cfnmShort);
+            OPENSAL_FOCUSED_COPY_TRACE("command-710-return", HWindow, copied, sequenceBefore);
+#else
             activePanel->CopyFocusedNameToClipboard(cfnmShort);
+#endif
             return 0;
         }
 

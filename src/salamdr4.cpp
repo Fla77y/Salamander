@@ -9,6 +9,7 @@
 #include "fileswnd.h"
 #include "mainwnd.h"
 #include "salinflt.h"
+#include "common/debug_focused_copy_trace.h"
 
 //****************************************************************************
 //
@@ -1110,6 +1111,9 @@ BOOL CopyTextToClipboard(const char* text, int textLen, BOOL showEcho, HWND hEch
     else
         err = GetLastError();
 
+    if (err != ERROR_SUCCESS)
+        OPENSAL_FOCUSED_COPY_TRACE("ansi-prepare-failed", hEchoParent, err, static_cast<DWORD>(textLen));
+
     if (showEcho)
     {
         if (err != ERROR_SUCCESS)
@@ -1157,13 +1161,22 @@ BOOL CopyHTextToClipboard(HGLOBAL hGlobalText, int textLen, BOOL showEcho, HWND 
 
     if (opened)
     {
+#ifdef _DEBUG
+        const char* traceStage = "ansi-empty";
+#endif
         if (EmptyClipboard())
         {
+#ifdef _DEBUG
+            traceStage = "ansi-lock";
+#endif
             char* text = (char*)HANDLES(GlobalLock(hGlobalText));
             if (text != NULL)
             {
                 if (textLen == -1)
                     textLen = lstrlen(text);
+#ifdef _DEBUG
+                traceStage = "ansi-unicode";
+#endif
                 err = AddUnicodeToClipboard(text, textLen); // store the text in Unicode first
                 HANDLES(GlobalUnlock(hGlobalText));
             }
@@ -1173,18 +1186,26 @@ BOOL CopyHTextToClipboard(HGLOBAL hGlobalText, int textLen, BOOL showEcho, HWND 
             // Only transfer ownership of the caller's HGLOBAL if the
             // preceding Unicode publication succeeded. FALSE must leave
             // that handle owned by the caller (the viewer frees it).
-            if (err == ERROR_SUCCESS && SetClipboardData(CF_TEXT, hGlobalText) == NULL)
-                err = GetLastError();
+            if (err == ERROR_SUCCESS)
+            {
+#ifdef _DEBUG
+                traceStage = "ansi-text";
+#endif
+                if (SetClipboardData(CF_TEXT, hGlobalText) == NULL)
+                    err = GetLastError();
+            }
         }
         else
             err = GetLastError();
         CloseClipboard();
+        OPENSAL_FOCUSED_COPY_TRACE(traceStage, hEchoParent, err, static_cast<DWORD>(textLen));
 
         IdleRefreshStates = TRUE;  // on the next idle force a check of the status variables
         IdleCheckClipboard = TRUE; // also let it check the clipboard
     }
     else
     {
+        OPENSAL_FOCUSED_COPY_TRACE("ansi-open-failed", hEchoParent, err, static_cast<DWORD>(textLen));
         TRACE_E("OpenClipboard() has failed: " << err);
     }
 
