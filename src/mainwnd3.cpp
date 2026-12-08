@@ -2045,9 +2045,19 @@ MENU_TEMPLATE_ITEM AddToSystemMenu[] =
 
     case WM_COMMAND:
     {
+#ifdef _DEBUG
+        // Scope the opt-in trace over the complete command dispatch, not
+        // only its final switch case; distinguish pre-dispatch refusals.
+        const bool isFocusedCopy = LOWORD(wParam) == CM_CLIPCOPYNAME ||
+                                   LOWORD(wParam) == CM_CLIPCOPYFULLNAME;
+        Salamander::ScopedFocusedCopyTrace focusedCopyDispatchTrace(isFocusedCopy);
+        if (isFocusedCopy)
+            OPENSAL_FOCUSED_COPY_TRACE("command-entry", HWindow, LOWORD(wParam), HIWORD(wParam));
+#endif
         if (HelpMode && (HWND)lParam == NULL && LOWORD(wParam) != CM_HELP_CONTEXT)
         {
             DWORD id = LOWORD(wParam);
+            OPENSAL_FOCUSED_COPY_TRACE("command-help-mode", HWindow, id, 0);
 
             if (id >= CM_PLUGINCMD_MIN && id <= CM_PLUGINCMD_MAX)
             { // command of a plugin (submenu of Plugins menu)
@@ -2104,6 +2114,7 @@ MENU_TEMPLATE_ITEM AddToSystemMenu[] =
         CFilesWindow* activePanel = GetActivePanel();
         if (activePanel == NULL || LeftPanel == NULL || RightPanel == NULL)
         {
+            OPENSAL_FOCUSED_COPY_TRACE("command-panel-unavailable", HWindow, LOWORD(wParam), 0);
             TRACE_E("activePanel == NULL || LeftPanel == NULL || RightPanel == NULL");
             return 0;
         }
@@ -2124,7 +2135,9 @@ MENU_TEMPLATE_ITEM AddToSystemMenu[] =
             LOWORD(wParam) != CM_RIGHTREFRESH &&          // except refresh in the right panel
             (HIWORD(wParam) == 0 || HIWORD(wParam) == 1)) // only from menu or accelerator
         {
+            OPENSAL_FOCUSED_COPY_TRACE("command-before-cancel-ui", HWindow, LOWORD(wParam), 0);
             CancelPanelsUI(); // cancel QuickSearch and QuickEdit
+            OPENSAL_FOCUSED_COPY_TRACE("command-after-cancel-ui", HWindow, LOWORD(wParam), 0);
         }
 
         if (LOWORD(wParam) >= CM_NEWMENU_MIN && LOWORD(wParam) <= CM_NEWMENU_MAX)
