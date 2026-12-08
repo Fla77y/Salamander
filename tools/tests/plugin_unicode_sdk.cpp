@@ -3,8 +3,10 @@
 #include "../../src/plugins/shared/spl_unicode.h"
 #include "../../src/plugins/zip/zip_utf8.h"
 #include "../../src/plugins/zip/zip64_records.h"
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 #include <string>
 
 using namespace SalamanderSdk;
@@ -38,6 +40,124 @@ static BOOL WINAPI Query(DWORD version, DWORD capacity, UnicodeViewerV1* table)
     if (mode == 4) table->ViewFileW = nullptr;
     if (mode == 5) table->CanViewFileW = nullptr;
     return TRUE;
+}
+
+static_assert(sizeof(UnicodeArchiveMemberV1) == 60 + sizeof(void*));
+static_assert(offsetof(UnicodeArchiveMemberV1, Path) == 8);
+static_assert(offsetof(UnicodeArchiveMemberV1, UnpackedSize) == 8 + sizeof(void*));
+static_assert(sizeof(UnicodeArchiveOutputV1) == 4 + 3 * sizeof(void*));
+static_assert(sizeof(UnicodeArchiveListingV1) == 8 + sizeof(void*));
+static_assert(sizeof(UnicodeArchiveExtractionV1) == 8 + sizeof(void*));
+static_assert(sizeof(UnicodeArchivePanelListingV1) == 8 + sizeof(void*));
+static_assert(sizeof(UnicodeArchivePanelListingV2) == 8 + sizeof(void*));
+
+static BOOL WINAPI ListArchive(const WCHAR*, UnicodeArchiveMemberSinkV1, void*)
+{
+    return TRUE;
+}
+
+static BOOL WINAPI ExtractArchive(CSalamanderForOperationsAbstract*, const WCHAR*,
+                                  const UnicodeArchiveMemberV1*, DWORD, const UnicodeArchiveOutputV1*)
+{
+    return TRUE;
+}
+
+static BOOL WINAPI ListPanel(const WCHAR*, UnicodeArchivePanelMemberSinkV1,
+                             void*, CPluginDataInterfaceAbstract**)
+{
+    return TRUE;
+}
+
+static BOOL WINAPI ListPanelOrLegacy(const char*, CSalamanderDirectoryAbstract*,
+                                     UnicodeArchivePanelMemberSinkV1, void*, BOOL*,
+                                     CPluginDataInterfaceAbstract**)
+{
+    return TRUE;
+}
+
+enum class ArchiveReply { Valid, Rejected, WrongVersion, WrongSize, MissingCallback };
+static ArchiveReply archiveReply = ArchiveReply::Valid;
+
+template <typename Table>
+static BOOL FillArchiveQuery(DWORD version, DWORD capacity, Table* table, Table valid)
+{
+    if (version != valid.Version || capacity != valid.Size || !table)
+        return FALSE;
+    *table = valid;
+    switch (archiveReply)
+    {
+    case ArchiveReply::Rejected: return FALSE;
+    case ArchiveReply::WrongVersion: ++table->Version; break;
+    case ArchiveReply::WrongSize: --table->Size; break;
+    case ArchiveReply::MissingCallback: *table = {valid.Size, valid.Version, nullptr}; break;
+    case ArchiveReply::Valid: break;
+    }
+    return TRUE;
+}
+
+static BOOL WINAPI QueryArchiveListing(DWORD version, DWORD capacity, UnicodeArchiveListingV1* table)
+{
+    return FillArchiveQuery(version, capacity, table, {static_cast<DWORD>(sizeof(*table)), 1, ListArchive});
+}
+
+static BOOL WINAPI QueryArchiveExtraction(DWORD version, DWORD capacity, UnicodeArchiveExtractionV1* table)
+{
+    return FillArchiveQuery(version, capacity, table, {static_cast<DWORD>(sizeof(*table)), 1, ExtractArchive});
+}
+
+static BOOL WINAPI QueryArchivePanel(DWORD version, DWORD capacity, UnicodeArchivePanelListingV1* table)
+{
+    if (version == 2)
+    {
+        return FillArchiveQuery(version, capacity, reinterpret_cast<UnicodeArchivePanelListingV2*>(table),
+                                {static_cast<DWORD>(sizeof(UnicodeArchivePanelListingV2)), 2, ListPanelOrLegacy});
+    }
+    return FillArchiveQuery(version, capacity, table, {static_cast<DWORD>(sizeof(*table)), 1, ListPanel});
+}
+
+template <typename Table, typename QueryFunction, typename Callback>
+static bool ArchiveNegotiationRejectsIncompleteTables(bool (*negotiate)(QueryFunction, Table&),
+                                                       QueryFunction query, DWORD version,
+                                                       Callback Table::* operation, Callback expectedCallback)
+{
+    archiveReply = ArchiveReply::Valid;
+    Table output{};
+    if (!negotiate(query, output) || output.Size != sizeof(output) ||
+        output.Version != version || output.*operation != expectedCallback)
+        return false;
+
+    const Table accepted = output;
+    const auto cleared = [&] { return !output.Size && !output.Version && !(output.*operation); };
+    if (negotiate(nullptr, output) || !cleared())
+        return false;
+
+    for (const auto invalid : {ArchiveReply::Rejected, ArchiveReply::WrongVersion,
+                               ArchiveReply::WrongSize, ArchiveReply::MissingCallback})
+    {
+        output = accepted;
+        archiveReply = invalid;
+        if (negotiate(query, output) || !cleared())
+            return false;
+    }
+    return true;
+}
+
+static bool UnicodeArchiveTablesNegotiateIndependently()
+{
+    const auto report = [](const char* table, bool valid) {
+        if (!valid)
+            std::fprintf(stderr, "FAIL: Unicode archive %s table negotiation\n", table);
+        return valid;
+    };
+    bool ok = report("listing V1", ArchiveNegotiationRejectsIncompleteTables(NegotiateUnicodeArchiveListingV1,
+        QueryArchiveListing, 1, &UnicodeArchiveListingV1::ListMembersW, ListArchive));
+    ok &= report("extraction V1", ArchiveNegotiationRejectsIncompleteTables(NegotiateUnicodeArchiveExtractionV1,
+        QueryArchiveExtraction, 1, &UnicodeArchiveExtractionV1::ExtractFilesW, ExtractArchive));
+    ok &= report("panel V1", ArchiveNegotiationRejectsIncompleteTables(NegotiateUnicodeArchivePanelListingV1,
+        QueryArchivePanel, 1, &UnicodeArchivePanelListingV1::ListPanelW, ListPanel));
+    ok &= report("panel V2", ArchiveNegotiationRejectsIncompleteTables(NegotiateUnicodeArchivePanelListingV2,
+        QueryArchivePanel, 2, &UnicodeArchivePanelListingV2::ListPanelOrLegacy, ListPanelOrLegacy));
+    return ok;
 }
 
 static bool ZipExplicitUtf8Path_PreservesUnicodeAndAppliesLegacyPathRules()
@@ -186,6 +306,12 @@ static bool ZipUnicodePathExtra_SelectsOnlyMatchingVersionOneData()
 
 int main()
 {
+    if (!UnicodeArchiveTablesNegotiateIndependently())
+    {
+        std::fputs("FAIL: Unicode archive SDK accepted a malformed table or retained an old callback\n", stderr);
+        return 14;
+    }
+    std::puts("PASS: optional Unicode archive listing, panel V1/V2 and extraction table contracts");
     if (!Zip64MemberFields_RelocatesTheResolvedHeaderOffset() ||
         !Zip64MemberFields_ReadsOnlyFieldsMarkedInTheCentralHeader() ||
         !Zip64MemberFields_WhenARequiredFieldIsMissing_LeavesTheInputIntact() ||
