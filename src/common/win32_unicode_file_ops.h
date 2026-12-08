@@ -7,6 +7,7 @@
 #include "win32_long_path.h"
 
 #include <windows.h>
+#include <winioctl.h>
 #include <algorithm>
 #include <new>
 #include <string>
@@ -186,24 +187,140 @@ inline bool SetVerifiedCopyBasicAttributes(HANDLE object, DWORD desired, DWORD m
     return true;
 }
 
+// Only the F5 tree path opts in. When a readonly staging file requires
+// another access mode, both handles must remain pinned through verification.
+struct CopyCompressionPolicy
+{
+    bool compressed;
+    HANDLE* retainedGuard = nullptr;
+};
+
+struct CopyPublicationGuard
+{
+    HANDLE handle = INVALID_HANDLE_VALUE;
+    ~CopyPublicationGuard() { if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle); }
+};
+
+// The primary handle denies DELETE sharing. If it lacks data-write access,
+// a second handle on that exact object denies WRITE sharing, including while
+// the two handles are retained for the tree's named-stream verification.
+inline bool PrepareVerifiedCopyCompression(HANDLE staged, bool writable,
+    const BY_HANDLE_FILE_INFORMATION& identity, bool compressed,
+    CopyPublicationGuard& additional, DWORD& error)
+{
+    const bool change = ((identity.dwFileAttributes & FILE_ATTRIBUTE_COMPRESSED) != 0) != compressed;
+    const bool readOnly = change && (identity.dwFileAttributes & FILE_ATTRIBUTE_READONLY) != 0;
+    const auto restore = [&]()
+    {
+        if (!readOnly)
+            return true;
+        DWORD restoreError = ERROR_SUCCESS;
+        if (SetVerifiedCopyBasicAttributes(staged, FILE_ATTRIBUTE_READONLY,
+                                           FILE_ATTRIBUTE_READONLY, restoreError))
+            return true;
+        if (error == ERROR_SUCCESS)
+            error = restoreError;
+        return false;
+    };
+    if (readOnly && !SetVerifiedCopyBasicAttributes(staged, 0, FILE_ATTRIBUTE_READONLY, error))
+    {
+        restore();
+        return false;
+    }
+
+    bool ok = true;
+    if (!writable)
+    {
+        // Metadata-only access does not participate in data sharing checks.
+        // ReOpenFile uses the existing object, not another pathname lookup.
+        const DWORD access = change ? GENERIC_READ | GENERIC_WRITE : FILE_READ_DATA | FILE_READ_ATTRIBUTES;
+        additional.handle = ReOpenFile(staged, access, FILE_SHARE_READ | FILE_SHARE_DELETE,
+                                       FILE_FLAG_OPEN_REPARSE_POINT);
+        if (additional.handle == INVALID_HANDLE_VALUE)
+        {
+            error = GetLastError();
+            ok = false;
+        }
+        else
+        {
+            BY_HANDLE_FILE_INFORMATION actual{};
+            if (!GetFileInformationByHandle(additional.handle, &actual))
+            {
+                error = GetLastError();
+                ok = false;
+            }
+            else if (!IsSameRegularFile(identity, actual))
+            {
+                error = ERROR_FILE_INVALID;
+                ok = false;
+            }
+        }
+    }
+    const HANDLE data = writable ? staged : additional.handle;
+    if (ok && change)
+    {
+        USHORT format = compressed ? COMPRESSION_FORMAT_DEFAULT : COMPRESSION_FORMAT_NONE;
+        DWORD returned = 0;
+        if (!DeviceIoControl(data, FSCTL_SET_COMPRESSION, &format, sizeof(format),
+                             nullptr, 0, &returned, nullptr) ||
+            !SetFileTime(data, &identity.ftCreationTime, &identity.ftLastAccessTime, &identity.ftLastWriteTime))
+        {
+            error = GetLastError();
+            ok = false;
+        }
+    }
+    if (!restore())
+        ok = false;
+    if (!ok)
+        return false;
+    BY_HANDLE_FILE_INFORMATION actual{};
+    if (!GetFileInformationByHandle(staged, &actual))
+    {
+        error = GetLastError();
+        return false;
+    }
+    if (!IsSameRegularFile(identity, actual) ||
+        ((actual.dwFileAttributes & FILE_ATTRIBUTE_COMPRESSED) != 0) != compressed ||
+        actual.nFileSizeHigh != identity.nFileSizeHigh || actual.nFileSizeLow != identity.nFileSizeLow)
+    {
+        error = ERROR_INVALID_DATA;
+        return false;
+    }
+    error = ERROR_SUCCESS;
+    return true;
+}
+
 inline bool PublishVerifiedCopy(const std::wstring& temporary, const std::wstring& destination,
                                 const BY_HANDLE_FILE_INFORMATION& expected, DWORD& error,
                                 HANDLE* retainDestination = nullptr, bool onlyPrimaryStream = false,
-                                bool clearReadOnly = false, DWORD basicMask = 0, DWORD basicDesired = 0)
+                                bool clearReadOnly = false, DWORD basicMask = 0, DWORD basicDesired = 0,
+                                const CopyCompressionPolicy* compression = nullptr)
 {
     // A cross-volume move retains this exact published file for byte/stream
     // verification. Request read access before publication, not by releasing
     // the identity lock and reopening the destination name afterwards.
     const DWORD access = DELETE | FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES |
         ((retainDestination != nullptr || onlyPrimaryStream) ? GENERIC_READ : 0);
-    const HANDLE staged = CreateFileW(temporary.c_str(), access,
-        FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    CopyPublicationGuard guard, additional;
+    bool writable = false;
+    if (compression)
+    {
+        // Prefer a single, fully exclusive data-write handle. A readonly
+        // staging file may require a metadata handle and a second data lock.
+        guard.handle = CreateFileW(temporary.c_str(), access | GENERIC_READ | GENERIC_WRITE,
+            FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        writable = guard.handle != INVALID_HANDLE_VALUE;
+    }
+    if (guard.handle == INVALID_HANDLE_VALUE)
+        guard.handle = CreateFileW(temporary.c_str(), access,
+            FILE_SHARE_READ | (compression ? FILE_SHARE_WRITE : 0), nullptr,
+            OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    const HANDLE staged = guard.handle;
     if (staged == INVALID_HANDLE_VALUE)
     {
         error = GetLastError();
         return false;
     }
-    struct HandleGuard { HANDLE handle; ~HandleGuard() { if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle); } } guard{staged};
     BY_HANDLE_FILE_INFORMATION actual{};
     if (!GetFileInformationByHandle(staged, &actual))
     {
@@ -215,6 +332,10 @@ inline bool PublishVerifiedCopy(const std::wstring& temporary, const std::wstrin
         error = ERROR_FILE_INVALID;
         return false;
     }
+
+    if (compression && !PrepareVerifiedCopyCompression(staged, writable, actual,
+            compression->compressed, additional, error))
+        return false;
 
     if (onlyPrimaryStream && !VerifyOnlyPrimaryCopyStream(staged, error))
         return false;
@@ -233,6 +354,11 @@ inline bool PublishVerifiedCopy(const std::wstring& temporary, const std::wstrin
         {
             *retainDestination = staged;
             guard.handle = INVALID_HANDLE_VALUE;
+            if (compression && compression->retainedGuard)
+            {
+                *compression->retainedGuard = additional.handle;
+                additional.handle = INVALID_HANDLE_VALUE;
+            }
         }
         return true;
     }
@@ -293,9 +419,13 @@ inline bool TryCopyUnicodeFileNoOverwrite(const Utf16DiskPath& source,
                                           HANDLE* retainDestination = nullptr,
                                           bool ignoreAlternateStreams = false,
                                           bool clearReadOnly = false,
-                                          DWORD basicMask = 0, DWORD basicDesired = 0)
+                                          DWORD basicMask = 0, DWORD basicDesired = 0,
+                                          const UnicodeFileOperationsDetail::CopyCompressionPolicy* compression = nullptr)
 {
-    if ((ignoreAlternateStreams || clearReadOnly || basicMask) && expectedSource == nullptr)
+    if (compression && compression->retainedGuard)
+        *compression->retainedGuard = INVALID_HANDLE_VALUE;
+    if (((ignoreAlternateStreams || clearReadOnly || basicMask || compression) && expectedSource == nullptr) ||
+        (compression && retainDestination && !compression->retainedGuard))
     {
         if (retainDestination)
             *retainDestination = INVALID_HANDLE_VALUE;
@@ -383,7 +513,7 @@ inline bool TryCopyUnicodeFileNoOverwrite(const Utf16DiskPath& source,
             }
             return UnicodeFileOperationsDetail::PublishVerifiedCopy(temporary, destinationPath, check.staging,
                                                                      error, retainDestination, ignoreAlternateStreams, clearReadOnly,
-                                                                     basicMask, basicDesired);
+                                                                     basicMask, basicDesired, compression);
         }
 
         if (MoveFileExW(temporary.c_str(), destinationPath.c_str(), 0))

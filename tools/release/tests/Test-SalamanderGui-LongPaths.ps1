@@ -34,7 +34,7 @@ param(
     [switch]$WicViewerVerified,
     [switch]$ShortUnicodeTransferOnly,
     [switch]$SavedUnicodeCopyFilter,
-    [ValidateSet('KeepEmpty','SkipEmpty','PreserveTime','Attributes','IgnoreAds','DirectoryStreams','ReadOnlyIndexing','TargetIdentity','FileAttributesDefault','FileAttributesPreserve','DirectoryCompressionDefault','DirectoryCompressionPreserve')][string]$SavedUnicodeRecursiveFilter,
+    [ValidateSet('KeepEmpty','SkipEmpty','PreserveTime','Attributes','IgnoreAds','DirectoryStreams','ReadOnlyIndexing','TargetIdentity','FileAttributesDefault','FileAttributesPreserve','DirectoryCompressionDefault','DirectoryCompressionPreserve','FileCompressionDefault','FileCompressionPreserve')][string]$SavedUnicodeRecursiveFilter,
     [switch]$SavedUnicodeIgnoreAds,
     [switch]$SavedUnicodeCopySpeed,
     [switch]$SavedUnicodeCopyAttributes,
@@ -2843,6 +2843,9 @@ function Initialize-IsolatedGuiConfiguration {
             }
             if ($SavedUnicodeRecursiveFilter -in @('DirectoryCompressionDefault','DirectoryCompressionPreserve')) {
                 $recursiveKey.SetValue('Copy Attributes', [int]($SavedUnicodeRecursiveFilter -eq 'DirectoryCompressionPreserve'), [Microsoft.Win32.RegistryValueKind]::DWord)
+            }
+            if ($SavedUnicodeRecursiveFilter -in @('FileCompressionDefault','FileCompressionPreserve')) {
+                $recursiveKey.SetValue('Copy Attributes', [int]($SavedUnicodeRecursiveFilter -eq 'FileCompressionPreserve'), [Microsoft.Win32.RegistryValueKind]::DWord)
             }
             if ($SavedUnicodeRecursiveFilter -eq 'PreserveTime') {
                 $recursiveKey.SetValue('Preserve Dir Time', 1, [Microsoft.Win32.RegistryValueKind]::DWord)
@@ -6263,6 +6266,9 @@ $temporary = $marker + '.tmp'
         }
         elseif ($SavedUnicodeRecursiveFilter -in @('DirectoryCompressionDefault','DirectoryCompressionPreserve')) {
             Test-RecursiveUnicodeDirectoryCompressionGui -Fixture $recursiveFilterFixture -Source $source -PreserveCompression ($SavedUnicodeRecursiveFilter -eq 'DirectoryCompressionPreserve')
+        }
+        elseif ($SavedUnicodeRecursiveFilter -in @('FileCompressionDefault','FileCompressionPreserve')) {
+            Test-RecursiveUnicodeFileCompressionGui -Fixture $recursiveFilterFixture -Source $source -PreserveCompression ($SavedUnicodeRecursiveFilter -eq 'FileCompressionPreserve')
         }
         elseif ($SavedUnicodeRecursiveFilter -eq 'TargetIdentity') {
             Test-RecursiveUnicodeTargetIdentityGui -Fixture $recursiveFilterFixture -Source $source

@@ -409,3 +409,79 @@ public static class RecursiveCompressionFixture
         Assert-True ([IO.File]::GetAttributes($copied).HasFlag($mask) -eq ($PreserveCompression -and $entry.Value)) "Exact copied directory compression: $($entry.Key)"
     }
 }
+
+# Separate real-host contract for regular-file compression, read-only and ADS.
+function Test-RecursiveUnicodeFileCompressionGui {
+    param([object]$Fixture, [string]$Source, [bool]$PreserveCompression)
+    $mask = [IO.FileAttributes]::Compressed
+    $ro = [IO.FileAttributes]::ReadOnly
+    $plain = Join-Path (Split-Path $Fixture.Keep -Parent) 'plain-東京.txt'
+    $Fixture.Files[$plain] = [byte[]]@(0x23, 0, 0xFE, 0x19)
+    [IO.File]::WriteAllBytes((Join-Path $Fixture.Root $plain), $Fixture.Files[$plain])
+    $copyRoot = Join-Path $Fixture.Target $Fixture.Name
+    $stream = ':metadata_識別_😀'
+    $cases = @(
+        @{ Relative = $Fixture.Keep; Compressed = $true; Bytes = [byte[]]@(1,0,0xF9); Stamp = [DateTime]::new(2004,5,1,10,20,30,[DateTimeKind]::Utc) }
+        @{ Relative = $plain; Compressed = $false; Bytes = [byte[]]@(2,0,0xF8); Stamp = [DateTime]::new(2005,6,2,11,21,31,[DateTimeKind]::Utc) }
+    )
+    Assert-True (-not [IO.File]::GetAttributes($Fixture.Target).HasFlag($mask)) 'Uncompressed target parent required'
+    try {
+        foreach ($case in $cases) {
+            $path = Join-Path $Fixture.Root $case.Relative
+            [IO.File]::WriteAllBytes($path + $stream, $case.Bytes)
+            if ($case.Compressed) {
+                $file = [IO.File]::Open($path, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::Read)
+                try { [SalamanderGuiNative]::CompressLegacyFindFixture($file) }
+                finally { $file.Dispose() }
+            }
+            Assert-True ([IO.File]::GetAttributes($path).HasFlag($mask) -eq $case.Compressed) 'Seed exact source compression'
+            [IO.File]::SetLastWriteTimeUtc($path, $case.Stamp)
+            [IO.File]::SetAttributes($path, ([IO.File]::GetAttributes($path) -bor $ro))
+            Assert-True ([IO.File]::GetAttributes($path).HasFlag($ro)) 'Seed read-only source'
+        }
+        Send-Keys '{TAB}'
+        Go-ToPath $Fixture.Target
+        Assert-True ((Read-PanelPath) -ceq $Fixture.Target) 'File compression target panel'
+        Send-Keys '{TAB}'
+        Assert-True ((Read-PanelPath) -ceq $Source) 'File compression source panel'
+        $locked = [IO.File]::Open((Join-Path $Fixture.Root $Fixture.Locked), [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
+        try {
+            Invoke-RecursiveFilterF5 -Name $Fixture.Name -SourceRoot $Fixture.Root -Target $Fixture.Target
+            Wait-Until { [IO.File]::Exists((Join-Path $copyRoot $Fixture.Keep)) -and
+                [IO.File]::Exists((Join-Path $copyRoot $plain)) -and
+                [string]::IsNullOrEmpty((Get-TestDialog)) } 'Recursive file compression publication'
+        }
+        finally { $locked.Dispose() }
+        $expected = [ordered]@{}
+        $expected[$Fixture.Keep] = $Fixture.Files[$Fixture.Keep]
+        $expected[$plain] = $Fixture.Files[$plain]
+        Assert-RecursiveFilterTree -Root $copyRoot -Files $expected -Directories $Fixture.Dirs
+        Assert-RecursiveFilterTree -Root $Fixture.Root -Files $Fixture.Files -Directories $Fixture.Dirs
+        foreach ($case in $cases) {
+            foreach ($root in @($Fixture.Root,$copyRoot)) {
+                $path = Join-Path $root $case.Relative
+                $compressed = $case.Compressed -and (($root -ceq $Fixture.Root) -or $PreserveCompression)
+                $attr = [IO.File]::GetAttributes($path)
+                Assert-True ($attr.HasFlag($mask) -eq $compressed) "Exact compression: $path"
+                Assert-True ($attr.HasFlag($ro)) "Read-only preserved: $path"
+                Assert-True ([IO.File]::GetLastWriteTimeUtc($path) -eq $case.Stamp) "Exact last-write: $path"
+                Assert-True ([Linq.Enumerable]::SequenceEqual[byte](
+                    [IO.File]::ReadAllBytes($path + $stream), $case.Bytes)) "Exact ADS bytes: $path"
+                Assert-True (@(Get-Item -LiteralPath $path -Stream *).Count -eq 2) "Exact ADS count: $path"
+            }
+        }
+        $roots = @([IO.Directory]::EnumerateFileSystemEntries($Fixture.Target))
+        Assert-True ($roots.Count -eq 1 -and $roots[0] -ceq $copyRoot) 'No extra staging trees'
+    }
+    finally {
+        foreach ($case in $cases) {
+            foreach ($root in @($Fixture.Root,$copyRoot)) {
+                $path = Join-Path $root $case.Relative
+                if ([IO.File]::Exists($path)) {
+                    $remaining = [IO.File]::GetAttributes($path) -band (-bnot [int]$ro)
+                    [IO.File]::SetAttributes($path, $(if ([int]$remaining -eq 0) { [IO.FileAttributes]::Normal } else { [IO.FileAttributes]$remaining }))
+                }
+            }
+        }
+    }
+}

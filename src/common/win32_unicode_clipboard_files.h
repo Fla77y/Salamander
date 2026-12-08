@@ -331,6 +331,8 @@ struct UnicodeTreeCopyPolicy
     bool copyBasicFileAttributes = false; // ordinary F5 file flags
     bool preserveFileArchive = false; // CopyAttrs: otherwise set the archive bit
     bool preserveDirectoryCompression = false; // CopyAttrs: apply before creating descendants
+    bool copyFileCompression = false; // F5: legacy destination inheritance or CopyAttrs
+    bool preserveFileCompression = false;
 };
 
 inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16DiskPath& parent,
@@ -402,7 +404,9 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
     const bool copyBasicAttributes = policy && policy->copyBasicDirectoryAttributes;
     const bool preserveStreams = policy && policy->preserveNamedStreams && !policy->ignoreAlternateStreams;
     const bool preserveCompression = policy && policy->preserveDirectoryCompression;
-    const bool retainDirectories = preserveTime || copyBasicAttributes || preserveStreams || preserveCompression;
+    const bool copyFileCompression = policy && policy->copyFileCompression;
+    const bool preserveFileCompression = copyFileCompression && policy->preserveFileCompression;
+    const bool retainDirectories = preserveTime || copyBasicAttributes || preserveStreams || preserveCompression || copyFileCompression;
     const auto matches = [&](std::wstring_view name, const WIN32_FILE_ATTRIBUTE_DATA& attributes)
     {
         return !policy || !policy->matchesFile ||
@@ -607,12 +611,13 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
     };
 
     // A known unsupported target cannot preserve a compressed included
-    // directory. Reject before allocating any staging subtree.
-    if (preserveCompression && std::any_of(tree.begin(), tree.end(), [](const Entry& entry)
+    // file or directory. Reject before allocating any staging subtree.
+    if ((preserveCompression || preserveFileCompression) &&
+        std::any_of(tree.begin(), tree.end(), [&](const Entry& entry)
         {
-            return entry.included &&
-                (entry.info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_COMPRESSED)) ==
-                    (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_COMPRESSED);
+            return entry.included && (entry.info.dwFileAttributes & FILE_ATTRIBUTE_COMPRESSED) &&
+                ((entry.info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ?
+                    preserveCompression : preserveFileCompression);
         }))
     {
         DWORD flags = 0;
@@ -792,12 +797,32 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
         {
             // Inspect the actual retained file after the existing CopyFileEx
             // path, before publishing the root.
-            HANDLE copied = INVALID_HANDLE_VALUE;
+            HANDLE copied = INVALID_HANDLE_VALUE, compressionGuard = INVALID_HANDLE_VALUE;
             struct CopyGuard
             {
                 HANDLE& handle;
-                ~CopyGuard() { if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle); }
-            } copyGuard{copied};
+                HANDLE& additional;
+                ~CopyGuard()
+                {
+                    if (additional != INVALID_HANDLE_VALUE) CloseHandle(additional);
+                    if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle);
+                }
+            } copyGuard{copied, compressionGuard};
+            UnicodeFileOperationsDetail::CopyCompressionPolicy compression{
+                (entry.info.dwFileAttributes & FILE_ATTRIBUTE_COMPRESSED) != 0, &compressionGuard};
+            if (copyFileCompression && !preserveFileCompression)
+            {
+                // With CopyAttrs off the worker creates a file with the
+                // compression state of its actual destination directory.
+                const HANDLE directory = entry.parent == 0 ? stage : directories.values[entry.parent];
+                BY_HANDLE_FILE_INFORMATION parentInfo{};
+                if (!GetFileInformationByHandle(directory, &parentInfo))
+                {
+                    error = GetLastError();
+                    return false;
+                }
+                compression.compressed = (parentInfo.dwFileAttributes & FILE_ATTRIBUTE_COMPRESSED) != 0;
+            }
             // DoCopyFile sets the archive bit unless CopyAttrs is enabled.
             // Apply ordinary flags to the verified staging handle before publication.
             constexpr DWORD ordinary = FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM |
@@ -808,7 +833,8 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
                 desired |= FILE_ATTRIBUTE_ARCHIVE;
             if (!TryCopyUnicodeFileNoOverwrite(entry.path, staged[index], error, &entry.info,
                     preserveStreams ? &copied : nullptr, policy && policy->ignoreAlternateStreams,
-                    policy && policy->clearReadOnly, basicMask, desired))
+                    policy && policy->clearReadOnly, basicMask, desired,
+                    copyFileCompression ? &compression : nullptr))
                 return false;
             if (preserveStreams && (copied == INVALID_HANDLE_VALUE || !checkStreams(index, copied)))
             {
