@@ -10,6 +10,15 @@
 
 namespace pictview::wic
 {
+// Source-format metadata, independent of the normalized BGRA memory layout.
+// A zero count/depth means unknown, not zero available colors.
+struct ImageColorDescription
+{
+    UINT colorCount = 0;
+    UINT bitsPerPixel = 0;
+    bool cmyk = false;
+};
+
 // Top-down, unpremultiplied 32-bit BGRA pixels. Each row contains stride bytes.
 // Ownership of the pixels belongs to the caller (no WIC/COM objects escape).
 struct DecodedImage
@@ -18,6 +27,7 @@ struct DecodedImage
     UINT height = 0;
     UINT stride = 0;
     std::vector<std::uint8_t> bgra;
+    ImageColorDescription sourceColors;
 };
 
 // Decode the first frame using the OS-provided Windows Imaging Component.
