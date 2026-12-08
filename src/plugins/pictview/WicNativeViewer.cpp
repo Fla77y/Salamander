@@ -1680,7 +1680,7 @@ void PasteClipboard(HWND hwnd, WindowState& state) noexcept
     {
         // Preserve the prior image on failure.
     }
-    MessageBoxW(hwnd, L"Clipboard does not contain a supported uncompressed RGB bitmap.",
+    MessageBoxW(hwnd, L"Clipboard does not contain a supported bitmap.",
                 L"PictView", MB_OK | MB_ICONERROR);
 }
 
@@ -1978,7 +1978,8 @@ NativeViewerMenuState MenuState(const WindowState& state, const NativeViewerInpu
     menu.exif = menu.file && state.image.source.exifKind != ImageExifKind::None;
     menu.selection = !IsRectEmpty(&state.selection);
     menu.crop = menu.selection && !(state.frameDelayMs && state.frameCount > 1);
-    menu.paste = IsClipboardFormatAvailable(CF_DIB) != FALSE;
+    menu.paste = IsClipboardFormatAvailable(CF_DIB) != FALSE ||
+                 IsClipboardFormatAvailable(CF_DIBV5) != FALSE;
     menu.navigation = menu.file && state.navigation.navigate && state.navigation.sourceUID >= 0;
     menu.toggleSelection = menu.file && state.navigation.toggleSelection &&
         state.navigation.sourceUID >= 0 && state.navigation.index >= 0;

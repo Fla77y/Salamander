@@ -19,14 +19,14 @@ HRESULT PrepareClipboardDib(const DecodedImage& image,
 
 // Transfer the prepared DIB to the Windows clipboard. HWND must belong
 // to the current UI thread. Caller retains ownership of the source image.
-// Accept uncompressed BI_RGB Windows DIBs: 1/4/8-bit indexed, 16-bit
-// RGB555, and 24/32-bit true-color. Supports bottom-up and top-down data
-// with DWORD-aligned rows. Decoded alpha is opaque.
+// Accept BI_RGB (1/4/8/16/24/32 bpp), BI_BITFIELDS (16/32 bpp) and
+// bottom-up BI_RLE4/BI_RLE8 packed DIBs. Uncompressed rows are DWORD-aligned.
+// Decoded alpha is opaque; embedded/linked profiles are not applied.
 // On any failure, output is reset and no pointer to clipboard data is retained.
 HRESULT ParseClipboardDib(const void* data, std::size_t size,
                           DecodedImage& output) noexcept;
 
-// Read and copy the current CF_DIB from the OS clipboard into caller-owned pixels.
+// Read CF_DIB (CF_DIBV5 fallback) into caller-owned pixels.
 HRESULT PasteImageFromClipboard(HWND owner, DecodedImage& output) noexcept;
 
 HRESULT CopyImageToClipboard(HWND owner, const DecodedImage& image) noexcept;
