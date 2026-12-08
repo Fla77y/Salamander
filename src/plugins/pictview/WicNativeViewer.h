@@ -52,6 +52,14 @@ struct NativeViewerInputPolicy
     UINT openFilter = 0;
     NativeViewerZoom configuredZoom = NativeViewerZoom::ShrinkToFit;
     UINT selectionCursor = 0;
+    UINT titleSingle = 0;
+    UINT titleMulti = 0;
+    UINT pluginName = 0;
+    UINT cmykLabel = 0;
+    UINT clipboardLabel = 0;
+    // Existing SDK plural expansion is supplied by the plugin, not needed
+    // by resource-independent native callers.
+    bool (*formatColorCount)(UINT count, std::wstring& result) noexcept = nullptr;
 };
 using ViewerInputPolicyProvider = NativeViewerInputPolicy (*)() noexcept;
 
