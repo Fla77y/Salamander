@@ -1559,8 +1559,15 @@ public:
 
         EnumFilesSourceUID = enumFilesSourceUID;
         EnumFilesCurrentIndex = enumFilesCurrentIndex;
-        if (services && services->Size == sizeof(*services) && services->NavigateW)
+        if (services && services->NavigateW &&
+            (services->Size == sizeof(*services) ||
+             services->Size == sizeof(SalamanderSdk::UnicodeViewerServicesV3)))
+        {
             Navigation = {services->NavigateW, services->Context, enumFilesSourceUID, enumFilesCurrentIndex};
+            if (services->Size == sizeof(SalamanderSdk::UnicodeViewerServicesV3))
+                Navigation.toggleSelection =
+                    reinterpret_cast<const SalamanderSdk::UnicodeViewerServicesV3*>(services)->ToggleSelectionW;
+        }
     }
 
     virtual unsigned Body();
@@ -1825,7 +1832,12 @@ static BOOL WINAPI ViewPictViewFileW2(const WCHAR* name, int left, int top, int 
                                       const SalamanderSdk::UnicodeViewerServicesV2* services)
 {
     if (!name || !*name || (returnLock && (!lock || !lockOwner)) ||
-        !services || services->Size != sizeof(*services) || !services->NavigateW)
+        !services || !services->NavigateW ||
+        (services->Size != sizeof(*services) &&
+         services->Size != sizeof(SalamanderSdk::UnicodeViewerServicesV3)))
+        return FALSE;
+    if (services->Size == sizeof(SalamanderSdk::UnicodeViewerServicesV3) &&
+        !reinterpret_cast<const SalamanderSdk::UnicodeViewerServicesV3*>(services)->ToggleSelectionW)
         return FALSE;
     return StartPictViewViewer(nullptr, name, left, top, width, height, showCmd,
                                alwaysOnTop, returnLock, lock, lockOwner,
@@ -1837,12 +1849,13 @@ static BOOL WINAPI ViewPictViewFileW2(const WCHAR* name, int left, int top, int 
 extern "C" BOOL WINAPI SalamanderPluginQueryUnicodeViewer(
     DWORD version, DWORD capacity, SalamanderSdk::UnicodeViewerV1* output)
 {
-    if (output && version == SalamanderSdk::UnicodeViewerVersion2 &&
+    if (output && (version == SalamanderSdk::UnicodeViewerVersion2 ||
+                   version == SalamanderSdk::UnicodeViewerVersion3) &&
         capacity >= sizeof(SalamanderSdk::UnicodeViewerV2))
     {
         *reinterpret_cast<SalamanderSdk::UnicodeViewerV2*>(output) = {
             static_cast<DWORD>(sizeof(SalamanderSdk::UnicodeViewerV2)),
-            SalamanderSdk::UnicodeViewerVersion2, CanViewPictViewFileW, ViewPictViewFileW2};
+            version, CanViewPictViewFileW, ViewPictViewFileW2};
         return TRUE;
     }
     if (!output || version != SalamanderSdk::UnicodeViewerVersion1 ||

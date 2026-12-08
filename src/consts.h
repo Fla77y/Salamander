@@ -2174,6 +2174,7 @@ enum CFileNamesEnumRequestType
     fnertFindPrevious, // look for the previous file in the source
     fnertIsSelected,   // query whether the file is selected in the source
     fnertSetSelection, // set the selection state of the file in the source
+    fnertToggleWideSelection, // atomically toggle an exact W file identity
 };
 
 struct CFileNamesEnumData

@@ -3912,6 +3912,38 @@ BOOL CPluginData::CanViewFile(const char* name)
 BOOL WINAPI NavigatePluginViewerW(void* context, int sourceUID, int* index,
                                   const WCHAR* current, BOOL previous, BOOL onlySelected,
                                   WCHAR* result, DWORD capacity);
+BOOL WINAPI TogglePluginViewerSelectionW(void* context, int sourceUID, int* index,
+                                          const WCHAR* current);
+
+// Keep V1 fallback policy at the two callers. The versioned services are
+// stack-owned and may only be copied by the plugin during ViewFileW.
+static bool TryViewWithNavigationW(SalamanderSdk::QueryUnicodeViewer query,
+                                   CPluginInterfaceAbstract* plugin, const WCHAR* name,
+                                   int left, int top, int width, int height, UINT showCmd,
+                                   BOOL alwaysOnTop, BOOL returnLock, HANDLE* lock, BOOL* lockOwner,
+                                   int sourceUID, int index, BOOL& viewed)
+{
+    SalamanderSdk::UnicodeViewerV2 extension{};
+    if (SalamanderSdk::NegotiateUnicodeViewerV3(query, extension))
+    {
+        const SalamanderSdk::UnicodeViewerServicesV3 services{
+            {static_cast<DWORD>(sizeof(SalamanderSdk::UnicodeViewerServicesV3)),
+             plugin, NavigatePluginViewerW}, TogglePluginViewerSelectionW};
+        viewed = extension.ViewFileW(name, left, top, width, height, showCmd, alwaysOnTop,
+            returnLock, lock, lockOwner, NULL, sourceUID, index, &services.V2);
+        return true;
+    }
+    if (SalamanderSdk::NegotiateUnicodeViewerV2(query, extension))
+    {
+        const SalamanderSdk::UnicodeViewerServicesV2 services{
+            static_cast<DWORD>(sizeof(SalamanderSdk::UnicodeViewerServicesV2)),
+            plugin, NavigatePluginViewerW};
+        viewed = extension.ViewFileW(name, left, top, width, height, showCmd, alwaysOnTop,
+            returnLock, lock, lockOwner, NULL, sourceUID, index, &services);
+        return true;
+    }
+    return false;
+}
 
 BOOL CPluginData::ViewFile(const char* name, int left, int top, int width, int height,
                            UINT showCmd, BOOL alwaysOnTop, BOOL returnLock,
@@ -3969,16 +4001,10 @@ BOOL CPluginData::ViewFile(const char* name, int left, int top, int width, int h
                     } scope;
                     try
                     {
-                        SalamanderSdk::UnicodeViewerV2 extension{};
-                        if (SalamanderSdk::NegotiateUnicodeViewerV2(query, extension))
-                        {
-                            const SalamanderSdk::UnicodeViewerServicesV2 services{
-                                static_cast<DWORD>(sizeof(SalamanderSdk::UnicodeViewerServicesV2)),
-                                PluginIface.GetInterface(), NavigatePluginViewerW};
-                            return extension.ViewFileW(extended.c_str(), left, top, width, height,
-                                showCmd, alwaysOnTop, returnLock, lock, lockOwner, NULL,
-                                enumFilesSourceUID, enumFilesCurrentIndex, &services);
-                        }
+                        if (TryViewWithNavigationW(query, PluginIface.GetInterface(), extended.c_str(),
+                                left, top, width, height, showCmd, alwaysOnTop, returnLock, lock, lockOwner,
+                                enumFilesSourceUID, enumFilesCurrentIndex, ret))
+                            return ret;
                     }
                     catch (...)
                     {
@@ -5598,18 +5624,10 @@ DWORD CPluginData::TryViewFileW(const WCHAR* name, int left, int top, int width,
     if (!query)
         return ERROR_PROC_NOT_FOUND;
     EnterPlugin();
-    SalamanderSdk::UnicodeViewerV2 extension2{};
-    bool supported = SalamanderSdk::NegotiateUnicodeViewerV2(query, extension2);
-    if (supported)
-    {
-        const SalamanderSdk::UnicodeViewerServicesV2 services{
-            static_cast<DWORD>(sizeof(SalamanderSdk::UnicodeViewerServicesV2)),
-            PluginIface.GetInterface(), NavigatePluginViewerW};
-        viewed = extension2.ViewFileW(name, left, top, width, height, showCmd,
-                                      alwaysOnTop, returnLock, lock, lockOwner, NULL,
-                                      enumFilesSourceUID, enumFilesCurrentIndex, &services);
-    }
-    else
+    bool supported = TryViewWithNavigationW(query, PluginIface.GetInterface(), name,
+        left, top, width, height, showCmd, alwaysOnTop, returnLock, lock, lockOwner,
+        enumFilesSourceUID, enumFilesCurrentIndex, viewed);
+    if (!supported)
     {
         SalamanderSdk::UnicodeViewerV1 extension{};
         supported = SalamanderSdk::NegotiateUnicodeViewerV1(query, extension);

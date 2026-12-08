@@ -300,6 +300,35 @@ BOOL WINAPI NavigatePluginViewerW(void* context, int sourceUID, int* index,
     }
 }
 
+BOOL WINAPI TogglePluginViewerSelectionW(void* context, int sourceUID, int* index,
+                                          const WCHAR* current)
+{
+    if (!context || sourceUID < 0 || !index || *index < 0 || !current || !*current)
+        return FALSE;
+    try
+    {
+        size_t units = 0;
+        while (units < 32768 && current[units] != 0)
+            ++units;
+        if (units >= 32768)
+            return FALSE;
+        const std::u16string last(current, current + units);
+        std::u16string unused;
+        int candidate = *index;
+        if (!GetFileNameForViewer(fnertToggleWideSelection, sourceUID, &candidate,
+                                  NULL, FALSE, FALSE, NULL, NULL, NULL,
+                                  static_cast<CPluginInterfaceAbstract*>(context),
+                                  NULL, FALSE, &last, &unused))
+            return FALSE;
+        *index = candidate;
+        return TRUE;
+    }
+    catch (...)
+    {
+        return FALSE;
+    }
+}
+
 BOOL GetNextFileNameForViewer(int srcUID, int* lastFileIndex, const char* lastFileName,
                               BOOL preferSelected, BOOL onlyAssociatedExtensions, char* fileName,
                               BOOL* noMoreFiles, BOOL* srcBusy,

@@ -110,6 +110,38 @@ inline bool NegotiateUnicodeViewerV2(QueryUnicodeViewer query, UnicodeViewerV2& 
     return true;
 }
 
+// V3 retains the V2 viewer table layout and extends only the borrowed
+// services table. V2.Size identifies its complete containing V3 table.
+// A V3 implementation also negotiates V1 and V2 for older hosts.
+// ToggleSelectionW is atomic at the source: a stale/missing identity must
+// never mutate another row. The index is updated only on success.
+constexpr DWORD UnicodeViewerVersion3 = 3;
+using UnicodeViewerToggleSelectionW = BOOL (WINAPI*)(void* context,
+    int sourceUID, int* index, const WCHAR* current);
+
+#pragma pack(push, 4)
+struct UnicodeViewerServicesV3
+{
+    UnicodeViewerServicesV2 V2;
+    UnicodeViewerToggleSelectionW ToggleSelectionW;
+};
+#pragma pack(pop)
+
+inline bool NegotiateUnicodeViewerV3(QueryUnicodeViewer query, UnicodeViewerV2& output)
+{
+    output = {};
+    if (!query)
+        return false;
+    UnicodeViewerV2 candidate{};
+    if (!query(UnicodeViewerVersion3, static_cast<DWORD>(sizeof(candidate)),
+               reinterpret_cast<UnicodeViewerV1*>(&candidate)) ||
+        candidate.Size != sizeof(candidate) || candidate.Version != UnicodeViewerVersion3 ||
+        !candidate.CanViewFileW || !candidate.ViewFileW)
+        return false;
+    output = candidate;
+    return true;
+}
+
 // Optional menu extension, independent of both SDK 103 and UnicodeViewerV1.
 // The plugin must only advertise commands that can consume the complete W
 // selection without subsequently retrieving filenames through the legacy ABI.

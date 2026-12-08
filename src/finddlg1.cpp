@@ -1204,6 +1204,8 @@ CFoundFilesListView::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
                 break;
             }
 
+            case fnertToggleWideSelection: // requires the exact W branch above
+                break;
             case fnertSetSelection: // set selection
             {
                 if (!indexNotFound && index >= 0 && index < Data.Count)
@@ -1384,7 +1386,8 @@ void CFoundFilesListView::FindWideViewerResult()
 {
     auto& request = FileNamesEnumData;
     if (!request.WideLastFileName ||
-        (request.RequestType != fnertFindPrevious && request.RequestType != fnertFindNext))
+        (request.RequestType != fnertFindPrevious && request.RequestType != fnertFindNext &&
+         request.RequestType != fnertToggleWideSelection))
         return;
     const auto identity = [&](int row, std::u16string& path) {
         const auto full = Data[row]->UnicodeIdentity.FullPath();
@@ -1404,6 +1407,39 @@ void CFoundFilesListView::FindWideViewerResult()
     const int step = request.RequestType == fnertFindPrevious ? -1 : 1;
     std::u16string path;
     int index = request.LastFileIndex;
+    if (request.RequestType == fnertToggleWideSelection)
+    {
+        if (index < 0 || request.WideLastFileName->empty())
+            return;
+        const auto matches = [&](int row) {
+            return !Data[row]->IsDir && identity(row, path) && path == *request.WideLastFileName;
+        };
+        if (index >= Data.Count || !matches(index))
+        {
+            index = -1;
+            for (int row = 0; row < Data.Count; ++row)
+            {
+                if (matches(row))
+                {
+                    if (index != -1)
+                        return; // do not toggle an ambiguous duplicate result
+                    index = row;
+                }
+            }
+        }
+        if (index < 0)
+            return;
+        LVITEM item{};
+        item.stateMask = LVIS_SELECTED;
+        item.state = (ListView_GetItemState(HWindow, index, LVIS_SELECTED) & LVIS_SELECTED)
+                        ? 0 : LVIS_SELECTED;
+        if (SendMessage(HWindow, LVM_SETITEMSTATE, index, reinterpret_cast<LPARAM>(&item)))
+        {
+            request.LastFileIndex = index;
+            request.Found = TRUE;
+        }
+        return;
+    }
     if (index < 0)
         index = step > 0 ? -1 : Data.Count;
     else if (index >= Data.Count || !identity(index, path) || path != *request.WideLastFileName)

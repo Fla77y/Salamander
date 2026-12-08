@@ -929,6 +929,24 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
             case VK_DOWN:
                 ScrollImage(hwnd, *state, false, wParam == VK_UP ? SB_LINEUP : SB_LINEDOWN);
                 return 0;
+            case VK_INSERT:
+                if (state->navigation.toggleSelection && state->navigation.sourceUID >= 0 &&
+                    state->navigation.index >= 0 && !(GetKeyState(VK_CONTROL) < 0) &&
+                    !(GetKeyState(VK_SHIFT) < 0))
+                {
+                    state->navigation.toggleSelection(state->navigation.context,
+                        state->navigation.sourceUID, &state->navigation.index, state->path.c_str());
+                    return 0;
+                }
+                // Original Ctrl+Insert/Shift+Insert are clipboard shortcuts.
+                if (GetKeyState(VK_CONTROL) < 0 && !(GetKeyState(VK_SHIFT) < 0))
+                {
+                    if (FAILED(CopyImageToClipboard(hwnd, state->image)))
+                        MessageBoxW(hwnd, L"Could not copy image to clipboard.",
+                                    L"PictView", MB_OK | MB_ICONERROR);
+                    return 0;
+                }
+                break;
             case VK_SPACE:
             case VK_BACK:
                 if (state->navigation.navigate)

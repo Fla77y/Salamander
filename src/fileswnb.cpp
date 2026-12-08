@@ -118,7 +118,8 @@ void CFilesWindow::FindWideViewerResult()
 {
     auto& request = FileNamesEnumData;
     if (request.WideLastFileName == NULL ||
-        (request.RequestType != fnertFindNext && request.RequestType != fnertFindPrevious))
+        (request.RequestType != fnertFindNext && request.RequestType != fnertFindPrevious &&
+         request.RequestType != fnertToggleWideSelection))
         return;
 
     const auto& directory = GetDiskPathW();
@@ -167,6 +168,32 @@ void CFilesWindow::FindWideViewerResult()
     int index = request.LastFileIndex;
     std::wstring name;
     std::u16string path;
+    if (request.RequestType == fnertToggleWideSelection)
+    {
+        // Unlike traversal, mutation must never fall back to a stale index.
+        if (index < 0 || request.WideLastFileName->empty())
+            return;
+        if (index >= count || !resolve(index, name, path) || path != *request.WideLastFileName)
+        {
+            index = -1;
+            for (int row = 0; row < count; ++row)
+            {
+                if (resolve(row, name, path) && path == *request.WideLastFileName)
+                {
+                    if (index != -1)
+                        return; // ambiguous row
+                    index = row;
+                }
+            }
+        }
+        if (index < 0)
+            return;
+        SetSel(!Files->At(index).Selected, Dirs->Count + index, TRUE);
+        PostMessage(HWindow, WM_USER_SELCHANGED, 0, 0);
+        request.LastFileIndex = index;
+        request.Found = TRUE;
+        return;
+    }
     if (index < 0)
         index = step > 0 ? -1 : count;
     else if (index >= count || !resolve(index, name, path) ||
@@ -1453,6 +1480,8 @@ CFilesWindow::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
                     break;
                 }
 
+                case fnertToggleWideSelection: // requires the exact W branch above
+                    break;
                 case fnertSetSelection: // set selection
                 {
                     if (!indexNotFound && index >= 0 && index < Files->Count)

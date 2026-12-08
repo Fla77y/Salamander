@@ -49,6 +49,7 @@ struct NativeViewerNavigation
     void* context = nullptr;
     int sourceUID = -1;
     int index = -1;
+    SalamanderSdk::UnicodeViewerToggleSelectionW toggleSelection = nullptr;
 };
 
 unsigned RunNativeViewer(const char* path, HINSTANCE instance,
