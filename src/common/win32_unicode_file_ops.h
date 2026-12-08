@@ -122,15 +122,44 @@ inline bool TryRenameOpenFileNoOverwrite(HANDLE file, const std::wstring& target
     return true;
 }
 
+// Positive proof on the pinned staged file, before any final-name publication.
+// A named stream of size zero is still a named stream.
+inline bool VerifyOnlyPrimaryCopyStream(HANDLE file, DWORD& error)
+{
+    DWORD flags = 0;
+    if (!GetVolumeInformationByHandleW(file, nullptr, 0, nullptr, nullptr, &flags, nullptr, 0))
+    {
+        error = GetLastError();
+        return false;
+    }
+    if (!(flags & FILE_NAMED_STREAMS))
+        return true;
+    alignas(FILE_STREAM_INFO) BYTE buffer[65536]{};
+    if (!GetFileInformationByHandleEx(file, FileStreamInfo, buffer, sizeof(buffer)))
+    {
+        error = GetLastError();
+        return false;
+    }
+    const auto* stream = reinterpret_cast<const FILE_STREAM_INFO*>(buffer);
+    constexpr wchar_t primary[] = L"::$DATA";
+    if (stream->NextEntryOffset || stream->StreamNameLength != sizeof(primary) - sizeof(wchar_t) ||
+        std::memcmp(stream->StreamName, primary, sizeof(primary) - sizeof(wchar_t)) != 0)
+    {
+        error = ERROR_NOT_SUPPORTED;
+        return false;
+    }
+    return true;
+}
+
 inline bool PublishVerifiedCopy(const std::wstring& temporary, const std::wstring& destination,
                                 const BY_HANDLE_FILE_INFORMATION& expected, DWORD& error,
-                                HANDLE* retainDestination = nullptr)
+                                HANDLE* retainDestination = nullptr, bool onlyPrimaryStream = false)
 {
     // A cross-volume move retains this exact published file for byte/stream
     // verification. Request read access before publication, not by releasing
     // the identity lock and reopening the destination name afterwards.
     const DWORD access = DELETE | FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES |
-        (retainDestination != nullptr ? GENERIC_READ : 0);
+        ((retainDestination != nullptr || onlyPrimaryStream) ? GENERIC_READ : 0);
     const HANDLE staged = CreateFileW(temporary.c_str(), access,
         FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
     if (staged == INVALID_HANDLE_VALUE)
@@ -150,6 +179,9 @@ inline bool PublishVerifiedCopy(const std::wstring& temporary, const std::wstrin
         error = ERROR_FILE_INVALID;
         return false;
     }
+
+    if (onlyPrimaryStream && !VerifyOnlyPrimaryCopyStream(staged, error))
+        return false;
 
     if (TryRenameOpenFileNoOverwrite(staged, destination, error))
     {
@@ -214,8 +246,16 @@ inline bool TryCopyUnicodeFileNoOverwrite(const Utf16DiskPath& source,
                                           const Utf16DiskPath& destination,
                                           DWORD& error,
                                           const BY_HANDLE_FILE_INFORMATION* expectedSource = nullptr,
-                                          HANDLE* retainDestination = nullptr)
+                                          HANDLE* retainDestination = nullptr,
+                                          bool ignoreAlternateStreams = false)
 {
+    if (ignoreAlternateStreams && expectedSource == nullptr)
+    {
+        if (retainDestination)
+            *retainDestination = INVALID_HANDLE_VALUE;
+        error = ERROR_INVALID_PARAMETER;
+        return false;
+    }
     if (retainDestination != nullptr)
     {
         *retainDestination = INVALID_HANDLE_VALUE;
@@ -266,9 +306,15 @@ inline bool TryCopyUnicodeFileNoOverwrite(const Utf16DiskPath& source,
             return false;
         }
         UnicodeFileOperationsDetail::CopyIdentityCheck check{expectedSource};
+        // WinBase.h in the Windows 11 SDK defines COPY_FILE_SKIP_ALTERNATE_STREAMS
+        // for CopyFileEx/CopyFile2 from NTDDI_WIN10_VB. The host still compiles
+        // with legacy WINVER; do not change unrelated declarations globally.
+        constexpr DWORD skipAlternateStreamsFlag = 0x00008000;
+        const DWORD copyFlags = COPY_FILE_FAIL_IF_EXISTS |
+            (ignoreAlternateStreams ? skipAlternateStreamsFlag : 0);
         const BOOL copied = expectedSource
             ? CopyFileExW(sourcePath.c_str(), temporary.c_str(), UnicodeFileOperationsDetail::VerifyCopyHandles,
-                          &check, nullptr, COPY_FILE_FAIL_IF_EXISTS)
+                          &check, nullptr, copyFlags)
             : CopyFileW(sourcePath.c_str(), temporary.c_str(), TRUE);
         if (!copied)
         {
@@ -290,7 +336,7 @@ inline bool TryCopyUnicodeFileNoOverwrite(const Utf16DiskPath& source,
                 return false;
             }
             return UnicodeFileOperationsDetail::PublishVerifiedCopy(temporary, destinationPath, check.staging,
-                                                                     error, retainDestination);
+                                                                     error, retainDestination, ignoreAlternateStreams);
         }
 
         if (MoveFileExW(temporary.c_str(), destinationPath.c_str(), 0))

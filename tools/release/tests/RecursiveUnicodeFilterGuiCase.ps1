@@ -167,3 +167,27 @@ function Test-RecursiveUnicodeDirectoryAttributesGui {
         Assert-True (([IO.File]::GetAttributes($copied) -band $mask) -eq $entry.Value) "Copied exact directory flags: $($entry.Key)"
     }
 }
+
+# Separate real-host F5 regression for the persisted Ignore ADS option.
+function Test-RecursiveUnicodeIgnoreAdsGui {
+    param([object]$Fixture, [string]$Source)
+    $original = Join-Path $Fixture.Root $Fixture.Keep
+    $stream = ':metadata_識別_😀'
+    $empty = ':empty'
+    $bytes = [byte[]]@(0, 0xFE, 0x17, 0x81)
+    [IO.File]::WriteAllBytes($original + $stream, $bytes)
+    [IO.File]::WriteAllBytes($original + $empty, [byte[]]::new(0))
+    Assert-True ([Linq.Enumerable]::SequenceEqual[byte](
+        [IO.File]::ReadAllBytes($original + $stream), $bytes)) 'Seed distinct populated ADS'
+    Assert-True ([IO.File]::ReadAllBytes($original + $empty).Length -eq 0) 'Seed empty ADS'
+    $before = @(Get-Item -LiteralPath $original -Stream *)
+    Assert-True ($before.Count -eq 3) 'Source has exactly primary plus two named streams'
+    Test-RecursiveUnicodeFilterGui -Fixture $Fixture -Mode 'KeepEmpty' -Source $Source
+    $copied = Join-Path (Join-Path $Fixture.Target $Fixture.Name) $Fixture.Keep
+    $after = @(Get-Item -LiteralPath $copied -Stream *)
+    Assert-True ($after.Count -eq 1 -and $after[0].Stream -eq ':$DATA') 'Recursive Ignore ADS leaves only primary stream'
+    Assert-True ([Linq.Enumerable]::SequenceEqual[byte](
+        [IO.File]::ReadAllBytes($original + $stream), $bytes)) 'Populated source ADS unchanged'
+    Assert-True ([IO.File]::ReadAllBytes($original + $empty).Length -eq 0) 'Empty source ADS unchanged'
+    Assert-True (@(Get-Item -LiteralPath $original -Stream *).Count -eq 3) 'Exact source stream count unchanged'
+}

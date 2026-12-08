@@ -209,6 +209,7 @@ struct UnicodeTreeCopyPolicy
     bool skipEmptyDirectories = false;
     bool preserveDirectoryTime = false; // original Preserve Dir Time: last-write only
     bool copyBasicDirectoryAttributes = false; // F5 legacy hidden/system/archive flags
+    bool ignoreAlternateStreams = false; // saved Ignore ADS for regular files
 };
 
 inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16DiskPath& parent,
@@ -464,7 +465,8 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
                 }
             }
         }
-        else if (!TryCopyUnicodeFileNoOverwrite(entry.path, staged[index], error, &entry.info))
+        else if (!TryCopyUnicodeFileNoOverwrite(entry.path, staged[index], error, &entry.info,
+                                                nullptr, policy && policy->ignoreAlternateStreams))
             return false;
     }
     const auto applyMetadata = [&](HANDLE directory, const BY_HANDLE_FILE_INFORMATION& sourceInfo)
