@@ -1,5 +1,7 @@
 # Salamander 5.2 – aktueller Entwicklungsstand und Übergabe
 
+**08.12.2026 – GIF-Fensterregression an den Originalmaßstab angepasst (AUD-PLUGIN-PICTVIEW-0007, WIC-04/06).** Auf Basis von `e1809401cb0abeb14b82672aa30c75ff8a391248` prüft die tatsächliche HWND-Probe die mittige Lage des 1×1-GIFs auch bei geraden Fenstermaßen. Im Vollbild prüft sie das rote Quellpixel, seine vier Hintergrundnachbarn und die Hintergrundfarbe der Fensterecke unabhängig vom Monitorformat. Testcode und Dokumentation geändert. Windows-Ausführung zurückgestellt.
+
 **08.12.2026 – Prüfsummenvalidatoren prüfen direkte Paketwurzeln (AUD-PKG-0001, PKG-02/03).** Auf Basis von `f75a624b24163521ced99c8776af0a3491509073` verweigern der portable und der äußere Release-Validator Verzeichnisverweise als Wurzel vor dem Lesen ihrer Manifeste. Die registrierten Paketregressionen prüfen die konkrete Ablehnung für ansonsten gültige Fixture-Inventare. Windows-/Paket- und VM-Abnahme ausstehend.
 
 **08.12.2026 – Automatische ABI-Verträge für Unicode-Archivtabellen (AUD-ARCH-0001, UP-02/03).** Auf Basis von `2ba00d10a5d81eb1684d512dc5e9825161a279fe` prüft der vorhandene native SDK-Test die gepackten Layouts und die Versionsaushandlung für Listing V1, Panel V1/V2 und Extraktion V1. Er verlangt, dass fehlgeschlagene Aushandlungen einen zuvor gefüllten Ausgabevertrag vollständig leeren. Windows-/MSVC-Lauf ausstehend. Die vorhandenen SDK-Tabellen decken einzelne Übergänge ab. ZIP-Panel, schreibende W-Archivabläufe und vollständige Alt-Plugin-/Host-Kombinationen bleiben offen.

@@ -122,7 +122,8 @@ bool ReadViewerPixel(HWND hwnd, HDC dc, COLORREF& pixel)
     if (!SendMessageTimeoutW(hwnd, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(dc),
                              PRF_CLIENT, SMTO_BLOCK | SMTO_ABORTIFHUNG, 1000, &result))
         return false;
-    pixel = GetPixel(dc, rect.right / 2, rect.bottom / 2);
+    // The logical GIF canvas is 1 x 1. Center its extent before rounding.
+    pixel = GetPixel(dc, (rect.right - 1) / 2, (rect.bottom - 1) / 2);
     return pixel != CLR_INVALID;
 }
 
@@ -148,6 +149,28 @@ bool ReadViewerCorner(HWND hwnd, HDC dc, COLORREF expected)
                              PRF_CLIENT, SMTO_BLOCK | SMTO_ABORTIFHUNG, 1000, &result))
         return false;
     return GetPixel(dc, 0, 0) == expected;
+}
+
+bool ExpectUnscaledFullscreenGif(HWND hwnd, HDC dc, COLORREF workspace)
+{
+    RECT client{};
+    if (!GetClientRect(hwnd, &client) || client.right < 4 || client.bottom < 4)
+        return false;
+    const LONG centerX = (client.right - 1) / 2;
+    const LONG centerY = (client.bottom - 1) / 2;
+    // Capture a patch around the image even on monitors wider than the bitmap.
+    POINT origin{};
+    if (!SetViewportOrgEx(dc, 1 - centerX, 1 - centerY, &origin))
+        return false;
+    DWORD_PTR result = 0;
+    if (!SendMessageTimeoutW(hwnd, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(dc),
+            PRF_CLIENT, SMTO_BLOCK | SMTO_ABORTIFHUNG, 1000, &result))
+        return false; // The viewer may still own the DC until thread shutdown.
+    if (!SetViewportOrgEx(dc, origin.x, origin.y, nullptr))
+        return false;
+    return GetPixel(dc, 1, 1) == RGB(255, 0, 0) &&
+           GetPixel(dc, 0, 1) == workspace && GetPixel(dc, 2, 1) == workspace &&
+           GetPixel(dc, 1, 0) == workspace && GetPixel(dc, 1, 2) == workspace;
 }
 
 bool ExpectPaintedExtent(HWND window, HDC dc, LONG width, LONG height)
@@ -258,12 +281,11 @@ bool TestImageDisplayResolution(bool asymmetric)
 
 bool TestViewerAppearance(HWND hwnd, HDC dc)
 {
-    RECT normal{}, client{};
+    RECT normal{};
     MONITORINFO monitor{};
     monitor.cbSize = sizeof(monitor);
-    if (!GetWindowRect(hwnd, &normal) || !GetClientRect(hwnd, &client) ||
+    if (!GetWindowRect(hwnd, &normal) ||
         !GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &monitor) ||
-        client.right == client.bottom ||
         !ReadViewerCorner(hwnd, dc, RGB(10, 20, 30)))
         return false;
 
@@ -285,12 +307,10 @@ bool TestViewerAppearance(HWND hwnd, HDC dc)
         (GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_CAPTION))
         return false;
 
-    // In a square monitor the 1x1 test frame fills the entire client;
-    // otherwise the corner is the independently configured workspace.
-    const COLORREF corner = fullscreen.right - fullscreen.left ==
-                            fullscreen.bottom - fullscreen.top
-                          ? RGB(255, 0, 0) : RGB(110, 120, 130);
-    if (!ReadViewerCorner(hwnd, dc, corner))
+    // Shrink-to-fit keeps the original size when the entire image fits.
+    const COLORREF workspace = RGB(110, 120, 130);
+    if (!ReadViewerCorner(hwnd, dc, workspace) ||
+        !ExpectUnscaledFullscreenGif(hwnd, dc, workspace))
         return false;
 
     // The original double-click gesture must restore the window.
