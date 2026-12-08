@@ -1,0 +1,119 @@
+# SPDX-FileCopyrightText: 2026 Open Salamander Authors
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Invoked only by the isolated real-host GUI test driver.
+
+function New-RecursiveUnicodeFilterFixture {
+    param([string]$Source, [string]$Destination)
+    $target = $Destination
+    foreach ($component in @(('a' * 100), ('b' * 100), ('c' * 100))) {
+        $target = Join-Path $target $component
+    }
+    [void][IO.Directory]::CreateDirectory($target)
+    Assert-True ($target.Length -gt 260) 'Recursive F5 target forces the wide path'
+    $name = 'Tree-filter-東京-😀'
+    $emptyName = 'Tree-filter-empty-大阪-😀'
+    $root = Join-Path $Source $name
+    $emptyRoot = Join-Path $Source $emptyName
+    $deep1 = '入' * 120
+    $deep2 = Join-Path $deep1 ('出' * 120)
+    $keep = Join-Path $deep2 'keep-😀.txt'
+    $locked = Join-Path $deep2 'locked.skip.txt'
+    $files = [ordered]@{}
+    $files[$keep] = [byte[]]@(1, 0, 254, 7)
+    $files[$locked] = [byte[]]@(42, 0, 8)
+    $files['ignored.bin'] = [byte[]]@(17, 18)
+    $files['filtered\ignored.skip.txt'] = [byte[]]@(99)
+    $dirs = @($deep1, $deep2, 'empty', 'filtered')
+    foreach ($dir in $dirs) { [void][IO.Directory]::CreateDirectory((Join-Path $root $dir)) }
+    foreach ($entry in $files.GetEnumerator()) {
+        [IO.File]::WriteAllBytes((Join-Path $root $entry.Key), $entry.Value)
+    }
+    [void][IO.Directory]::CreateDirectory((Join-Path $emptyRoot 'nested'))
+    [IO.File]::WriteAllBytes((Join-Path $emptyRoot 'nested\ignored.bin'), [byte[]]@(11, 0, 12))
+    Assert-True ((Join-Path $root $keep).Length -gt 260) 'Recursive F5 fixture contains a long source file'
+    [pscustomobject]@{
+        Target = $target; Name = $name; EmptyName = $emptyName; Root = $root
+        EmptyRoot = $emptyRoot; Keep = $keep; Locked = $locked
+        Files = $files; Dirs = $dirs; RetainedDirs = @($deep1, $deep2)
+    }
+}
+
+function Assert-RecursiveFilterTree {
+    param([string]$Root, [System.Collections.IDictionary]$Files, [string[]]$Directories)
+    Assert-True ([IO.Directory]::Exists($Root)) "Expected tree exists: $Root"
+    $observedFiles = @([IO.Directory]::EnumerateFiles($Root, '*', [IO.SearchOption]::AllDirectories) |
+        ForEach-Object { [IO.Path]::GetRelativePath($Root, $_) })
+    $observedDirs = @([IO.Directory]::EnumerateDirectories($Root, '*', [IO.SearchOption]::AllDirectories) |
+        ForEach-Object { [IO.Path]::GetRelativePath($Root, $_) })
+    Assert-True ($observedFiles.Count -eq $Files.Count) 'Exact recursive file count'
+    Assert-True ($observedDirs.Count -eq $Directories.Count) 'Exact recursive directory count'
+    foreach ($entry in $Files.GetEnumerator()) {
+        Assert-True ($observedFiles -ccontains $entry.Key) "Exact retained file name: $($entry.Key)"
+        Assert-True ([Linq.Enumerable]::SequenceEqual[byte](
+            [IO.File]::ReadAllBytes((Join-Path $Root $entry.Key)), [byte[]]$entry.Value)) "Exact bytes: $($entry.Key)"
+    }
+    foreach ($dir in $Directories) {
+        Assert-True ($observedDirs -ccontains $dir) "Exact retained directory name: $dir"
+    }
+}
+
+function Invoke-RecursiveFilterF5 {
+    param([string]$Name, [string]$SourceRoot, [string]$Target)
+    Focus-DirectoryRow -Name $Name
+    Assert-True ((Read-FocusedFullname) -ceq $SourceRoot) 'Recursive F5 source identity verified'
+    Send-Keys '{F5}'
+    $observed = @{ Dialog = $null }
+    Wait-Until {
+        $observed.Dialog = Get-TestDialog
+        -not [string]::IsNullOrEmpty($observed.Dialog)
+    } 'Recursive Unicode F5 confirmation'
+    Assert-True ($observed.Dialog -match 'Copy this Unicode directory' -and
+        $observed.Dialog.Contains($Name) -and $observed.Dialog.Contains($Target)) 'Exact source and target confirmation'
+    Send-Keys '{ENTER}'
+}
+
+function Test-RecursiveUnicodeFilterGui {
+    param([object]$Fixture, [string]$Mode, [string]$Source)
+    Send-Keys '{TAB}'
+    Go-ToPath $Fixture.Target
+    Assert-True ((Read-PanelPath) -ceq $Fixture.Target) 'Recursive F5 target panel verified'
+    Send-Keys '{TAB}'
+    Assert-True ((Read-PanelPath) -ceq $Source) 'Recursive F5 source panel verified'
+    $copy = Join-Path $Fixture.Target $Fixture.Name
+    $lockedFile = [IO.File]::Open((Join-Path $Fixture.Root $Fixture.Locked),
+        [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
+    try {
+        Invoke-RecursiveFilterF5 -Name $Fixture.Name -SourceRoot $Fixture.Root -Target $Fixture.Target
+        Wait-Until { [IO.File]::Exists((Join-Path $copy $Fixture.Keep)) -and
+            [string]::IsNullOrEmpty((Get-TestDialog)) } 'Filtered recursive F5 publication'
+    }
+    finally { $lockedFile.Dispose() }
+    $expected = [ordered]@{}
+    $expected[$Fixture.Keep] = $Fixture.Files[$Fixture.Keep]
+    $expectedDirs = if ($Mode -eq 'SkipEmpty') { $Fixture.RetainedDirs } else { $Fixture.Dirs }
+    Assert-RecursiveFilterTree -Root $copy -Files $expected -Directories $expectedDirs
+    Assert-RecursiveFilterTree -Root $Fixture.Root -Files $Fixture.Files -Directories $Fixture.Dirs
+
+    $emptyCopy = Join-Path $Fixture.Target $Fixture.EmptyName
+    Invoke-RecursiveFilterF5 -Name $Fixture.EmptyName -SourceRoot $Fixture.EmptyRoot -Target $Fixture.Target
+    if ($Mode -eq 'SkipEmpty') {
+        Wait-Until { (Get-TestDialog) -match 'No files or nonempty directories match the saved transfer filters' } 'All-excluded recursive no-op'
+        Send-Keys '{ENTER}'
+        Wait-Until { [string]::IsNullOrEmpty((Get-TestDialog)) } 'No-op dialog dismissed'
+        Assert-True (-not [IO.Directory]::Exists($emptyCopy)) 'All-excluded tree not published'
+        $expectedRoots = @($Fixture.Name)
+    }
+    else {
+        Wait-Until { [IO.Directory]::Exists($emptyCopy) -and
+            [string]::IsNullOrEmpty((Get-TestDialog)) } 'All-excluded tree preserves directories'
+        Assert-RecursiveFilterTree -Root $emptyCopy -Files @{} -Directories @('nested')
+        $expectedRoots = @($Fixture.Name, $Fixture.EmptyName)
+    }
+    Assert-RecursiveFilterTree -Root $Fixture.EmptyRoot -Files @{ 'nested\ignored.bin' = [byte[]]@(11, 0, 12) } -Directories @('nested')
+    $actualRoots = @([IO.Directory]::EnumerateFileSystemEntries($Fixture.Target) |
+        ForEach-Object { [IO.Path]::GetFileName($_) })
+    Assert-True ($actualRoots.Count -eq $expectedRoots.Count) 'No extra target files or staging trees'
+    foreach ($expectedRoot in $expectedRoots) {
+        Assert-True ($actualRoots -ccontains $expectedRoot) "Exact published root: $expectedRoot"
+    }
+}

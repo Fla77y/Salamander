@@ -34,6 +34,7 @@ param(
     [switch]$WicViewerVerified,
     [switch]$ShortUnicodeTransferOnly,
     [switch]$SavedUnicodeCopyFilter,
+    [ValidateSet('KeepEmpty','SkipEmpty')][string]$SavedUnicodeRecursiveFilter,
     [switch]$SavedUnicodeIgnoreAds,
     [switch]$SavedUnicodeCopySpeed,
     [switch]$SavedUnicodeCopyAttributes,
@@ -131,6 +132,17 @@ if ($IsolatedConfiguration) {
         $existingTestKey.Dispose()
         throw 'Refusing to reuse an existing test configuration namespace.'
     }
+}
+if ($SavedUnicodeRecursiveFilter) {
+    if (-not $IsolatedConfiguration -or -not $ShortUnicodeMultiSelectOnly) {
+        throw 'Recursive Unicode copy filters require an isolated short multiselect profile.'
+    }
+    foreach ($key in $PSBoundParameters.Keys) {
+        if ($key -notin @('SalamanderExe','SavedUnicodeRecursiveFilter','IsolatedConfiguration','ShortUnicodeMultiSelectOnly','KeepFixture','TimeoutSeconds','StartupReadyTimeoutSeconds')) {
+            throw "Incompatible recursive Unicode copy filter parameter: $key"
+        }
+    }
+    . (Join-Path $PSScriptRoot 'RecursiveUnicodeFilterGuiCase.ps1')
 }
 if ($SavedUnicodeCopyFilter -and (-not $IsolatedConfiguration -or -not $ShortUnicodeMultiSelectOnly)) {
     throw 'Saved Unicode copy filters require -IsolatedConfiguration and -ShortUnicodeMultiSelectOnly.'
@@ -2813,6 +2825,16 @@ function Initialize-IsolatedGuiConfiguration {
     }
     finally { $languageKey.Dispose() }
 
+    if ($SavedUnicodeRecursiveFilter) {
+        $recursiveKey = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey(
+            $testConfigurationKey + '\Config0\Configuration\Copy Move Options\1')
+        try {
+            $recursiveKey.SetValue('Use Name Masks', 1, [Microsoft.Win32.RegistryValueKind]::DWord)
+            $recursiveKey.SetValue('Name Masks', '*.txt|*.skip.txt', [Microsoft.Win32.RegistryValueKind]::String)
+            $recursiveKey.SetValue('Skip Empty Dirs', [int]($SavedUnicodeRecursiveFilter -eq 'SkipEmpty'), [Microsoft.Win32.RegistryValueKind]::DWord)
+        }
+        finally { $recursiveKey.Dispose() }
+    }
     if ($SavedUnicodeCopyFilter) {
         $filterKey = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey(
             $testConfigurationKey + '\Config0\Configuration\Copy Move Options\1')
@@ -4810,6 +4832,9 @@ try {
         [IO.Directory]::CreateDirectory($destination) | Out-Null
         [IO.Directory]::CreateDirectory($moveDir) | Out-Null
     }
+    if ($SavedUnicodeRecursiveFilter) {
+        $recursiveFilterFixture = New-RecursiveUnicodeFilterFixture -Source $source -Destination $destination
+    }
     if ($ShortUnicodeParentOnly) {
         [void][IO.Directory]::CreateDirectory($destination)
         [void][IO.Directory]::CreateDirectory($moveDir)
@@ -6179,6 +6204,12 @@ $temporary = $marker + '.tmp'
         Assert-True ([IO.File]::GetAttributes($collisionTarget).HasFlag(
             [IO.FileAttributes]::Hidden)) 'Ignore ADS collision preserves existing attributes'
 
+        $passed = $true
+        return
+    }
+
+    if ($SavedUnicodeRecursiveFilter) {
+        Test-RecursiveUnicodeFilterGui -Fixture $recursiveFilterFixture -Mode $SavedUnicodeRecursiveFilter -Source $source
         $passed = $true
         return
     }

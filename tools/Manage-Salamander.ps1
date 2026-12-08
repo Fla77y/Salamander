@@ -1425,6 +1425,12 @@ try {
                 }
                 if ($requestedSet.Contains('--test-gui-saved-unicode-copy-filter')) {
                     $longPathRunner = Join-Path $repository 'tools\release\tests\Invoke-IsolatedLongPaths.ps1'
+                    foreach ($scenario in @('SavedUnicodeRecursiveFilterKeepEmpty', 'SavedUnicodeRecursiveFilterSkipEmpty')) {
+                        Invoke-TestCase -Name "GUI $guiMode --test-gui-saved-unicode-copy-filter $scenario" -RequiresGuiSafety -Action {
+                            Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $longPathRunner,
+                                                      '-Configuration', $guiMode, '-Scenario', $scenario)
+                        }
+                    }
                     Invoke-TestCase -Name "GUI $guiMode --test-gui-saved-unicode-copy-filter" -RequiresGuiSafety -Action {
                         Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $longPathRunner,
                                                   '-Configuration', $guiMode, '-Scenario', 'SavedUnicodeCopyFilter')
