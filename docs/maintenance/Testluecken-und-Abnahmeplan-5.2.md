@@ -1,5 +1,7 @@
 # Salamander 5.2 – Testlücken, Nachweise und Abnahmeplan
 
+**2026-12-08 – Rekursive Unicode-F5-Verzeichniskompression (AUD-WORKER-0003 / A0-01 / UP-04 / UP-06 / QA-01 / QA-03 / MGMT-03; IMPLEMENTED_UNVERIFIED).** Ausgangs-HEAD `f850948ea15b7ad6c33d2ecb9426da703fbd23eb`. Legacy `DoCreateDir` setzt bei CopyAttrs die Kompression vor Kindoperationen; andernfalls bleibt Zielvererbung maßgeblich. F5 übernimmt jetzt die NTFS-Kompressionszustände der eingeschlossenen Root-/Kind-/Leerverzeichnisse über FSCTL_SET_COMPRESSION an gehaltenen, identitätsgeprüften Staginghandles vor ADS und Kindoperationen und verifiziert sie erneut vor Veröffentlichung. Bekannter kompressionsloser Zieltyp bei angeforderter komprimierter Verzeichnisidentität führt vor Staging zu ERROR_NOT_SUPPORTED. Clipboard-Standard unverändert. Kein vollständiger Worker-Ersatz: Dateikompression, EFS, ACL, Speed/Idle, vollständige Dialogparität, Rechte-/SMB-Gegenläufe und Handle-/Staging-Risiken bleiben offen. Neuer nativer Test `unicode_tree_directory_compression.cpp` mit echten langen Unicode-Pfaden, gemischter Kompression, CopyAttrs an/aus, komprimiertem Zielparent, unabhängiger Attribut-/Byteprüfung, Kollision und Cleanup; fehlende Kompressionsfähigkeit als erforderlicher SKIP. Zwei neue isolierte Realhost-F5-Szenarien `SavedUnicodeRecursiveDirectoryCompressionDefault` und `SavedUnicodeRecursiveDirectoryCompressionPreserve`, gespeicherte Registry-Option und unveränderte bestehende Inventar-/Byteassertions. Manager, Registry, isolierter Runner und gepinnter Session-Adapter synchronisiert; manage.cmd delegiert unverändert. Statischer Abgleich, kein Windows-/MSVC-/GUI-/CI-Lauf nach Nutzerauftrag; keine Gap-ID geschlossen, Produktentwicklung nicht abgeschlossen, Release NO-GO. Spätere Windows-Prüfung erst nach Auftrag: `manage.cmd --build-delta --test --test-gui-saved-unicode-copy-filter`; anschließend `manage.cmd --test-all`.
+
 **2026-12-08 – Rekursive Unicode-F5-Dateiattribute / CopyAttrs (IMPLEMENTED_UNVERIFIED).** Der klassische DoCopyFile setzt ohne CopyAttrs das Archivbit, mit CopyAttrs erhält er es. Der rekursive Pfad setzt nun Hidden, System, Archive, ReadOnly und NotContentIndexed explizit am identitätsgeprüften Staging-Dateihandle vor Veröffentlichung; die optische ClearReadOnly-Regel hat Vorrang. Clipboard-Aufrufer behalten ihre bisherigen Standardparameter. Neuer nativer Test `unicode_tree_file_attributes.cpp`: echter Unicode-Langpfad, Archivbit gesetzt/nicht gesetzt, beide CopyAttrs-Werte, optische Regel, unabhängige Byte-/Flag-Prüfungen, Kollision, Quellschutz und Cleanup. Neue isolierte Realhost-GUI-Fälle `SavedUnicodeRecursiveFileAttributesDefault` und `SavedUnicodeRecursiveFileAttributesPreserve` mit gespeichertem Registry-Wert und unveränderten bestehenden Filterprüfungen. Manager, Registry, isolierter Runner und Session-Adapter synchronisiert. Kein Windows-/CI-Lauf; keine Abnahme, kein PASS behauptet. AUD-WORKER-0003 / A0-01 / UP-04 / UP-06 / QA-01 / QA-03 / MGMT-03 bleiben offen; insbesondere rekursive Kompression, EFS, ACL, Speed/Idle und vollständige Worker-Parität fehlen.
 
 > **08.12.2026 – Rekursive Unicode-F5-Zielverzeichnisidentität und Kollisionsvorprüfung (AUD-WORKER-0003, A0-01, UP-04/05/06, QA-01/03, MGMT-03; A0/A1/A2/A4/A8/A10).** Fortsetzungsauftrag; Ausgangs-HEAD `5ed5a4ce444caf60a53f9a7e294aa28e25e30870`. Quellbefund: `TryUnicodeSingleDirectoryCopy` erfasste vor der modalen Bestätigung nur die Quell-ID; ein ausgetauschtes Zielverzeichnis mit unverändertem Pfad und passenden Attributen konnte nach Bestätigung als neues Ziel dienen. `CopyUnicodeClipboardTree` legte zudem bei einer bereits bekannten Zielkollision ein unveröffentlichtes Staging an. Der F5-Pfad erfasst jetzt die Volume-/File-ID des gewöhnlichen Zielverzeichnisses vor Bestätigung, vergleicht sie im Kopierkern vor Quellplanung und Budgetverbrauch und hält ein Zielverzeichnishandle mit FILE_LIST_DIRECTORY ohne DELETE-Sharing. Er prüft die namensgebundene Identität vor Staging und erneut vor dem No-Overwrite-Rename; bereits existierende endgültige Ziele (Datei/Verzeichnis) werden vor Staging abgewiesen. Die atomare No-Replace-Publikation bleibt für spätere Kollisionen erhalten. Auch eine geänderte Panelidentität nach dem Dialog wird explizit gemeldet. Clipboard ohne F5-Policy unverändert; keine neue öffentliche ABI. Kein vollständig handle-relativer Zugriff: Änderungen über Vorfahren/Serversemantik, die bestehende Create/Open- und Release/Reopen-Lücke, späte Kollisionen mit unveröffentlichten Stagingresten sowie weitere Worker- und Verzeichnis-Metadatenparität bleiben offen. Neuer separater nativer Test `unicode_tree_target_identity.cpp` (realer Unicode-/Langpfad, reale verschiedene Verzeichnis-IDs, Budget unverändert bei stale ID, unabhängige Inventare und Bytes, Datei-/Verzeichniskollision ohne Staging, Filter-No-op, Umbenennungsprobe während Enumeration, Positivkopie und Cleanup). Neuer isolierter Hostfall `SavedUnicodeRecursiveTargetIdentity` (F5-Bestätigungen, späte Kollision, Austausch des Zielverzeichnisses unter gleichem Namen, Warnung, beide Verzeichnisinventare und Quellbytes); bestehende fachliche Assertions nicht verändert. Manager, Registry, isolierter Runner und gepinnter Session-Adapter/Blockierungsgrund synchronisiert; `manage.cmd` delegiert unverändert. Statischer Quell-/Registry-Abgleich, keine Windows-/MSVC-/GUI-/CI-Ausführung auf Nutzerauftrag, `[skip ci]`; IMPLEMENTED_UNVERIFIED, keine Gap-ID geschlossen, Produktentwicklung nicht abgeschlossen, Release NO-GO. Spätere Windows-Gates ausschließlich nach Auftrag: `manage.cmd --build-delta --test --test-gui-saved-unicode-copy-filter`; anschließend `manage.cmd --test-all`.
@@ -971,6 +973,8 @@ und Unicode-/Langpfad-Grenzen klassifizieren.
 
 ### [ ] A0-01 – Vollständiger Legacy-Verhaltenskatalog (**P0**, TEILBELEGT)
 
+**08.12.2026:** Verzeichniskompressions-Teilmaßnahme AUD-WORKER-0003 siehe aktuellen Eintrag am Dokumentanfang; keine Gap-Schließung.
+
 **08.12.2026 – AUD-WORKER-0003:** Rekursiver W-F5-Pfad: neue Zielidentitäts-/Kollisionsschutzmaßnahme mit nativer und realer Hostregression, noch nicht ausgeführt. Vollständige Legacy-Worker- und Dialogparität bleibt offen.
 
 **05.12.2026 – AUD-WORKER-0003.** Die gleiche gespeicherte Kopierkonfiguration wird im synchronen Unicode-F5 und im Hintergrundworker verschieden behandelt. Abnahme anhand von Masken und `IgnoreADS` auf isoliertem Profil offen.
@@ -1514,6 +1518,8 @@ und das echte zweite Volume sind noch ausstehend.**
 
 ### [ ] UP-04 – Kopieren/Bewegen über Volume- und Worker-Grenzen (**P0**, TEILBELEGT)
 
+**08.12.2026:** Verzeichniskompressions-Teilmaßnahme AUD-WORKER-0003 siehe aktuellen Eintrag am Dokumentanfang; keine Gap-Schließung.
+
 **08.12.2026 – AUD-WORKER-0003:** Reale Zielverzeichnis-ID vor Modalbestätigung und vor Quellplanung prüfen, Zielhandle gegen gewöhnliches Umbenennen halten, bekannte Kollisionen vor Staging abweisen. Native/Hostregression implementiert; noch kein Windows-Nachweis.
 
 **08.12.2026 – Nativgegenlauf auf `65f222a0`.** `worker_copy_io` x64 und x86 Exit 0 mit geschützter Zielidentität, Wide-Metadaten/ADS und Hardlink-Kontrolle. Zweivolumen-/GUI-Abnahme bleibt separat.
@@ -1699,6 +1705,8 @@ externen Editierens, Kopieren als UNC, Drag/Drop und
 der Shell-Properties steht noch aus.
 
 ### [ ] UP-06 – Shell, Zwischenablage, externe Programme, Dateiattribute (**P1**, OFFEN)
+
+**08.12.2026:** Verzeichniskompressions-Teilmaßnahme AUD-WORKER-0003 siehe aktuellen Eintrag am Dokumentanfang; keine Gap-Schließung.
 
 **08.12.2026 – AUD-WORKER-0003:** Rekursiver F5-Zielidentitäts- und Kollisionsvertrag erweitert. ACL/CopyAttrs/EFS/Kompression/Speed/Idle, F6-Filter und sonstige Integrationslücken bleiben offen.
 
@@ -2024,6 +2032,8 @@ Technische Maßnahmen: [AUD-MGMT-0001](Code-Audit-und-Massnahmenkatalog-5.2.md#a
   keine gefälschten PASS-Meldungen.
 
 ### [ ] MGMT-03 – Test-Registry gegen unbemerkte Auslassungen (**P2**, TEILBELEGT)
+
+**08.12.2026:** Verzeichniskompressions-Teilmaßnahme AUD-WORKER-0003 siehe aktuellen Eintrag am Dokumentanfang; keine Gap-Schließung.
 
 **08.12.2026 – AUD-WORKER-0003:** Nativer Test im Manager und in Test-Registry registriert; neuer isolierter Hostfall im vorhandenen GUI-Selektor, Session-Adapter mit aktualisiertem Blob und explizitem BLOCKED-Grund. Keine Laufzeit-/Planprüfung ausgeführt.
 
@@ -2643,6 +2653,8 @@ Technische Maßnahmen: [AUD-TEST-PICTVIEW-0001](Code-Audit-und-Massnahmenkatalog
 
 ### [ ] QA-01 – Fehler-/Abbruch- und Sicherheitsmatrix (**P0**, OFFEN)
 
+**08.12.2026:** Verzeichniskompressions-Teilmaßnahme AUD-WORKER-0003 siehe aktuellen Eintrag am Dokumentanfang; keine Gap-Schließung.
+
 **08.12.2026 – AUD-WORKER-0003:** Neue automatisierte Datei-/Verzeichniskollision, Zielverzeichnisaustausch und Rename-Probe mit exakten Inventaren und Bytes (siehe jüngsten Eintrag oben); IMPLEMENTED_UNVERIFIED.
 
 **08.12.2026 – AUD-SHELL-0001 auf `a0502f23`.** Nativer SalOpen-Gegenlauf mit fehlendem Programm, abgelehntem Schreibzugriff, fehlendem Terminator und zu langer Übergabe auf x86/x64 PASS. Die realen Helfer beider Plattformen lehnen ungültige Startargumente ab. Keine Zuordnungsänderung oder GUI-Abnahme.
@@ -2758,6 +2770,8 @@ Technische Maßnahmen: [AUD-TEST-PLUGIN-0001](Code-Audit-und-Massnahmenkatalog-5
   Ausschlüsse (WinAPI-/GUI-Boundaries).
 
 ### [ ] QA-03 – Wiederholbarkeit, GUI-Flakiness und Ressourcen (**P1**, TEILBELEGT)
+
+**08.12.2026:** Verzeichniskompressions-Teilmaßnahme AUD-WORKER-0003 siehe aktuellen Eintrag am Dokumentanfang; keine Gap-Schließung.
 
 **08.12.2026 – AUD-WORKER-0003:** Neuer isolierter realer F5-Hostfall SavedUnicodeRecursiveTargetIdentity; Debug/Release, Wiederholbarkeit, tatsächliches Rename-Verhalten und Fehlerdialog noch nicht verifiziert.
 

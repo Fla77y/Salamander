@@ -353,3 +353,59 @@ function Test-RecursiveUnicodeFileAttributesGui {
         }
     }
 }
+
+
+# Independent FSCTL fixture preparation and actual saved Copy Attributes dispatch.
+function Test-RecursiveUnicodeDirectoryCompressionGui {
+    param([object]$Fixture, [string]$Source, [bool]$PreserveCompression)
+    Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+public static class RecursiveCompressionFixture
+{
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    private static extern SafeFileHandle CreateFileW(string path, uint access, uint share,
+        IntPtr security, uint creation, uint flags, IntPtr template);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool DeviceIoControl(SafeFileHandle file, uint control, ref ushort format,
+        uint size, IntPtr output, uint outputSize, out uint returned, IntPtr overlapped);
+    public static void Set(string path, bool compressed)
+    {
+        using (var file = CreateFileW(@"\\?\" + path, 0xC0000000, 7, IntPtr.Zero, 3,
+            0x02000000, IntPtr.Zero))
+        {
+            if (file.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error());
+            ushort format = (ushort)(compressed ? 1 : 0);
+            uint returned;
+            if (!DeviceIoControl(file, 0x0009C040, ref format, 2, IntPtr.Zero, 0,
+                out returned, IntPtr.Zero))
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
+    }
+}
+'@
+    $mask = [IO.FileAttributes]::Compressed
+    $flags = [ordered]@{}
+    $flags[''] = $true
+    $flags[$Fixture.Dirs[0]] = $false
+    $flags[$Fixture.Dirs[1]] = $true
+    $flags['empty'] = $false
+    $flags['filtered'] = $true
+    [RecursiveCompressionFixture]::Set($Fixture.Target, $false)
+    Assert-True (-not [IO.File]::GetAttributes($Fixture.Target).HasFlag($mask)) 'Uncompressed target parent verified'
+    foreach ($entry in $flags.GetEnumerator()) {
+        $path = if ($entry.Key -eq '') { $Fixture.Root } else { Join-Path $Fixture.Root $entry.Key }
+        [RecursiveCompressionFixture]::Set($path, $entry.Value)
+        Assert-True ([IO.File]::GetAttributes($path).HasFlag($mask) -eq $entry.Value) "Seed distinct directory compression: $($entry.Key)"
+    }
+    Test-RecursiveUnicodeFilterGui -Fixture $Fixture -Mode 'KeepEmpty' -Source $Source
+    $copyRoot = Join-Path $Fixture.Target $Fixture.Name
+    foreach ($entry in $flags.GetEnumerator()) {
+        $original = if ($entry.Key -eq '') { $Fixture.Root } else { Join-Path $Fixture.Root $entry.Key }
+        $copied = if ($entry.Key -eq '') { $copyRoot } else { Join-Path $copyRoot $entry.Key }
+        Assert-True ([IO.File]::GetAttributes($original).HasFlag($mask) -eq $entry.Value) "Source compression unchanged: $($entry.Key)"
+        Assert-True ([IO.File]::GetAttributes($copied).HasFlag($mask) -eq ($PreserveCompression -and $entry.Value)) "Exact copied directory compression: $($entry.Key)"
+    }
+}

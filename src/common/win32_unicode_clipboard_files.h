@@ -8,6 +8,8 @@
 #include "win32_named_streams.h"
 
 #include <shlobj.h>
+#include <winioctl.h>
+#include <algorithm>
 #include <cstring>
 #include <string_view>
 #include <vector>
@@ -276,6 +278,44 @@ inline bool SameUnicodeTreeDirectory(const BY_HANDLE_FILE_INFORMATION& expected,
         expected.nFileIndexLow == actual.nFileIndexLow;
 }
 
+// Match the legacy directory creation policy before children are created.
+// Compression is a filesystem-managed attribute, not a FileBasicInfo flag.
+inline bool SetVerifiedTreeDirectoryCompression(HANDLE directory, bool compressed, DWORD& error)
+{
+    BY_HANDLE_FILE_INFORMATION before{}, after{};
+    if (!GetFileInformationByHandle(directory, &before))
+    {
+        error = GetLastError();
+        return false;
+    }
+    if ((before.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) !=
+        FILE_ATTRIBUTE_DIRECTORY || (!before.nFileIndexHigh && !before.nFileIndexLow))
+    {
+        error = ERROR_FILE_INVALID;
+        return false;
+    }
+    if (((before.dwFileAttributes & FILE_ATTRIBUTE_COMPRESSED) != 0) != compressed)
+    {
+        USHORT format = compressed ? COMPRESSION_FORMAT_DEFAULT : COMPRESSION_FORMAT_NONE;
+        DWORD returned = 0;
+        if (!DeviceIoControl(directory, FSCTL_SET_COMPRESSION, &format, sizeof(format),
+                             nullptr, 0, &returned, nullptr) ||
+            !GetFileInformationByHandle(directory, &after))
+        {
+            error = GetLastError();
+            return false;
+        }
+        if (!SameUnicodeTreeDirectory(before, after) ||
+            ((after.dwFileAttributes & FILE_ATTRIBUTE_COMPRESSED) != 0) != compressed)
+        {
+            error = ERROR_INVALID_DATA;
+            return false;
+        }
+    }
+    error = ERROR_SUCCESS;
+    return true;
+}
+
 // Optional F5 policy. Clipboard transfers retain the original unfiltered
 // behavior. Filter regular files, never the directory names themselves.
 struct UnicodeTreeCopyPolicy
@@ -290,6 +330,7 @@ struct UnicodeTreeCopyPolicy
     bool preserveNamedStreams = false; // F5: file and directory ADS when not ignored
     bool copyBasicFileAttributes = false; // ordinary F5 file flags
     bool preserveFileArchive = false; // CopyAttrs: otherwise set the archive bit
+    bool preserveDirectoryCompression = false; // CopyAttrs: apply before creating descendants
 };
 
 inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16DiskPath& parent,
@@ -360,7 +401,8 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
     const bool preserveTime = policy && policy->preserveDirectoryTime;
     const bool copyBasicAttributes = policy && policy->copyBasicDirectoryAttributes;
     const bool preserveStreams = policy && policy->preserveNamedStreams && !policy->ignoreAlternateStreams;
-    const bool retainDirectories = preserveTime || copyBasicAttributes || preserveStreams;
+    const bool preserveCompression = policy && policy->preserveDirectoryCompression;
+    const bool retainDirectories = preserveTime || copyBasicAttributes || preserveStreams || preserveCompression;
     const auto matches = [&](std::wstring_view name, const WIN32_FILE_ATTRIBUTE_DATA& attributes)
     {
         return !policy || !policy->matchesFile ||
@@ -564,6 +606,29 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
         return error == ERROR_SUCCESS && checkStreams(index, directory);
     };
 
+    // A known unsupported target cannot preserve a compressed included
+    // directory. Reject before allocating any staging subtree.
+    if (preserveCompression && std::any_of(tree.begin(), tree.end(), [](const Entry& entry)
+        {
+            return entry.included &&
+                (entry.info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_COMPRESSED)) ==
+                    (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_COMPRESSED);
+        }))
+    {
+        DWORD flags = 0;
+        if (!GetVolumeInformationByHandleW(targetGuard.handle, nullptr, 0, nullptr, nullptr,
+                                           &flags, nullptr, 0))
+        {
+            error = GetLastError();
+            return false;
+        }
+        if (!(flags & FILE_FILE_COMPRESSION))
+        {
+            error = ERROR_NOT_SUPPORTED;
+            return false;
+        }
+    }
+
     static std::atomic<unsigned long long> nextStage{0};
     wchar_t stageName[64];
     swprintf_s(stageName, L".opensal-tree-%08lX-%016llX-%016llX", GetCurrentProcessId(),
@@ -643,7 +708,8 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
         return false;
     }
     const HANDLE stage = CreateFileW(stagePath.c_str(), FILE_READ_ATTRIBUTES |
-        (tree.front().streams.empty() ? 0 : GENERIC_WRITE), FILE_SHARE_READ | FILE_SHARE_WRITE,
+        (tree.front().streams.empty() ? 0 : GENERIC_WRITE) |
+        (preserveCompression ? GENERIC_READ | GENERIC_WRITE : 0), FILE_SHARE_READ | FILE_SHARE_WRITE,
         nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
     if (stage == INVALID_HANDLE_VALUE)
     {
@@ -662,6 +728,9 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
         error = ERROR_DIRECTORY;
         return false;
     }
+    if (preserveCompression && !SetVerifiedTreeDirectoryCompression(
+            stage, (tree.front().info.dwFileAttributes & FILE_ATTRIBUTE_COMPRESSED) != 0, error))
+        return false;
     if (preserveStreams)
     {
         if (!stageInfo.nFileIndexHigh && !stageInfo.nFileIndexLow)
@@ -691,7 +760,8 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
             {
                 auto& directory = directories.values[index];
                 directory = CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES |
-                    (entry.streams.empty() ? 0 : GENERIC_WRITE),
+                    (entry.streams.empty() ? 0 : GENERIC_WRITE) |
+                    (preserveCompression ? GENERIC_READ | GENERIC_WRITE : 0),
                     FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
                     FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
                 if (directory == INVALID_HANDLE_VALUE)
@@ -711,6 +781,9 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
                     error = ERROR_FILE_INVALID;
                     return false;
                 }
+                if (preserveCompression && !SetVerifiedTreeDirectoryCompression(
+                        directory, (entry.info.dwFileAttributes & FILE_ATTRIBUTE_COMPRESSED) != 0, error))
+                    return false;
                 if (!copyDirectoryStreams(index, directory))
                     return false;
             }
@@ -747,10 +820,25 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
     }
     const auto applyMetadata = [&](HANDLE directory, const BY_HANDLE_FILE_INFORMATION& sourceInfo)
     {
+        if (preserveCompression)
+        {
+            BY_HANDLE_FILE_INFORMATION current{};
+            if (!GetFileInformationByHandle(directory, &current))
+            {
+                error = GetLastError();
+                return false;
+            }
+            if ((current.dwFileAttributes & FILE_ATTRIBUTE_COMPRESSED) !=
+                (sourceInfo.dwFileAttributes & FILE_ATTRIBUTE_COMPRESSED))
+            {
+                error = ERROR_INVALID_DATA;
+                return false;
+            }
+        }
         if (copyBasicAttributes)
         {
             // The original DoCreateDir applies ordinary attributes even
-            // without CopyAttrs. Compression/EFS require separate handling.
+            // without CopyAttrs. Compression was set before the children; EFS is separate.
             constexpr DWORD mask = FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM |
                 FILE_ATTRIBUTE_ARCHIVE | FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_NOT_CONTENT_INDEXED;
             DWORD desired = sourceInfo.dwFileAttributes & mask;
