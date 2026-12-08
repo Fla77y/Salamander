@@ -91,6 +91,11 @@ constexpr std::uint64_t kPageScroll = 1ULL << 36;
 constexpr std::uint64_t kShowFullPath = 1ULL << 37;
 constexpr std::uint64_t kPipetteHex = 1ULL << 38;
 std::atomic<std::uint64_t> wicOptions{PV_MAX_IMG_SIZE_TO_THUMBNAIL | kAutoRotate | kPageScroll | kShowFullPath};
+std::atomic<bool> wicStatusBarVisible{true};
+void StoreWicStatusBarVisible(bool visible) noexcept
+{
+    wicStatusBarVisible.store(visible, std::memory_order_relaxed);
+}
 SRWLOCK wicColorsLock = SRWLOCK_INIT;
 pictview::wic::NativeViewerColors wicColors;
 
@@ -220,7 +225,9 @@ pictview::wic::NativeViewerInputPolicy ReadWicInputPolicy() noexcept
             IDS_CLIPBOARD_TITLE, FormatWicColorCount,
             IDC_PIPETA, TIP_WINDOW_CLASSNAME, (options & kPipetteHex) != 0, FormatWicPipette,
             ShowWicHistogram, WM_USER_SETTINGCHANGE, ChooseWicZoom, ChooseWicPage,
-            ShowWicProperties, ShowWicExif, CPrintDlg::PrintWic, CPrintDlg::ReleaseWicContext};
+            ShowWicProperties, ShowWicExif, CPrintDlg::PrintWic, CPrintDlg::ReleaseWicContext,
+            wicStatusBarVisible.load(std::memory_order_relaxed), CMD_STATUSBAR,
+            CreateWicStatusBar, UpdateWicStatusBar, ReleaseWicStatusBar, StoreWicStatusBarVisible};
 }
 
 void PublishWicOptions() noexcept
@@ -955,6 +962,7 @@ void CPluginInterface::LoadConfiguration(HWND parent, HKEY regKey, CSalamanderRe
         {
             G.StatusbarVisible = TRUE;
         }
+        StoreWicStatusBarVisible(G.StatusbarVisible != FALSE);
 
         if (!registry->GetValue(regKey, CONFIG_PATHINTITLE, REG_DWORD, &G.bShowPathInTitle, sizeof(DWORD)))
         {
@@ -1070,7 +1078,7 @@ void CPluginInterface::SaveConfiguration(HWND parent, HKEY regKey, CSalamanderRe
     registry->SetValue(regKey, CONFIG_THUMB_MAX_IMG_SIZE, REG_DWORD, &v, sizeof(DWORD));
     v = G.ToolbarVisible;
     registry->SetValue(regKey, CONFIG_TOOLBARVISIBLE, REG_DWORD, &v, sizeof(DWORD));
-    v = G.StatusbarVisible;
+    v = wicStatusBarVisible.load(std::memory_order_relaxed) ? TRUE : FALSE;
     registry->SetValue(regKey, CONFIG_STATUSBARVISIBLE, REG_DWORD, &v, sizeof(DWORD));
     v = G.bShowPathInTitle;
     registry->SetValue(regKey, CONFIG_PATHINTITLE, REG_DWORD, &v, sizeof(DWORD));
@@ -1511,6 +1519,7 @@ BOOL InitViewer(HWND hParentWnd)
     G.WindowPos = WINDOW_POS_SAME;
     G.ToolbarVisible = TRUE;
     G.StatusbarVisible = TRUE;
+    StoreWicStatusBarVisible(true);
     //  G.LastCfgPage = 0;
     G.CaptureScope = CAPTURE_SCOPE_DESKTOP;
     G.CaptureTrigger = CAPTURE_TRIGGER_HOTKEY;
@@ -2719,12 +2728,14 @@ void CViewerWindow::ToggleStatusBar()
             return;
         }
         G.StatusbarVisible = TRUE;
+        StoreWicStatusBarVisible(true);
     }
     else
     {
         DestroyWindow(StatusBar->HWindow);
         StatusBar = NULL;
         G.StatusbarVisible = FALSE;
+        StoreWicStatusBarVisible(false);
     }
 }
 

@@ -73,7 +73,15 @@ struct WindowState
     // Released only after the viewer's nested modal loop has unwound.
     void* printContext = nullptr;
     void (*releasePrintContext)(void*) noexcept = nullptr;
-    ~WindowState() { if (printContext && releasePrintContext) releasePrintContext(printContext); }
+    HWND statusBar = nullptr, horizontalBar = nullptr, verticalBar = nullptr;
+    void* statusContext = nullptr;
+    bool statusVisible = false;
+    void (*releaseStatusBar)(void*) noexcept = nullptr;
+    ~WindowState()
+    {
+        if (printContext && releasePrintContext) releasePrintContext(printContext);
+        if (statusContext && releaseStatusBar) releaseStatusBar(statusContext);
+    }
     char pipetteText[512]{}; // borrowed by the original tooltip window
     RECT selection{}; // half-open, in original image pixels
     bool regionDragging = false;
@@ -545,9 +553,96 @@ int PreserveScroll(int oldPos, int oldExtent, int oldPage,
                                       static_cast<std::int64_t>(limit)));
 }
 
-// Standard window scrollbars reduce the client area. Determine the required
-// bars from the scrollbar-free viewport, then use the real client rectangle.
-// The guard prevents recursive WM_SIZE while USER32 changes the bars.
+// The host UI reserves a full-width status bar below the image viewport.
+// Use real child scrollbars for that path so neither native window scroll
+// bar extends across the status bar. Standalone callers keep the original
+// root-window scrollbar contract.
+bool HasChildScrollBars(const WindowState& state) noexcept
+{
+    return state.horizontalBar && state.verticalBar;
+}
+
+HWND ScrollWindowHandle(HWND owner, const WindowState& state, bool horizontal) noexcept
+{
+    return HasChildScrollBars(state) ? (horizontal ? state.horizontalBar : state.verticalBar) : owner;
+}
+
+int ScrollBarId(const WindowState& state, bool horizontal) noexcept
+{
+    return HasChildScrollBars(state) ? SB_CTL : (horizontal ? SB_HORZ : SB_VERT);
+}
+
+void SetViewerScrollInfo(HWND owner, const WindowState& state, bool horizontal,
+                         SCROLLINFO& info) noexcept
+{
+    SetScrollInfo(ScrollWindowHandle(owner, state, horizontal), ScrollBarId(state, horizontal), &info, TRUE);
+}
+
+void InitializeStatusChrome(HWND owner, WindowState& state) noexcept
+{
+    if (!state.readInputPolicy)
+        return;
+    const auto policy = state.readInputPolicy();
+    if (!policy.createStatusBar || !policy.updateStatusBar || !policy.releaseStatusBar)
+        return;
+    void* context = nullptr;
+    HWND status = policy.createStatusBar(owner, &context);
+    if (!status || !context)
+    {
+        if (context) policy.releaseStatusBar(context);
+        return;
+    }
+    HWND h = CreateWindowExW(0, L"SCROLLBAR", nullptr, WS_CHILD | WS_CLIPSIBLINGS | SBS_HORZ,
+                              0, 0, 0, 0, owner, nullptr, nullptr, nullptr);
+    HWND v = CreateWindowExW(0, L"SCROLLBAR", nullptr, WS_CHILD | WS_CLIPSIBLINGS | SBS_VERT,
+                              0, 0, 0, 0, owner, nullptr, nullptr, nullptr);
+    if (!h || !v)
+    {
+        if (h) DestroyWindow(h);
+        if (v) DestroyWindow(v);
+        policy.releaseStatusBar(context);
+        return;
+    }
+    state.statusBar = status;
+    state.statusContext = context;
+    state.releaseStatusBar = policy.releaseStatusBar;
+    state.statusVisible = policy.statusBarVisible;
+    state.horizontalBar = h;
+    state.verticalBar = v;
+    ShowScrollBar(owner, SB_BOTH, FALSE);
+}
+
+int LayoutStatusBar(WindowState& state, const RECT& client) noexcept
+{
+    if (!state.statusBar || !IsWindow(state.statusBar))
+        return 0;
+    if (!state.statusVisible || state.fullScreen)
+    {
+        ShowWindow(state.statusBar, SW_HIDE);
+        return 0;
+    }
+    // Native status-bar WM_SIZE obtains the current font/DPI height.
+    SendMessageW(state.statusBar, WM_SIZE, 0, 0);
+    RECT status{};
+    if (!GetWindowRect(state.statusBar, &status))
+        return 0;
+    const int height = static_cast<int>((std::max)(0L, status.bottom - status.top));
+    if (!height || height >= client.bottom)
+    {
+        ShowWindow(state.statusBar, SW_HIDE);
+        return 0;
+    }
+    if (!SetWindowPos(state.statusBar, nullptr, 0, client.bottom - height, client.right, height,
+                      SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW))
+    {
+        ShowWindow(state.statusBar, SW_HIDE);
+        return 0;
+    }
+    return height;
+}
+
+// Determine required bars from the scrollbar-free viewport. The guard
+// prevents recursive WM_SIZE while controls or USER32 change the bars.
 void UpdateLayout(HWND hwnd, WindowState& state) noexcept
 {
     if (state.updatingLayout || IsIconic(hwnd))
@@ -563,6 +658,8 @@ void UpdateLayout(HWND hwnd, WindowState& state) noexcept
         ~Guard() { active = false; }
     } guard(state.updatingLayout);
 
+    const bool childBars = HasChildScrollBars(state);
+    const int statusHeight = childBars ? LayoutStatusBar(state, client) : 0;
     const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
     const UINT dpi = GetDpiForWindow(hwnd);
     const int barW = dpi ? GetSystemMetricsForDpi(SM_CXVSCROLL, dpi)
@@ -570,9 +667,9 @@ void UpdateLayout(HWND hwnd, WindowState& state) noexcept
     const int barH = dpi ? GetSystemMetricsForDpi(SM_CYHSCROLL, dpi)
                          : GetSystemMetrics(SM_CYHSCROLL);
     const std::int64_t baseW64 = static_cast<std::int64_t>(client.right) +
-                                 ((style & WS_VSCROLL) ? barW : 0);
-    const std::int64_t baseH64 = static_cast<std::int64_t>(client.bottom) +
-                                 ((style & WS_HSCROLL) ? barH : 0);
+                                 ((!childBars && (style & WS_VSCROLL)) ? barW : 0);
+    const std::int64_t baseH64 = static_cast<std::int64_t>(client.bottom) - statusHeight +
+                                 ((!childBars && (style & WS_HSCROLL)) ? barH : 0);
     if (baseW64 <= 0 || baseH64 <= 0 || baseW64 > INT_MAX || baseH64 > INT_MAX)
         return;
     const int baseW = static_cast<int>(baseW64);
@@ -602,12 +699,35 @@ void UpdateLayout(HWND hwnd, WindowState& state) noexcept
                                baseH, reducedW, reducedH) && reducedH > baseH;
     }
 
-    if (((style & WS_HSCROLL) != 0) != horizontal)
-        ShowScrollBar(hwnd, SB_HORZ, horizontal);
-    if (((style & WS_VSCROLL) != 0) != vertical)
-        ShowScrollBar(hwnd, SB_VERT, vertical);
-
-    if (!GetClientRect(hwnd, &client) || client.right <= 0 || client.bottom <= 0 ||
+    if (childBars)
+    {
+        // A minimized or extremely small viewport cannot accommodate a
+        // scroll control; keep at least one pixel of drawable image area.
+        horizontal = horizontal && baseH > barH;
+        vertical = vertical && baseW > barW;
+        client.right = baseW - (vertical ? barW : 0);
+        client.bottom = baseH - (horizontal ? barH : 0);
+        if (horizontal)
+            SetWindowPos(state.horizontalBar, nullptr, 0, client.bottom, client.right, barH,
+                         SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW);
+        else
+            ShowWindow(state.horizontalBar, SW_HIDE);
+        if (vertical)
+            SetWindowPos(state.verticalBar, nullptr, client.right, 0, barW, client.bottom,
+                         SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW);
+        else
+            ShowWindow(state.verticalBar, SW_HIDE);
+    }
+    else
+    {
+        if (((style & WS_HSCROLL) != 0) != horizontal)
+            ShowScrollBar(hwnd, SB_HORZ, horizontal);
+        if (((style & WS_VSCROLL) != 0) != vertical)
+            ShowScrollBar(hwnd, SB_VERT, vertical);
+        if (!GetClientRect(hwnd, &client))
+            return;
+    }
+    if (client.right <= 0 || client.bottom <= 0 ||
         !ImageExtent(state, client.right, client.bottom, w, h))
         return;
     if (state.layout == ZoomLayout::Width && !vertical && h > client.bottom)
@@ -636,14 +756,14 @@ void UpdateLayout(HWND hwnd, WindowState& state) noexcept
         info.nMax = w - 1;
         info.nPage = static_cast<UINT>(client.right);
         info.nPos = state.scrollX;
-        SetScrollInfo(hwnd, SB_HORZ, &info, TRUE);
+        SetViewerScrollInfo(hwnd, state, true, info);
     }
     if (vertical)
     {
         info.nMax = h - 1;
         info.nPage = static_cast<UINT>(client.bottom);
         info.nPos = state.scrollY;
-        SetScrollInfo(hwnd, SB_VERT, &info, TRUE);
+        SetViewerScrollInfo(hwnd, state, false, info);
     }
 }
 
@@ -729,7 +849,7 @@ void SetImageScroll(HWND hwnd, WindowState& state, bool horizontal,
     info.cbSize = sizeof(info);
     info.fMask = SIF_POS;
     info.nPos = position;
-    SetScrollInfo(hwnd, horizontal ? SB_HORZ : SB_VERT, &info, TRUE);
+    SetViewerScrollInfo(hwnd, state, horizontal, info);
     InvalidateRect(hwnd, nullptr, FALSE);
 }
 
@@ -773,7 +893,9 @@ bool ImagePoint(const WindowState& state, POINT client, POINT& source,
         ? (state.pageHeight - state.drawHeight) / 2 : -state.scrollY;
     auto x = static_cast<std::int64_t>(client.x) - originX;
     auto y = static_cast<std::int64_t>(client.y) - originY;
-    if (!clampOutside && (x < 0 || y < 0 || x >= state.drawWidth || y >= state.drawHeight))
+    if (!clampOutside && (client.x < 0 || client.y < 0 || client.x >= state.pageWidth ||
+                          client.y >= state.pageHeight || x < 0 || y < 0 ||
+                          x >= state.drawWidth || y >= state.drawHeight))
         return false;
     // Captured drags beyond the image must reach its true last source
     // pixel even when one displayed pixel represents many source pixels.
@@ -798,6 +920,58 @@ RECT WorkingRegion(const WindowState& state) noexcept
             (std::min)(state.regionAnchor.y, state.regionCursor.y),
             (std::max)(state.regionAnchor.x, state.regionCursor.x) + 1,
             (std::max)(state.regionAnchor.y, state.regionCursor.y) + 1};
+}
+
+// Use the original four status fields. Source coordinates and RGB are
+// derived from the exact unscaled BGRA frame, never from display pixels.
+void UpdateStatusBar(HWND hwnd, WindowState& state, bool mouseLeft = false) noexcept
+{
+    if (!state.statusContext || !state.statusVisible || state.fullScreen || !state.readInputPolicy)
+        return;
+    const auto policy = state.readInputPolicy();
+    if (!policy.updateStatusBar)
+        return;
+    NativeViewerStatus status;
+    switch (state.tool)
+    {
+    case ViewerTool::Hand: status.tool = NativeViewerStatusTool::Hand; break;
+    case ViewerTool::Select: status.tool = NativeViewerStatusTool::Select; break;
+    case ViewerTool::Zoom: status.tool = NativeViewerStatusTool::Zoom; break;
+    case ViewerTool::Pipette: status.tool = NativeViewerStatusTool::Pipette; break;
+    }
+    status.imageWidth = status.width = state.image.width;
+    status.imageHeight = status.height = state.image.height;
+    const RECT working = WorkingRegion(state);
+    const RECT region = !IsRectEmpty(&working) ? working : state.selection;
+    if (!IsRectEmpty(&region))
+    {
+        status.width = static_cast<UINT>(region.right - region.left);
+        status.height = static_cast<UINT>(region.bottom - region.top);
+    }
+    if (!IsRectEmpty(&working))
+    {
+        status.anchorValid = true;
+        status.anchor = {working.left, working.top};
+    }
+    POINT screen{}, point{};
+    if (!mouseLeft && !state.fileDialogActive && IsWindowEnabled(hwnd) &&
+        GetCursorPos(&screen) && WindowFromPoint(screen) == hwnd)
+    {
+        point = screen;
+        if (ScreenToClient(hwnd, &point) && ImagePoint(state, point, status.cursor, false))
+        {
+            const auto column = static_cast<std::uint64_t>(status.cursor.x) * 4;
+            const auto offset = static_cast<std::uint64_t>(status.cursor.y) * state.image.stride + column;
+            if (column + 4 <= state.image.stride && offset <= state.image.bgra.size() &&
+                state.image.bgra.size() - static_cast<std::size_t>(offset) >= 4)
+            {
+                const auto* pixel = state.image.bgra.data() + static_cast<std::size_t>(offset);
+                status.cursorValid = true;
+                status.color = RGB(pixel[2], pixel[1], pixel[0]);
+            }
+        }
+    }
+    policy.updateStatusBar(state.statusContext, status);
 }
 
 // The existing tooltip class paints a borrowed, NUL-terminated ANSI buffer.
@@ -1004,7 +1178,7 @@ void ScrollImage(HWND hwnd, WindowState& state, bool horizontal, UINT command) n
     if (page <= 0 || extent <= page)
         return;
     const int limit = extent - page;
-    const int bar = horizontal ? SB_HORZ : SB_VERT;
+    const int bar = ScrollBarId(state, horizontal);
     std::int64_t next = position;
     switch (command)
     {
@@ -1021,7 +1195,7 @@ void ScrollImage(HWND hwnd, WindowState& state, bool horizontal, UINT command) n
         SCROLLINFO info{};
         info.cbSize = sizeof(info);
         info.fMask = SIF_TRACKPOS;
-        if (!GetScrollInfo(hwnd, bar, &info))
+        if (!GetScrollInfo(ScrollWindowHandle(hwnd, state, horizontal), bar, &info))
             return;
         next = info.nTrackPos;
         break;
@@ -1676,6 +1850,19 @@ void DrawImage(WindowState& state, HWND hwnd, HDC dc)
 
     RECT client{};
     GetClientRect(hwnd, &client);
+    const int saved = HasChildScrollBars(state) ? SaveDC(dc) : 0;
+    struct RestorePaint { HDC dc; int saved; ~RestorePaint() { if (saved) RestoreDC(dc, saved); } } restore{dc, saved};
+    if (HasChildScrollBars(state))
+    {
+        if (!saved)
+            return;
+        FillRect(dc, &client, reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1));
+        client.right = (std::min)(client.right, static_cast<LONG>(state.pageWidth));
+        client.bottom = (std::min)(client.bottom, static_cast<LONG>(state.pageHeight));
+        if (client.right <= 0 || client.bottom <= 0 ||
+            IntersectClipRect(dc, 0, 0, client.right, client.bottom) == ERROR)
+            return;
+    }
     const COLORREF oldColor = SetDCBrushColor(dc, WorkspaceColor(state.colors, state.fullScreen));
     if (oldColor != CLR_INVALID)
     {
@@ -1732,6 +1919,7 @@ void Paint(WindowState& state, HWND hwnd)
     EndPaint(hwnd, &paint);
     if (state.tool == ViewerTool::Pipette)
         UpdatePipette(hwnd, state);
+    UpdateStatusBar(hwnd, state);
 }
 
 bool SetViewerStyle(HWND hwnd, LONG_PTR style) noexcept
@@ -1859,11 +2047,13 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
         return 0;
     }
 
-    if (state && state->histogramWindow && state->readInputPolicy &&
+    if (state && state->readInputPolicy && state->readInputPolicy().histogramSettingsMessage &&
         message == state->readInputPolicy().histogramSettingsMessage)
     {
-        if (IsWindow(state->histogramWindow))
+        if (state->histogramWindow && IsWindow(state->histogramWindow))
             SendMessageW(state->histogramWindow, message, wParam, lParam);
+        if (state->statusBar)
+            RefreshLayout(hwnd, *state);
         return 0;
     }
 
@@ -1878,6 +2068,24 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
 
     switch (message)
     {
+    case WM_CREATE:
+        if (state)
+            InitializeStatusChrome(hwnd, *state);
+        return 0;
+    case WM_COMMAND:
+        if (state && !state->fileDialogActive && state->statusContext && state->readInputPolicy && lParam == 0)
+        {
+            const auto policy = state->readInputPolicy();
+            if (policy.statusBarCommand && LOWORD(wParam) == policy.statusBarCommand)
+            {
+                state->statusVisible = !state->statusVisible;
+                if (policy.storeStatusBarVisible)
+                    policy.storeStatusBarVisible(state->statusVisible);
+                RefreshLayout(hwnd, *state);
+                return 0;
+            }
+        }
+        break;
     case WM_ERASEBKGND:
         return 1; // WM_PAINT fills the background before blitting
     case WM_PAINT:
@@ -1945,23 +2153,41 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
         return 0;
     case WM_HSCROLL:
     case WM_VSCROLL:
-        if (state && lParam == 0) // standard window scrollbar, not a child control
+        if (state)
         {
-            ScrollImage(hwnd, *state, message == WM_HSCROLL, LOWORD(wParam));
-            return 0;
+            const bool horizontal = message == WM_HSCROLL;
+            const HWND child = horizontal ? state->horizontalBar : state->verticalBar;
+            if ((!HasChildScrollBars(*state) && lParam == 0) ||
+                (HasChildScrollBars(*state) && reinterpret_cast<HWND>(lParam) == child))
+            {
+                if (LOWORD(wParam) == SB_ENDSCROLL && HasChildScrollBars(*state) && GetFocus() == child)
+                    SetFocus(hwnd);
+                else
+                    ScrollImage(hwnd, *state, horizontal, LOWORD(wParam));
+                return 0;
+            }
         }
         break;
     case WM_MOUSELEAVE:
         if (state)
+        {
             HidePipette(*state);
+            UpdateStatusBar(hwnd, *state, true);
+        }
         return 0;
     case WM_ACTIVATE:
         if (state && LOWORD(wParam) == WA_INACTIVE)
+        {
             HidePipette(*state);
+            UpdateStatusBar(hwnd, *state, true);
+        }
         break;
     case WM_ENABLE:
         if (state && !wParam)
+        {
             HidePipette(*state);
+            UpdateStatusBar(hwnd, *state, true);
+        }
         break;
     case WM_LBUTTONDOWN:
         if (state)
@@ -2001,6 +2227,12 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
         }
         break;
     case WM_MOUSEMOVE:
+        if (state && state->statusContext)
+        {
+            TRACKMOUSEEVENT tracking{sizeof(tracking), TME_LEAVE, hwnd, 0};
+            TrackMouseEvent(&tracking);
+            UpdateStatusBar(hwnd, *state);
+        }
         if (state && state->tool == ViewerTool::Pipette)
         {
             UpdatePipette(hwnd, *state);
@@ -2062,7 +2294,7 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
         }
         break;
     case WM_SETCURSOR:
-        if (state && LOWORD(lParam) == HTCLIENT)
+        if (state && reinterpret_cast<HWND>(wParam) == hwnd && LOWORD(lParam) == HTCLIENT)
         {
             RefreshViewerCursor(hwnd, *state);
             return TRUE;

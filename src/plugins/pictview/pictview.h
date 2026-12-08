@@ -261,9 +261,14 @@ public:
     HWND hProgBar;
 
 public:
-    CStatusBar();
+    explicit CStatusBar(CObjectOrigin origin = ooAllocated);
     ~CStatusBar();
 };
+
+namespace pictview::wic { struct NativeViewerStatus; }
+HWND CreateWicStatusBar(HWND owner, void** context) noexcept;
+void UpdateWicStatusBar(void* context, const pictview::wic::NativeViewerStatus& status) noexcept;
+void ReleaseWicStatusBar(void* context) noexcept;
 
 //
 // ****************************************************************************

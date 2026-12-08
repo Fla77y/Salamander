@@ -35,6 +35,19 @@ using ViewerColorProvider = NativeViewerColors (*)() noexcept;
 // Internal startup policy, mapped from the existing PictView registry option.
 enum class NativeViewerZoom { ShrinkToFit, ShrinkToWidth, Original, FullScreen };
 
+// Original status bar presentation contract. All coordinates describe
+// unscaled source pixels, including the half-open selection's dimensions.
+enum class NativeViewerStatusTool { Hand, Select, Zoom, Pipette };
+struct NativeViewerStatus
+{
+    NativeViewerStatusTool tool = NativeViewerStatusTool::Hand;
+    bool cursorValid = false, anchorValid = false;
+    POINT cursor{}, anchor{};
+    UINT imageWidth = 0, imageHeight = 0;
+    UINT width = 0, height = 0;
+    COLORREF color = 0;
+};
+
 // The plugin supplies a thread-safe snapshot of the existing input policy.
 // Standalone callers without a provider retain native viewer defaults.
 struct NativeViewerInputPolicy
@@ -80,6 +93,12 @@ struct NativeViewerInputPolicy
     void (*printImage)(HWND owner, const wchar_t* title, const DecodedImage& image,
                        const RECT& selection, void** context) noexcept = nullptr;
     void (*releasePrintContext)(void* context) noexcept = nullptr;
+    bool statusBarVisible = false;
+    UINT statusBarCommand = 0;
+    HWND (*createStatusBar)(HWND owner, void** context) noexcept = nullptr;
+    void (*updateStatusBar)(void* context, const NativeViewerStatus& status) noexcept = nullptr;
+    void (*releaseStatusBar)(void* context) noexcept = nullptr;
+    void (*storeStatusBarVisible)(bool visible) noexcept = nullptr;
 };
 using ViewerInputPolicyProvider = NativeViewerInputPolicy (*)() noexcept;
 

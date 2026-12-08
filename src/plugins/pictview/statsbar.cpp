@@ -8,6 +8,7 @@
 #include "pictview.h"
 #include "pictview.rh"
 #include "pictview.rh2"
+#include "WicNativeViewer.h"
 #include "lang\lang.rh"
 
 //****************************************************************************
@@ -15,8 +16,8 @@
 // CStatusBar
 //
 
-CStatusBar::CStatusBar()
-    : CWindow(ooAllocated)
+CStatusBar::CStatusBar(CObjectOrigin origin)
+    : CWindow(origin)
 {
     HCursor = (HICON)LoadImage(DLLInstance, MAKEINTRESOURCE(IDI_SB_CURSOR), IMAGE_ICON, 16, 16, SalamanderGeneral->GetIconLRFlags());
     HAnchor = (HICON)LoadImage(DLLInstance, MAKEINTRESOURCE(IDI_SB_ANCHOR), IMAGE_ICON, 16, 16, SalamanderGeneral->GetIconLRFlags());
@@ -82,8 +83,11 @@ void SafeSetStatusBarText(HWND hStatusBar, int part, LPCTSTR text)
 {
     // if there is already text in the status bar, do not blink unnecessarily
     TCHAR buff[500];
-    LRESULT ret = SendMessage(hStatusBar, SB_GETTEXT, part & 0xff, (LPARAM)buff);
-    if (_tcscmp(buff, text) != NULL || HIWORD(ret) != (part & 0xffffff00))
+    const LRESULT length = SendMessage(hStatusBar, SB_GETTEXTLENGTH, part & 0xff, 0);
+    buff[0] = 0;
+    const bool fits = LOWORD(length) < SizeOf(buff);
+    const LRESULT ret = fits ? SendMessage(hStatusBar, SB_GETTEXT, part & 0xff, (LPARAM)buff) : 0;
+    if (!fits || _tcscmp(buff, text) != 0 || HIWORD(ret) != (part & 0xffffff00))
     {
         lstrcpyn(buff, text, 500);
         SendMessage(hStatusBar, SB_SETTEXT, part, (LPARAM)buff);
@@ -96,6 +100,112 @@ void SafeSetStatusBarIcon(HWND hStatusBar, int part, HICON hIcon)
     HICON hOldIcon = (HICON)SendMessage(hStatusBar, SB_GETICON, part, 0);
     if (hOldIcon != hIcon)
         SendMessage(hStatusBar, SB_SETICON, part, (LPARAM)hIcon);
+}
+
+// The WIC viewer uses the same native status control, resource icons,
+// localized text and four fields as the original renderer.
+HWND CreateWicStatusBar(HWND owner, void** context) noexcept
+{
+    if (!context)
+        return nullptr;
+    *context = nullptr;
+    CStatusBar* bar = nullptr;
+    try
+    {
+        bar = new CStatusBar(ooStatic);
+        HWND hwnd = bar->CreateEx(0, STATUSCLASSNAME, _T(""),
+            WS_CHILD | WS_CLIPSIBLINGS, 0, 0, 0, 0, owner, nullptr, DLLInstance, bar);
+        if (!hwnd || !bar->HWindow)
+        {
+            if (hwnd) DestroyWindow(hwnd);
+            delete bar;
+            return nullptr;
+        }
+        *context = bar;
+        return hwnd;
+    }
+    catch (...)
+    {
+        if (bar && bar->HWindow) DestroyWindow(bar->HWindow);
+        delete bar;
+        return nullptr;
+    }
+}
+
+void ReleaseWicStatusBar(void* context) noexcept
+{
+    auto* bar = static_cast<CStatusBar*>(context);
+    if (!bar)
+        return;
+    if (bar->HWindow && IsWindow(bar->HWindow))
+        DestroyWindow(bar->HWindow);
+    delete bar;
+}
+
+void UpdateWicStatusBar(void* context, const pictview::wic::NativeViewerStatus& status) noexcept
+{
+    using pictview::wic::NativeViewerStatusTool;
+    auto* bar = static_cast<CStatusBar*>(context);
+    if (!bar || !bar->HWindow || !IsWindow(bar->HWindow))
+        return;
+    HWND hwnd = bar->HWindow;
+    TCHAR sizeText[255]{}, rgbText[255]{}, cursorText[255]{}, anchorText[255]{};
+    _sntprintf_s(sizeText, _TRUNCATE, LoadStr(IDS_SB_WH), static_cast<int>(status.width), static_cast<int>(status.height));
+    if (status.cursorValid)
+    {
+        _sntprintf_s(cursorText, _TRUNCATE, LoadStr(IDS_SB_XY), static_cast<int>(status.cursor.x), static_cast<int>(status.cursor.y));
+        _sntprintf_s(rgbText, _TRUNCATE, LoadStr(IDS_SB_RGB),
+                     GetRValue(status.color), GetGValue(status.color), GetBValue(status.color));
+    }
+    else
+        rgbText[0] = 0;
+    if (status.anchorValid)
+        _sntprintf_s(anchorText, _TRUNCATE, LoadStr(IDS_SB_XY), static_cast<int>(status.anchor.x), static_cast<int>(status.anchor.y));
+
+    // Preserve the original icon margins, reserving room for full source
+    // coordinates even if the pointer currently lies outside the image.
+    RECT client{};
+    GetClientRect(hwnd, &client);
+    TCHAR maxText[255]{}, maxCursor[255]{}, maxRgb[255]{};
+    _sntprintf_s(maxText, _TRUNCATE, LoadStr(IDS_SB_WH), static_cast<int>(status.imageWidth), static_cast<int>(status.imageHeight));
+    _sntprintf_s(maxCursor, _TRUNCATE, LoadStr(IDS_SB_XY), static_cast<int>(status.imageWidth), static_cast<int>(status.imageHeight));
+    _sntprintf_s(maxRgb, _TRUNCATE, LoadStr(IDS_SB_RGB), 255, 255, 255);
+    int wh = ICON_MARGIN, rgb = ICON_MARGIN + 10;
+    if (HDC dc = GetDC(hwnd))
+    {
+        HFONT font = reinterpret_cast<HFONT>(SendMessage(hwnd, WM_GETFONT, 0, 0));
+        HGDIOBJ previous = font ? SelectObject(dc, font) : nullptr;
+        SIZE extent{};
+        if (GetTextExtentPoint32(dc, maxText, static_cast<int>(_tcslen(maxText)), &extent))
+            wh += extent.cx;
+        if (GetTextExtentPoint32(dc, maxCursor, static_cast<int>(_tcslen(maxCursor)), &extent))
+            wh = (std::max)(wh, static_cast<int>(extent.cx) + ICON_MARGIN);
+        if (GetTextExtentPoint32(dc, maxRgb, static_cast<int>(_tcslen(maxRgb)), &extent))
+            rgb += extent.cx;
+        rgb = (std::max)(rgb, wh + 10);
+        if (previous && previous != HGDI_ERROR) SelectObject(dc, previous);
+        ReleaseDC(hwnd, dc);
+    }
+    INT parts[4]{};
+    parts[3] = -1;
+    parts[2] = (std::max)(0, static_cast<int>(client.right) - rgb);
+    parts[1] = (std::max)(0, parts[2] - wh);
+    parts[0] = (std::max)(0, parts[1] - wh);
+    INT current[4]{};
+    if (SendMessage(hwnd, SB_GETPARTS, 4, reinterpret_cast<LPARAM>(current)) != 4 ||
+        memcmp(parts, current, sizeof(parts)) != 0)
+        SendMessage(hwnd, SB_SETPARTS, 4, reinterpret_cast<LPARAM>(parts));
+
+    const int tip = status.tool == NativeViewerStatusTool::Select ? IDS_SB_CAGE :
+                    status.tool == NativeViewerStatusTool::Zoom ? IDS_SB_ZOOM :
+                    status.tool == NativeViewerStatusTool::Hand ? IDS_SB_HAND : 0;
+    SafeSetStatusBarText(hwnd, 0 | SBT_NOBORDERS, tip ? LoadStr(tip) : _T(""));
+    SafeSetStatusBarIcon(hwnd, 1, bar->HCursor);
+    SafeSetStatusBarText(hwnd, 1, cursorText);
+    SafeSetStatusBarIcon(hwnd, 2, bar->HSize);
+    SafeSetStatusBarText(hwnd, 2, sizeText);
+    SafeSetStatusBarIcon(hwnd, 3, status.anchorValid ? bar->HAnchor : bar->HPipette);
+    SafeSetStatusBarText(hwnd, 3, status.anchorValid ? anchorText : rgbText);
 }
 
 void CViewerWindow::SetStatusBarTexts(int ID)
