@@ -1563,9 +1563,10 @@ public:
 
         EnumFilesSourceUID = enumFilesSourceUID;
         EnumFilesCurrentIndex = enumFilesCurrentIndex;
-        if (services && services->NavigateW &&
+        if (services &&
             (services->Size == sizeof(*services) ||
-             services->Size == sizeof(SalamanderSdk::UnicodeViewerServicesV3)))
+             services->Size == sizeof(SalamanderSdk::UnicodeViewerServicesV3)) &&
+            services->NavigateW)
         {
             Navigation = {services->NavigateW, services->Context, enumFilesSourceUID, enumFilesCurrentIndex};
             if (services->Size == sizeof(SalamanderSdk::UnicodeViewerServicesV3))
@@ -1836,9 +1837,10 @@ static BOOL WINAPI ViewPictViewFileW2(const WCHAR* name, int left, int top, int 
                                       const SalamanderSdk::UnicodeViewerServicesV2* services)
 {
     if (!name || !*name || (returnLock && (!lock || !lockOwner)) ||
-        !services || !services->NavigateW ||
+        !services ||
         (services->Size != sizeof(*services) &&
-         services->Size != sizeof(SalamanderSdk::UnicodeViewerServicesV3)))
+         services->Size != sizeof(SalamanderSdk::UnicodeViewerServicesV3)) ||
+        !services->NavigateW)
         return FALSE;
     if (services->Size == sizeof(SalamanderSdk::UnicodeViewerServicesV3) &&
         !reinterpret_cast<const SalamanderSdk::UnicodeViewerServicesV3*>(services)->ToggleSelectionW)
