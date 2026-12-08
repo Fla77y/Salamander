@@ -19,8 +19,9 @@ HRESULT PrepareClipboardDib(const DecodedImage& image,
 
 // Transfer the prepared DIB to the Windows clipboard. HWND must belong
 // to the current UI thread. Caller retains ownership of the source image.
-// Accept only uncompressed 24/32-bit Windows DIBs. Supports bottom-up
-// and top-down data with word-aligned rows. Decoded alpha is opaque.
+// Accept uncompressed BI_RGB Windows DIBs: 1/4/8-bit indexed, 16-bit
+// RGB555, and 24/32-bit true-color. Supports bottom-up and top-down data
+// with DWORD-aligned rows. Decoded alpha is opaque.
 // On any failure, output is reset and no pointer to clipboard data is retained.
 HRESULT ParseClipboardDib(const void* data, std::size_t size,
                           DecodedImage& output) noexcept;

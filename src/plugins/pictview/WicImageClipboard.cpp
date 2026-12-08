@@ -70,7 +70,9 @@ HRESULT ParseClipboardDib(const void* data, std::size_t size,
         header.biSize > size || header.biWidth <= 0 ||
         header.biHeight == 0 || header.biHeight == INT_MIN ||
         header.biPlanes != 1 || header.biCompression != BI_RGB ||
-        (header.biBitCount != 24 && header.biBitCount != 32))
+        (header.biBitCount != 1 && header.biBitCount != 4 &&
+         header.biBitCount != 8 && header.biBitCount != 16 &&
+         header.biBitCount != 24 && header.biBitCount != 32))
         return E_INVALIDARG;
 
     const std::uint64_t width = static_cast<UINT>(header.biWidth);
@@ -82,19 +84,31 @@ HRESULT ParseClipboardDib(const void* data, std::size_t size,
     const std::uint64_t outputStride = width * 4;
     const std::uint64_t inputBytes = inputStride * height;
     const std::uint64_t outputBytes = outputStride * height;
+
+    // A packed DIB stores its RGBQUAD table immediately after the header.
+    // Even true-color DIBs may carry a palette for device optimization.
+    const bool indexed = bits <= 8;
+    const DWORD maxColors = indexed ? (DWORD{1} << header.biBitCount) : 0;
+    const DWORD paletteCount = indexed && !header.biClrUsed ? maxColors : header.biClrUsed;
+    if (indexed && paletteCount > maxColors)
+        return E_INVALIDARG;
+    const std::uint64_t paletteBytes = static_cast<std::uint64_t>(paletteCount) * sizeof(RGBQUAD);
     if (!width || !height || outputStride > (std::numeric_limits<UINT>::max)() ||
         inputBytes > kLimit || outputBytes > kLimit ||
-        inputBytes > size - header.biSize)
+        paletteBytes > size - header.biSize ||
+        inputBytes > size - header.biSize - paletteBytes)
         return E_INVALIDARG;
 
-    const auto* pixels = static_cast<const std::uint8_t*>(data) + header.biSize;
+    const auto* palette = static_cast<const std::uint8_t*>(data) + header.biSize;
+    const auto* pixels = palette + static_cast<std::size_t>(paletteBytes);
     try
     {
         DecodedImage next;
         next.width = static_cast<UINT>(width);
         next.height = height;
         next.stride = static_cast<UINT>(outputStride);
-        next.sourceColors = {16777216, header.biBitCount, false};
+        next.sourceColors = {indexed ? paletteCount : (bits == 16 ? 32768u : 16777216u),
+                             header.biBitCount, false};
         next.source.uncompressed = true;
         if (header.biXPelsPerMeter > 0 && header.biYPelsPerMeter > 0)
         {
@@ -110,12 +124,41 @@ HRESULT ParseClipboardDib(const void* data, std::size_t size,
                                 static_cast<std::size_t>(y * outputStride);
             for (UINT x = 0; x < next.width; ++x)
             {
-                const std::size_t in = static_cast<std::size_t>(x) *
-                                       static_cast<std::size_t>(header.biBitCount / 8);
                 const std::size_t out = static_cast<std::size_t>(x) * 4;
-                dst[out + 0] = src[in + 0];
-                dst[out + 1] = src[in + 1];
-                dst[out + 2] = src[in + 2];
+                if (indexed)
+                {
+                    // Packed indices are stored most-significant bit/nibble first.
+                    const UINT index = bits == 8 ? src[x] :
+                        bits == 4 ? ((src[x / 2] >> ((1 - x % 2) * 4)) & 0x0F) :
+                                    ((src[x / 8] >> (7 - x % 8)) & 0x01);
+                    if (index >= paletteCount)
+                        return E_INVALIDARG;
+                    const auto* color = palette + static_cast<std::size_t>(index) * sizeof(RGBQUAD);
+                    dst[out + 0] = color[0];
+                    dst[out + 1] = color[1];
+                    dst[out + 2] = color[2];
+                }
+                else if (bits == 16)
+                {
+                    // BI_RGB 16-bit pixels have the default RGB555 layout.
+                    const std::size_t in = static_cast<std::size_t>(x) * 2;
+                    const UINT pixel = src[in] | (static_cast<UINT>(src[in + 1]) << 8);
+                    const auto expand5 = [](UINT channel) noexcept
+                    {
+                        return static_cast<std::uint8_t>((channel * 255 + 15) / 31);
+                    };
+                    dst[out + 0] = expand5(pixel & 31);
+                    dst[out + 1] = expand5((pixel >> 5) & 31);
+                    dst[out + 2] = expand5((pixel >> 10) & 31);
+                }
+                else
+                {
+                    const std::size_t in = static_cast<std::size_t>(x) *
+                                           static_cast<std::size_t>(header.biBitCount / 8);
+                    dst[out + 0] = src[in + 0];
+                    dst[out + 1] = src[in + 1];
+                    dst[out + 2] = src[in + 2];
+                }
                 dst[out + 3] = 255; // BI_RGB does not define meaningful alpha
             }
         }

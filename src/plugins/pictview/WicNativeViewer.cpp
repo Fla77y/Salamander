@@ -1680,7 +1680,7 @@ void PasteClipboard(HWND hwnd, WindowState& state) noexcept
     {
         // Preserve the prior image on failure.
     }
-    MessageBoxW(hwnd, L"Clipboard does not contain a supported 24/32-bit bitmap.",
+    MessageBoxW(hwnd, L"Clipboard does not contain a supported uncompressed RGB bitmap.",
                 L"PictView", MB_OK | MB_ICONERROR);
 }
 
