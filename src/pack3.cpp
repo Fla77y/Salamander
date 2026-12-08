@@ -13,6 +13,9 @@
 #include "pack.h"
 #include "fileswnd.h"
 
+#include <new>
+#include <string>
+
 //
 // ****************************************************************************
 // Types
@@ -354,29 +357,143 @@ CExecuteItem ArgsCustomPackers[] =
 // ****************************************************************************
 //
 
+namespace
+{
+std::wstring SpawnExePathW;
+
+// Convert the legacy macro result exactly as ACP text, rejecting malformed
+// byte sequences rather than silently substituting characters.
+DWORD PackAnsiToWide(const char* text, std::wstring& wide)
+{
+    wide.clear();
+    if (!text)
+        return ERROR_SUCCESS;
+    const int count = MultiByteToWideChar(CP_ACP, MB_ERR_INVALID_CHARS,
+                                          text, -1, nullptr, 0);
+    if (!count)
+        return GetLastError();
+    wide.resize(static_cast<std::size_t>(count));
+    if (MultiByteToWideChar(CP_ACP, MB_ERR_INVALID_CHARS,
+                            text, -1, wide.data(), count) != count)
+        return GetLastError();
+    wide.resize(static_cast<std::size_t>(count - 1));
+    return ERROR_SUCCESS;
+}
+
+DWORD InitializeSpawnPath() noexcept
+{
+    try
+    {
+        std::wstring path(32768, L'\0');
+        const DWORD count = GetModuleFileNameW(nullptr, path.data(),
+                                               static_cast<DWORD>(path.size()));
+        if (!count)
+            return GetLastError();
+        if (count >= path.size())
+            return ERROR_INSUFFICIENT_BUFFER;
+        path.resize(count);
+        const auto separator = path.find_last_of(L'\\');
+        if (separator == std::wstring::npos)
+            return ERROR_BAD_PATHNAME;
+        path.resize(separator + 1);
+        path.append(L"utils\\");
+        std::wstring helper;
+        const DWORD converted = PackAnsiToWide(SPAWN_EXE_NAME, helper);
+        if (converted != ERROR_SUCCESS)
+            return converted;
+        path.append(helper);
+        if (path.size() >= 32767)
+            return ERROR_FILENAME_EXCED_RANGE;
+
+        // SpawnExe is retained for existing ANSI error callbacks only.
+        // Never publish a best-fit/replacement spelling as the actual path.
+        char label[sizeof(SpawnExe)]{};
+        const int bytes = WideCharToMultiByte(CP_ACP, 0, path.c_str(), -1,
+            label, static_cast<int>(sizeof(label)), nullptr, nullptr);
+        std::wstring roundTrip;
+        if (bytes > 0 && PackAnsiToWide(label, roundTrip) == ERROR_SUCCESS &&
+            roundTrip == path)
+            strcpy(SpawnExe, label);
+        else
+            strcpy(SpawnExe, SPAWN_EXE_NAME);
+
+        SpawnExePathW.swap(path);
+        SpawnExeInitialised = TRUE;
+        return ERROR_SUCCESS;
+    }
+    catch (const std::bad_alloc&)
+    {
+        return ERROR_NOT_ENOUGH_MEMORY;
+    }
+    catch (...)
+    {
+        return ERROR_INVALID_DATA;
+    }
+}
+}
+
 // Function for initializing the spawn executable name with full path
 BOOL InitSpawnName(HWND parent)
 {
     CALL_STACK_MESSAGE1("InitSpawnName()");
     if (!SpawnExeInitialised)
     {
-        if (GetModuleFileName(NULL, SpawnExe, MAX_PATH) == 0)
+        const DWORD error = InitializeSpawnPath();
+        if (error != ERROR_SUCCESS)
         {
             char buffer[1000];
-            strcpy(buffer, "GetModuleFileName: ");
-            strcat(buffer, GetErrorText(GetLastError()));
-            return (*PackErrorHandlerPtr)(parent, IDS_PACKERR_GENERAL, buffer);
+            _snprintf_s(buffer, _TRUNCATE, "GetModuleFileNameW: %s", GetErrorText(error));
+            (*PackErrorHandlerPtr)(parent, IDS_PACKERR_GENERAL, buffer);
+            return FALSE;
         }
-        char* ptr = strrchr(SpawnExe, '\\');
-        if (ptr == NULL)
-            ptr = SpawnExe;
-        else
-            ptr++;
-        strcpy(ptr, "utils\\");
-        strcat(ptr, SPAWN_EXE_NAME);
-        SpawnExeInitialised = TRUE;
     }
     return TRUE;
+}
+
+DWORD PreparePackSpawnCommand(const char* command, const char* currentDir,
+                              std::wstring& application, std::wstring& fullCommand,
+                              std::wstring& directory) noexcept
+{
+    try
+    {
+        if (!command || !*command || !SpawnExeInitialised || SpawnExePathW.empty())
+            return ERROR_INVALID_PARAMETER;
+        std::wstring child, parameters;
+        DWORD error = PackAnsiToWide(command, child);
+        if (error != ERROR_SUCCESS)
+            return error;
+        error = PackAnsiToWide(currentDir, directory);
+        if (error != ERROR_SUCCESS)
+            return error;
+        error = PackAnsiToWide(SPAWN_EXE_PARAMS, parameters);
+        if (error != ERROR_SUCCESS)
+            return error;
+        application = SpawnExePathW;
+        fullCommand = L"\"" + application + L"\" " + parameters + L" " + child;
+        // CreateProcessW's maximum includes the terminating NUL.
+        return fullCommand.size() < 32767 ? ERROR_SUCCESS : ERROR_FILENAME_EXCED_RANGE;
+    }
+    catch (const std::bad_alloc&)
+    {
+        return ERROR_NOT_ENOUGH_MEMORY;
+    }
+    catch (...)
+    {
+        return ERROR_INVALID_DATA;
+    }
+}
+
+bool PackSpawnFitsDosLimit(const std::wstring& fullCommand) noexcept
+{
+    char bytes[128]{};
+    const int count = WideCharToMultiByte(CP_ACP, 0, fullCommand.c_str(), -1,
+        bytes, static_cast<int>(sizeof(bytes)), nullptr, nullptr);
+    if (!count)
+        return false;
+    wchar_t roundTrip[128]{};
+    const int chars = MultiByteToWideChar(CP_ACP, MB_ERR_INVALID_CHARS,
+        bytes, count, roundTrip, static_cast<int>(sizeof(roundTrip) / sizeof(roundTrip[0])));
+    return chars > 0 && fullCommand == roundTrip;
 }
 
 //
@@ -1714,9 +1831,8 @@ BOOL PackExecute(HWND parent, char* cmdLine, const char* currentDir, TPackErrorT
 
     // set everything needed to create the process
     PROCESS_INFORMATION pi;
-    STARTUPINFO si;
-    memset(&si, 0, sizeof(STARTUPINFO));
-    si.cb = sizeof(STARTUPINFO);
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
     if (PackWinTimeout != 0)
     {
         si.dwFlags = STARTF_USESHOWWINDOW;
@@ -1732,36 +1848,46 @@ BOOL PackExecute(HWND parent, char* cmdLine, const char* currentDir, TPackErrorT
         si.wShowWindow = SW_MINIMIZE;
     }
 
-    // Determine what we are actually running (for error reporting)
-    int i = 0, j = 0;
-    char cmd[MAX_PATH];
-    // skip leading whitespace
-    while (cmdLine[i] != '\0' && (cmdLine[i] == ' ' || cmdLine[i] == '\t'))
-        i++;
-    // read the program name
-    if (cmdLine[i] == '"')
+    // Determine the actual program for error reporting. The old fixed
+    // MAX_PATH array wrote its terminator beyond the end on a long name.
+    int i = 0;
+    std::string cmd;
+    try
     {
-        i++;
-        while (j < MAX_PATH && cmdLine[i] != '\0' && cmdLine[i] != '"')
-            cmd[j++] = cmdLine[i++];
+        if (!cmdLine || !*cmdLine)
+            return (*PackErrorHandlerPtr)(parent, IDS_PACKERR_CMDLNERR);
+        const char* begin = cmdLine;
+        while (*begin == ' ' || *begin == '\t')
+            ++begin;
+        const bool quoted = *begin == '"';
+        if (quoted)
+            ++begin;
+        const char* end = begin;
+        while (*end && *end != '"' && (quoted || (*end != ' ' && *end != '\t')))
+            ++end;
+        cmd.assign(begin, end);
     }
-    else
-        while (j < MAX_PATH && cmdLine[i] != '\0' && cmdLine[i] != ' ' && cmdLine[i] != '\t' && cmdLine[i] != '"')
-            cmd[j++] = cmdLine[i++];
-    cmd[j] = '\0';
-
-    char* tmpCmdLine = (char*)malloc(2 + strlen(SpawnExe) + 2 + strlen(SPAWN_EXE_PARAMS) + 1 + strlen(cmdLine) + 1);
-    if (tmpCmdLine == NULL)
-        return (*PackErrorHandlerPtr)(parent, IDS_PACKERR_NOMEM);
-    sprintf(tmpCmdLine, "\"%s\" %s %s", SpawnExe, SPAWN_EXE_PARAMS, cmdLine);
-    // launch the external program
-    if (!HANDLES(CreateProcess(NULL, tmpCmdLine, NULL, NULL, TRUE, CREATE_DEFAULT_ERROR_MODE | NORMAL_PRIORITY_CLASS, NULL, currentDir, &si, &pi)))
+    catch (...)
     {
-        DWORD err = GetLastError();
-        free(tmpCmdLine);
+        return (*PackErrorHandlerPtr)(parent, IDS_PACKERR_NOMEM);
+    }
+
+    std::wstring application, fullCommand, directory;
+    const DWORD prepareError = PreparePackSpawnCommand(cmdLine, currentDir,
+                                                       application, fullCommand, directory);
+    if (prepareError != ERROR_SUCCESS)
+        return (*PackErrorHandlerPtr)(parent, IDS_PACKERR_PROCESS, SpawnExe,
+                                      GetErrorText(prepareError));
+
+    // The executable path is not obtained by reparsing the command line.
+    // The helper receives the exact mutable UTF-16 argument string.
+    if (!HANDLES(CreateProcessW(application.c_str(), fullCommand.data(), NULL, NULL, TRUE,
+                                CREATE_DEFAULT_ERROR_MODE | NORMAL_PRIORITY_CLASS,
+                                NULL, currentDir ? directory.c_str() : NULL, &si, &pi)))
+    {
+        const DWORD err = GetLastError();
         return (*PackErrorHandlerPtr)(parent, IDS_PACKERR_PROCESS, SpawnExe, GetErrorText(err));
     }
-    free(tmpCmdLine);
 
     // create a modal window
     HWND hFocusedWnd = GetFocus();
@@ -1907,7 +2033,7 @@ BOOL PackExecute(HWND parent, char* cmdLine, const char* currentDir, TPackErrorT
                 return (*PackErrorHandlerPtr)(parent, IDS_PACKERR_RETURN, SPAWN_EXE_NAME, LoadStr(IDS_PACKRET_SPAWN));
             // CreateProcess error
             if (exitCode >= SPAWN_ERR_BASE * 2 && exitCode < SPAWN_ERR_BASE * 3)
-                return (*PackErrorHandlerPtr)(parent, IDS_PACKERR_PROCESS, cmd, GetErrorText(exitCode - SPAWN_ERR_BASE * 2));
+                return (*PackErrorHandlerPtr)(parent, IDS_PACKERR_PROCESS, cmd.c_str(), GetErrorText(exitCode - SPAWN_ERR_BASE * 2));
             // WaitForSingleObject error
             if (exitCode >= SPAWN_ERR_BASE * 3 && exitCode < SPAWN_ERR_BASE * 4)
             {
@@ -1933,7 +2059,7 @@ BOOL PackExecute(HWND parent, char* cmdLine, const char* currentDir, TPackErrorT
         {
             char buffer[1000];
             sprintf(buffer, LoadStr(IDS_PACKRET_GENERAL), exitCode);
-            return (*PackErrorHandlerPtr)(parent, IDS_PACKERR_RETURN, cmd, buffer);
+            return (*PackErrorHandlerPtr)(parent, IDS_PACKERR_RETURN, cmd.c_str(), buffer);
         }
         // find the corresponding text in the table
         for (i = 0; (*errorTable)[i][0] != -1 &&
@@ -1942,9 +2068,9 @@ BOOL PackExecute(HWND parent, char* cmdLine, const char* currentDir, TPackErrorT
             ;
         // was it found?
         if ((*errorTable)[i][0] == -1)
-            return (*PackErrorHandlerPtr)(parent, IDS_PACKERR_RETURN, cmd, LoadStr(IDS_PACKRET_UNKNOWN));
+            return (*PackErrorHandlerPtr)(parent, IDS_PACKERR_RETURN, cmd.c_str(), LoadStr(IDS_PACKRET_UNKNOWN));
         else
-            return (*PackErrorHandlerPtr)(parent, IDS_PACKERR_RETURN, cmd, LoadStr((*errorTable)[i][1]));
+            return (*PackErrorHandlerPtr)(parent, IDS_PACKERR_RETURN, cmd.c_str(), LoadStr((*errorTable)[i][1]));
     }
     return TRUE;
 }
