@@ -197,6 +197,41 @@ function Test-LegacyFindMasksAndContents {
         'Content history retains the most recent accepted hex pattern verbatim')
 }
 
+function Test-LegacyFindRegexAcrossMappedViews {
+    param([string]$Fixture)
+
+    $folder = [IO.Directory]::CreateDirectory((Join-Path $Fixture 'regex-file-views')).FullName
+    $path = Join-Path $folder 'mapped-東京-😀.txt'
+    $encoding = [Text.Encoding]::ASCII
+    $file = [IO.File]::Open($path, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+    try {
+        # A long logical line followed by a normal line in the first view.
+        $head = $encoding.GetBytes(('x' * 12000) + "`r`nhead42`r`n")
+        $file.Write($head, 0, $head.Length)
+        $line = $encoding.GetBytes(('x' * 8190) + "`r`n")
+        # The real Find worker maps 40 MiB plus 1 KiB. Put the final match
+        # on a line whose first three bytes fit in that view.
+        $tail = 40MB + 1KB - 3
+        while ($file.Position + $line.Length -le $tail - 2) {
+            $file.Write($line, 0, $line.Length)
+        }
+        $last = $encoding.GetBytes(('x' * ($tail - $file.Position - 2)) + "`r`ntail42`r`n")
+        $file.Write($last, 0, $last.Length)
+    }
+    finally { $file.Dispose() }
+    $hashBefore = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+
+    foreach ($regex in @('^head[0-9]+$', '^tail[0-9]+$')) {
+        Set-LegacyFindQuery -SearchRoot $folder -Mask '*.txt' -Content $regex -Mode Regex
+        Invoke-LegacyFindQuery -Expected 1 -Description "Mapped Regex finds $regex"
+        Assert-True ((Read-LegacyFindResult -Index 0) -ceq $path) 'Mapped Regex returns the exact Unicode source'
+    }
+    Set-LegacyFindQuery -SearchRoot $folder -Mask '*.txt' -Content '^missing[0-9]+$' -Mode Regex
+    Invoke-LegacyFindQuery -Expected 0 -Description 'Mapped Regex completes a full scan without a match'
+    Assert-True ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ceq $hashBefore) (
+        'All three searches preserve the source bytes')
+}
+
 function Test-LegacyFindContentControls {
     param([string]$Fixture)
 
@@ -1827,6 +1862,7 @@ function Test-LegacyFindGui {
         Assert-True (-not [SalamanderGuiNative]::IsLegacyFindControlVisible(
             $legacyWindow, [uint32]$process.Id, 2522)) 'Reserved Search archives checkbox is hidden by the original dialog'
         Test-LegacyFindMasksAndContents -Fixture $fixture
+        Test-LegacyFindRegexAcrossMappedViews -Fixture $fixture
         Test-LegacyFindContentControls -Fixture $fixture
         Test-LegacyFindAdvanced -Fixture $fixture
         Test-LegacyFindRefinement -Fixture $fixture

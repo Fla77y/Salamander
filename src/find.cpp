@@ -1418,9 +1418,7 @@ BOOL TestFileContentAux(BOOL& ok, CQuadWord& fileOffset, const CQuadWord& totalS
             while (!data->StopRequested.load(std::memory_order_relaxed) && beg < totalEnd)
             {
                 end = beg;
-                endLimit = beg + GREP_LINE_LEN;
-                if (endLimit > totalEnd)
-                    endLimit = totalEnd;
+                endLimit = totalEnd - beg > GREP_LINE_LEN ? beg + GREP_LINE_LEN : totalEnd;
                 nextBeg = NULL;
                 do
                 {
@@ -1461,9 +1459,11 @@ BOOL TestFileContentAux(BOOL& ok, CQuadWord& fileOffset, const CQuadWord& totalS
                 if (nextBeg == NULL)
                     nextBeg = end;
 
-                if (end == endLimit &&                               // if no line ending character was found
-                    fileOffset + CQuadWord(viewSize, 0) < totalSize) // the end of the file is not in the file view
-                {                                                    // the line can continue beyond the boundary of the current view of the file
+                // A fragment reaching the regex line limit is processed in
+                // this view. Only a fragment reaching the actual view end
+                // needs another view to see whether its line continues.
+                if (end == totalEnd && fileOffset + CQuadWord(viewSize, 0) < totalSize)
+                {
                     fileOffset += CQuadWord(DWORD(beg - txt), 0);
                     return TRUE; // continue with the next file view
                 }
