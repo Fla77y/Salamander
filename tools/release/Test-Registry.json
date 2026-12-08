@@ -782,6 +782,12 @@
       "Reason": "SalOpen process-owned read-only requests, delayed children and exact legacy bytes without shell associations."
     },
     {
+      "Path": "tools/tests/pack_spawn_command.cpp",
+      "Kind": "Automatic",
+      "Owner": "tools/Manage-Salamander.ps1",
+      "Reason": "External archiver host command preparation, Unicode helper path, DOS and Win32 bounds and actual process argument round trip."
+    },
+    {
       "Path": "tools/tests/pack_error_message.cpp",
       "Kind": "Automatic",
       "Owner": "tools/Manage-Salamander.ps1",
