@@ -1702,7 +1702,6 @@ void CPluginInterface::SaveConfiguration(HWND parent, HKEY regKey, CSalamanderRe
     registry->SetValue(regKey, CONFIG_EXIFDLGHEIGHT, REG_DWORD, &exifHeight, sizeof(DWORD));
     registry->SetValue(regKey, CONFIG_EXIFGROUPHIGHLIGHTS, REG_DWORD, &grouped, sizeof(DWORD));
     registry->SetValue(regKey, CONFIG_EXIFHIGHLIGHTS, REG_SZ, buf, -1);
-    int i;
 
     SaveHistory(registry, regKey, CONFIG_FILESHISTORY, G.FilesHistory, FILES_HISTORY_SIZE);
     SaveHistory(registry, regKey, CONFIG_DIRSHISTORY, G.DirsHistory, DIRS_HISTORY_SIZE);

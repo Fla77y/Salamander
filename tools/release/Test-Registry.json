@@ -548,6 +548,12 @@
       "Reason": ""
     },
     {
+      "Path": "tools/tests/pictview_wic_dpi_metrics.cpp",
+      "Kind": "Automatic",
+      "Owner": "tools/release/tests/Invoke-PictViewTests.ps1",
+      "Reason": ""
+    },
+    {
       "Path": "tools/tests/pictview_wic_crop.cpp",
       "Kind": "Automatic",
       "Owner": "tools/release/tests/Invoke-PictViewTests.ps1",

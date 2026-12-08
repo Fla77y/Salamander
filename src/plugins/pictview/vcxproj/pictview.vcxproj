@@ -233,6 +233,8 @@
     </ClInclude>
     <ClInclude Include="..\WicImageTransforms.h">
     </ClInclude>
+    <ClInclude Include="..\WicDpiMetrics.h">
+    </ClInclude>
     <ClInclude Include="..\WicNativeViewer.h">
     </ClInclude>
     <ClInclude Include="..\WicBitmapPresenter.h">

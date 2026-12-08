@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "WicNativeViewer.h"
+#include "WicDpiMetrics.h"
 #include "WicBitmapPresenter.h"
 #include "WicImageDecoder.h"
 #include "WicImageTransforms.h"
@@ -713,11 +714,9 @@ void UpdateLayout(HWND hwnd, WindowState& state) noexcept
                 (std::max)(0, static_cast<int>(client.bottom) - statusHeight - 1));
     }
     const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
-    const UINT dpi = GetDpiForWindow(hwnd);
-    const int barW = dpi ? GetSystemMetricsForDpi(SM_CXVSCROLL, dpi)
-                         : GetSystemMetrics(SM_CXVSCROLL);
-    const int barH = dpi ? GetSystemMetricsForDpi(SM_CYHSCROLL, dpi)
-                         : GetSystemMetrics(SM_CYHSCROLL);
+    const auto metrics = GetScrollbarMetrics(hwnd);
+    const int barW = metrics.width;
+    const int barH = metrics.height;
     const std::int64_t baseW64 = static_cast<std::int64_t>(client.right) +
                                  ((!childBars && (style & WS_VSCROLL)) ? barW : 0);
     const std::int64_t baseH64 = static_cast<std::int64_t>(client.bottom) - statusHeight - menuHeight +

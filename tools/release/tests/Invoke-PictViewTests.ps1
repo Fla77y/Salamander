@@ -35,6 +35,9 @@ if (-not (Test-Path -LiteralPath $vcvars -PathType Leaf)) {
 # Native tests are intentionally independent of Salamander's old PVW32 DLL.
 # Each item names all production .cpp files necessary for its link contract.
 $specs = @(
+    @{ Name = 'pictview_wic_dpi_metrics'; Sources = @(
+        'tools\tests\pictview_wic_dpi_metrics.cpp'
+    ); Libraries = @('user32.lib') },
     @{ Name = 'pictview_wic_decode'; Sources = @(
         'tools\tests\pictview_wic_decode.cpp',
         'src\plugins\pictview\WicImageDecoder.cpp'
