@@ -167,6 +167,56 @@ function New-ZipUnicodeExtraFixture {
     [IO.File]::WriteAllBytes($Path, $updated)
 }
 
+function Assert-ZipListingCountAndPrefix {
+    param([ZipUnicodeListingProbe]$Module, [string]$Directory, [byte[]]$Original,
+          [string[]]$ExpectedNames)
+
+    $end = $Original.Length - 22
+    if ([BitConverter]::ToUInt32($Original, $end) -ne 0x06054b50 -or
+        [BitConverter]::ToUInt16($Original, $end + 8) -ne $ExpectedNames.Count -or
+        [BitConverter]::ToUInt16($Original, $end + 10) -ne $ExpectedNames.Count) {
+        throw 'Unexpected end record in the valid single-volume fixture.'
+    }
+
+    # Keep both count fields consistent with each other, but not with the
+    # two actual central members. This isolates the completeness contract.
+    foreach ($declared in [uint16[]]@(0, 1, 3)) {
+        [byte[]]$candidate = $Original.Clone()
+        $countBytes = [BitConverter]::GetBytes($declared)
+        $countBytes.CopyTo($candidate, $end + 8)
+        $countBytes.CopyTo($candidate, $end + 10)
+        $badPath = Join-Path $Directory "mismatched-count-${declared}-東京.zip"
+        [IO.File]::WriteAllBytes($badPath, $candidate)
+        $bad = $Module.Read($badPath, $false)
+        if ($bad.Success -or $bad.Error -ne 11) {
+            throw "ZIP must reject a central count of $declared for two actual members (Win32 $($bad.Error))."
+        }
+        if (-not [Linq.Enumerable]::SequenceEqual[byte]($candidate, [IO.File]::ReadAllBytes($badPath))) {
+            throw 'Rejected Unicode listing changed the source ZIP.'
+        }
+    }
+
+    # A prefix does not change the stored central directory offsets or count.
+    # The reader must still deliver every exact original name.
+    $prefix = [Text.Encoding]::ASCII.GetBytes('archive with an unrelated data prefix')
+    [byte[]]$prefixedBytes = $prefix + $Original
+    $prefixed = Join-Path $Directory 'prefixed-大阪.zip'
+    [IO.File]::WriteAllBytes($prefixed, $prefixedBytes)
+    $actual = $Module.Read($prefixed, $false)
+    if (-not $actual.Success -or $actual.Rows.Count -ne $ExpectedNames.Count) {
+        throw "ZIP did not resolve a valid non-zero archive prefix (Win32 $($actual.Error))."
+    }
+    for ($index = 0; $index -lt $ExpectedNames.Count; $index++) {
+        if (-not [string]::Equals($actual.Names[$index], $ExpectedNames[$index], [StringComparison]::Ordinal) -or
+            $actual.Rows[$index].Index -ne $index) {
+            throw "Prefixed ZIP changed the identity or index of member $index."
+        }
+    }
+    if (-not [Linq.Enumerable]::SequenceEqual[byte]($prefixedBytes, [IO.File]::ReadAllBytes($prefixed))) {
+        throw 'Unicode listing changed the prefixed ZIP.'
+    }
+}
+
 $fixture = Join-Path $output ([Guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($fixture)
 try {
@@ -213,6 +263,7 @@ try {
             $missing.Success -or $missing.Rows.Count -ne 0 -or $missing.Error -ne 2) {
             throw 'ZIP must distinguish a valid empty archive from a missing file.'
         }
+        Assert-ZipListingCountAndPrefix -Module $module -Directory $long -Original $original -ExpectedNames @($directoryName, $memberName)
 
         $extraArchive = Join-Path $fixture 'unicode-extra.zip'
         New-ZipUnicodeExtraFixture -Path $extraArchive -UnicodeName $memberName
