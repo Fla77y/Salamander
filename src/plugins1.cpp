@@ -3917,6 +3917,10 @@ BOOL WINAPI TogglePluginViewerSelectionW(void* context, int sourceUID, int* inde
 BOOL WINAPI QueryPluginViewerSelectionW(void* context, int sourceUID, int* index,
                                         const WCHAR* current, BOOL* selected);
 
+SalamanderSdk::UnicodeViewerProbeResult WINAPI ProbePluginViewerW(
+    void* context, int sourceUID, int index, const WCHAR* current,
+    BOOL previous, BOOL onlySelected);
+
 // Keep V1 fallback policy at the two callers. The versioned services are
 // stack-owned and may only be copied by the plugin during ViewFileW.
 static bool TryViewWithNavigationW(SalamanderSdk::QueryUnicodeViewer query,
@@ -3926,6 +3930,16 @@ static bool TryViewWithNavigationW(SalamanderSdk::QueryUnicodeViewer query,
                                    int sourceUID, int index, BOOL& viewed)
 {
     SalamanderSdk::UnicodeViewerV2 extension{};
+    if (SalamanderSdk::NegotiateUnicodeViewerV5(query, extension))
+    {
+        const SalamanderSdk::UnicodeViewerServicesV5 services{
+            {{{static_cast<DWORD>(sizeof(SalamanderSdk::UnicodeViewerServicesV5)),
+               plugin, NavigatePluginViewerW}, TogglePluginViewerSelectionW},
+             QueryPluginViewerSelectionW}, ProbePluginViewerW};
+        viewed = extension.ViewFileW(name, left, top, width, height, showCmd, alwaysOnTop,
+            returnLock, lock, lockOwner, NULL, sourceUID, index, &services.V4.V3.V2);
+        return true;
+    }
     if (SalamanderSdk::NegotiateUnicodeViewerV4(query, extension))
     {
         const SalamanderSdk::UnicodeViewerServicesV4 services{

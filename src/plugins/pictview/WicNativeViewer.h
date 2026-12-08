@@ -66,6 +66,8 @@ struct NativeViewerMenuState
 {
     bool image = false, file = false, exif = false, selection = false, crop = false;
     bool paste = false, navigation = false, toggleSelection = false;
+    bool previousFile = true, nextFile = true;
+    bool previousSelected = true, nextSelected = true;
     bool sourceSelectionKnown = false, sourceSelected = false;
     bool previousPage = false, nextPage = false, statusAvailable = false;
     bool statusVisible = false, fullScreen = false, pipette = false;
@@ -150,6 +152,7 @@ struct NativeViewerNavigation
     int index = -1;
     SalamanderSdk::UnicodeViewerToggleSelectionW toggleSelection = nullptr;
     SalamanderSdk::UnicodeViewerQuerySelectionW querySelection = nullptr;
+    SalamanderSdk::UnicodeViewerProbeW probe = nullptr;
 };
 
 unsigned RunNativeViewer(const char* path, HINSTANCE instance,

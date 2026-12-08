@@ -765,10 +765,10 @@ bool WicMenuEnabled(DWORD id, const pictview::wic::NativeViewerMenuState& s) noe
     case Command::NextPage:
     case Command::LastPage: return s.nextPage;
     case Command::ChoosePage: return s.previousPage || s.nextPage;
-    case Command::PreviousFile:
-    case Command::NextFile:
-    case Command::PreviousSelected:
-    case Command::NextSelected:
+    case Command::PreviousFile: return s.navigation && s.previousFile;
+    case Command::NextFile: return s.navigation && s.nextFile;
+    case Command::PreviousSelected: return s.navigation && s.previousSelected;
+    case Command::NextSelected: return s.navigation && s.nextSelected;
     case Command::FirstFile:
     case Command::LastFile: return s.navigation;
     case Command::ToggleSourceSelection: return s.toggleSelection;
@@ -2382,7 +2382,8 @@ public:
         if (services &&
             (services->Size == sizeof(*services) ||
              services->Size == sizeof(SalamanderSdk::UnicodeViewerServicesV3) ||
-             services->Size == sizeof(SalamanderSdk::UnicodeViewerServicesV4)) &&
+             services->Size == sizeof(SalamanderSdk::UnicodeViewerServicesV4) ||
+             services->Size == sizeof(SalamanderSdk::UnicodeViewerServicesV5)) &&
             services->NavigateW)
         {
             Navigation = {services->NavigateW, services->Context, enumFilesSourceUID, enumFilesCurrentIndex};
@@ -2394,6 +2395,13 @@ public:
                 const auto* v4 = reinterpret_cast<const SalamanderSdk::UnicodeViewerServicesV4*>(services);
                 Navigation.toggleSelection = v4->V3.ToggleSelectionW;
                 Navigation.querySelection = v4->QuerySelectionW;
+            }
+            else if (services->Size == sizeof(SalamanderSdk::UnicodeViewerServicesV5))
+            {
+                const auto* v5 = reinterpret_cast<const SalamanderSdk::UnicodeViewerServicesV5*>(services);
+                Navigation.toggleSelection = v5->V4.V3.ToggleSelectionW;
+                Navigation.querySelection = v5->V4.QuerySelectionW;
+                Navigation.probe = v5->ProbeW;
             }
         }
     }
@@ -2663,7 +2671,8 @@ static BOOL WINAPI ViewPictViewFileW2(const WCHAR* name, int left, int top, int 
         !services ||
         (services->Size != sizeof(*services) &&
          services->Size != sizeof(SalamanderSdk::UnicodeViewerServicesV3) &&
-         services->Size != sizeof(SalamanderSdk::UnicodeViewerServicesV4)) ||
+         services->Size != sizeof(SalamanderSdk::UnicodeViewerServicesV4) &&
+         services->Size != sizeof(SalamanderSdk::UnicodeViewerServicesV5)) ||
         !services->NavigateW)
         return FALSE;
     if (services->Size == sizeof(SalamanderSdk::UnicodeViewerServicesV3) &&
@@ -2673,6 +2682,12 @@ static BOOL WINAPI ViewPictViewFileW2(const WCHAR* name, int left, int top, int 
     {
         const auto* v4 = reinterpret_cast<const SalamanderSdk::UnicodeViewerServicesV4*>(services);
         if (!v4->V3.ToggleSelectionW || !v4->QuerySelectionW)
+            return FALSE;
+    }
+    if (services->Size == sizeof(SalamanderSdk::UnicodeViewerServicesV5))
+    {
+        const auto* v5 = reinterpret_cast<const SalamanderSdk::UnicodeViewerServicesV5*>(services);
+        if (!v5->V4.V3.ToggleSelectionW || !v5->V4.QuerySelectionW || !v5->ProbeW)
             return FALSE;
     }
     return StartPictViewViewer(nullptr, name, left, top, width, height, showCmd,
@@ -2687,7 +2702,8 @@ extern "C" BOOL WINAPI SalamanderPluginQueryUnicodeViewer(
 {
     if (output && (version == SalamanderSdk::UnicodeViewerVersion2 ||
                    version == SalamanderSdk::UnicodeViewerVersion3 ||
-                   version == SalamanderSdk::UnicodeViewerVersion4) &&
+                   version == SalamanderSdk::UnicodeViewerVersion4 ||
+                   version == SalamanderSdk::UnicodeViewerVersion5) &&
         capacity >= sizeof(SalamanderSdk::UnicodeViewerV2))
     {
         *reinterpret_cast<SalamanderSdk::UnicodeViewerV2*>(output) = {

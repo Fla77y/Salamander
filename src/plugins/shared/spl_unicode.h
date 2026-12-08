@@ -172,6 +172,42 @@ inline bool NegotiateUnicodeViewerV4(QueryUnicodeViewer query, UnicodeViewerV2& 
     return true;
 }
 
+// V5 adds a non-mutating navigation availability probe. The host resolves
+// the same associated W-file candidate as NavigateW but does not publish
+// a path or change the caller's index. Busy permits retry; End is a known
+// list boundary, and Unavailable indicates no usable source/contract.
+constexpr DWORD UnicodeViewerVersion5 = 5;
+enum class UnicodeViewerProbeResult : DWORD
+{
+    Unavailable = 0, Found = 1, End = 2, Busy = 3
+};
+using UnicodeViewerProbeW = UnicodeViewerProbeResult (WINAPI*)(
+    void* context, int sourceUID, int index, const WCHAR* current,
+    BOOL previous, BOOL onlySelected);
+
+#pragma pack(push, 4)
+struct UnicodeViewerServicesV5
+{
+    UnicodeViewerServicesV4 V4;
+    UnicodeViewerProbeW ProbeW;
+};
+#pragma pack(pop)
+
+inline bool NegotiateUnicodeViewerV5(QueryUnicodeViewer query, UnicodeViewerV2& output)
+{
+    output = {};
+    if (!query)
+        return false;
+    UnicodeViewerV2 candidate{};
+    if (!query(UnicodeViewerVersion5, static_cast<DWORD>(sizeof(candidate)),
+               reinterpret_cast<UnicodeViewerV1*>(&candidate)) ||
+        candidate.Size != sizeof(candidate) || candidate.Version != UnicodeViewerVersion5 ||
+        !candidate.CanViewFileW || !candidate.ViewFileW)
+        return false;
+    output = candidate;
+    return true;
+}
+
 // Optional menu extension, independent of both SDK 103 and UnicodeViewerV1.
 // The plugin must only advertise commands that can consume the complete W
 // selection without subsequently retrieving filenames through the legacy ABI.

@@ -12,6 +12,7 @@
 #include "dialogs.h"
 #include "tasklist.h"
 #include "md5.h"
+#include "plugins/shared/spl_unicode.h"
 #include <algorithm>
 #include <cwchar>
 
@@ -297,6 +298,42 @@ BOOL WINAPI NavigatePluginViewerW(void* context, int sourceUID, int* index,
     catch (...)
     {
         return FALSE;
+    }
+}
+
+// Use the very same W enumeration/filter contract as NavigatePluginViewerW.
+// No caller-owned index or result is modified by this availability query.
+SalamanderSdk::UnicodeViewerProbeResult WINAPI ProbePluginViewerW(
+    void* context, int sourceUID, int index, const WCHAR* current,
+    BOOL previous, BOOL onlySelected)
+{
+    using Result = SalamanderSdk::UnicodeViewerProbeResult;
+    if (!context || sourceUID < 0 || index < -1 || !current)
+        return Result::Unavailable;
+    try
+    {
+        size_t units = 0;
+        while (units < SalamanderSdk::UnicodeViewerPathCapacity && current[units] != 0)
+            ++units;
+        if (units >= SalamanderSdk::UnicodeViewerPathCapacity)
+            return Result::Unavailable;
+        const std::u16string last(current, current + units);
+        std::u16string next;
+        BOOL noMore = FALSE, busy = FALSE;
+        const auto request = previous ? fnertFindPrevious : fnertFindNext;
+        if (GetFileNameForViewer(request, sourceUID, &index, NULL, onlySelected,
+                                 TRUE, NULL, &noMore, &busy,
+                                 static_cast<CPluginInterfaceAbstract*>(context),
+                                 NULL, FALSE, &last, &next, onlySelected))
+            return !next.empty() && next.size() < SalamanderSdk::UnicodeViewerPathCapacity
+                ? Result::Found : Result::Unavailable;
+        if (busy)
+            return Result::Busy;
+        return noMore ? Result::End : Result::Unavailable;
+    }
+    catch (...)
+    {
+        return Result::Unavailable;
     }
 }
 

@@ -48,6 +48,9 @@ struct WindowState
     bool autoRotate = false;
     NativeViewerNavigation navigation;
     bool sourceSelectionKnown = false, sourceSelected = false;
+    bool navigationProbed = false, sourceAvailable = true;
+    bool previousFile = true, nextFile = true;
+    bool previousSelected = true, nextSelected = true;
     bool viewerReady = false;
     ViewerInputPolicyProvider readInputPolicy = nullptr;
     NativeViewerColors colors;
@@ -1393,22 +1396,52 @@ void FinishRegionDrag(HWND hwnd, WindowState& state, POINT point) noexcept
         centerY * state.drawHeight / (2LL * state.image.height) - state.pageHeight / 2);
 }
 
-// Read selection only at explicit interaction boundaries, never on every
-// animation frame or paint. Failure means unknown, not an unchecked source.
+// Refresh only at explicit interaction boundaries, never in Paint. Older
+// hosts retain their previous optimistic command availability.
 void RefreshSourceSelection(WindowState& state) noexcept
 {
     state.sourceSelectionKnown = false;
     state.sourceSelected = false;
+    state.navigationProbed = state.viewerReady;
+    state.sourceAvailable = true;
+    state.previousFile = state.nextFile = true;
+    state.previousSelected = state.nextSelected = true;
     auto& navigation = state.navigation;
-    if (!state.viewerReady || !state.hasFileSource || !navigation.querySelection ||
+    if (!state.viewerReady || !state.hasFileSource ||
         navigation.sourceUID < 0 || navigation.index < 0)
         return;
-    BOOL selected = FALSE;
-    if (navigation.querySelection(navigation.context, navigation.sourceUID,
-                                  &navigation.index, state.path.c_str(), &selected))
+
+    if (navigation.probe)
     {
-        state.sourceSelectionKnown = true;
-        state.sourceSelected = selected != FALSE;
+        using Result = SalamanderSdk::UnicodeViewerProbeResult;
+        const auto probe = [&](BOOL previous, BOOL selected, bool& enabled)
+        {
+            const auto result = navigation.probe(navigation.context,
+                navigation.sourceUID, navigation.index, state.path.c_str(),
+                previous, selected);
+            if (result == Result::Unavailable)
+                state.sourceAvailable = false;
+            enabled = result == Result::Found || result == Result::Busy;
+            // Do not wait on three more serialized source requests when
+            // the first one timed out. Unknown commands remain retryable.
+            return result == Result::Found || result == Result::End;
+        };
+        if (!probe(TRUE, FALSE, state.previousFile) ||
+            !probe(FALSE, FALSE, state.nextFile) ||
+            !probe(TRUE, TRUE, state.previousSelected) ||
+            !probe(FALSE, TRUE, state.nextSelected))
+            return;
+    }
+
+    if (navigation.querySelection)
+    {
+        BOOL selected = FALSE;
+        if (navigation.querySelection(navigation.context, navigation.sourceUID,
+                                      &navigation.index, state.path.c_str(), &selected))
+        {
+            state.sourceSelectionKnown = true;
+            state.sourceSelected = selected != FALSE;
+        }
     }
 }
 
@@ -1980,9 +2013,14 @@ NativeViewerMenuState MenuState(const WindowState& state, const NativeViewerInpu
     menu.crop = menu.selection && !(state.frameDelayMs && state.frameCount > 1);
     menu.paste = IsClipboardFormatAvailable(CF_DIB) != FALSE ||
                  IsClipboardFormatAvailable(CF_DIBV5) != FALSE;
-    menu.navigation = menu.file && state.navigation.navigate && state.navigation.sourceUID >= 0;
+    menu.navigation = menu.file && state.navigation.navigate &&
+        state.navigation.sourceUID >= 0 && state.sourceAvailable;
+    menu.previousFile = state.previousFile;
+    menu.nextFile = state.nextFile;
+    menu.previousSelected = state.previousSelected;
+    menu.nextSelected = state.nextSelected;
     menu.toggleSelection = menu.file && state.navigation.toggleSelection &&
-        state.navigation.sourceUID >= 0 && state.navigation.index >= 0;
+        state.navigation.sourceUID >= 0 && state.navigation.index >= 0 && state.sourceAvailable;
     menu.sourceSelectionKnown = menu.file && state.sourceSelectionKnown;
     menu.sourceSelected = menu.sourceSelectionKnown && state.sourceSelected;
     menu.previousPage = state.frame > 0;
@@ -3245,6 +3283,9 @@ static unsigned RunNativeViewerImpl(const char* path, const wchar_t* widePath, H
         state.viewerReady = true;
 
         ShowWindow(hwnd, showCommand);
+        // SW_SHOWNOACTIVATE does not deliver the normal activation refresh.
+        if (!state.navigationProbed)
+            RefreshSourceSelection(state);
         if (initialZoom == NativeViewerZoom::FullScreen)
             ToggleFullScreen(hwnd, state);
         RefreshLayout(hwnd, state);
