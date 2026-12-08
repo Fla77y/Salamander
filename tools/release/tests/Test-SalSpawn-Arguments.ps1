@@ -67,6 +67,12 @@ exit 37
             Invoke-Checked -Executable $msbuild -Arguments $build | Out-Host
             $spawn = Join-Path $output 'salspawn.exe'
 
+            $help = Invoke-SalSpawnProbe -Executable $spawn -Arguments @('-?') -WorkingDirectory $root
+            $lastHelpLine = "  c<num> - sets base of SALSPAWN error level to <num>`n`n"
+            if ($help.ExitCode -ne 10001 -or -not $help.Output.EndsWith($lastHelpLine, [StringComparison]::Ordinal)) {
+                throw "$configuration $platform SalSpawn help must print the complete error-base option and return 10001."
+            }
+
             $result = Invoke-SalSpawnProbe -Executable $spawn -Arguments $command -WorkingDirectory $root
             if ($result.ExitCode -ne 37) {
                 throw "$configuration $platform archiver exit code was $($result.ExitCode), expected 37. $($result.ErrorOutput)"
@@ -86,7 +92,7 @@ exit 37
             if ($missing.ExitCode -ne 20002) {
                 throw "$configuration $platform missing-archiver result was $($missing.ExitCode), expected 20002."
             }
-            Write-Host "PASS: SalSpawn $configuration $platform forwards exact UTF-16 arguments and child/launch exit codes."
+            Write-Host "PASS: SalSpawn $configuration $platform prints complete help and preserves exact UTF-16 arguments and child/launch exit codes."
         }
     }
     $completed = $true

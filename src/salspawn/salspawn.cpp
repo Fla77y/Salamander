@@ -143,10 +143,15 @@ void mainCRTStartup()
 
     if (*cmdline == L'\0' || help)
     {
+        static const char helpText[] =
+            "SALSPAWN: Spawn for Open Salamander, Copyright (C) 1998-2023 Open Salamander Authors\n\n"
+            "Usage: salspawn [-|/<switch>] <executable> [exe params]\n\n"
+            "Available switches:\n"
+            "  ?,h,H - this help screen\n"
+            "  c<num> - sets base of SALSPAWN error level to <num>\n\n";
         DWORD written;
-        WriteFile(GetStdHandle(STD_OUTPUT_HANDLE),
-                  "SALSPAWN: Spawn for Open Salamander, Copyright (C) 1998-2023 Open Salamander Authors\n\nUsage: salspawn [-|/<switch>] <executable> [exe params]\n\nAvailable switches:\n  ?,h,H - this help screen\n  c<num> - sets base of SALSPAWN error level to <num>\n\n",
-                  221, &written, NULL);
+        WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), helpText,
+                  static_cast<DWORD>(sizeof(helpText) - 1), &written, NULL);
         ExitProcess(retBase + 1);
     }
 
