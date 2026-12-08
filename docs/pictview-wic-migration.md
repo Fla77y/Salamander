@@ -182,3 +182,7 @@ Full-frame decoding and full-frame thumbnails now attempt to convert an embedded
 ## 8 December 2026: GIF logical canvas (implemented, unverified)
 
 Full-frame GIF decoding reconstructs frame-local rectangles on the logical canvas, preserving previous pixels at transparent indices and applying background/previous disposal between frames. The optional delay output is available for a future timed viewer. The decoder bounds the canvas and replay work; the current viewer background remains white. The independent four-frame native regression is registered via the existing format program; Windows verification and timed playback are still outstanding. See AUD-PLUGIN-PICTVIEW-0006.
+
+## 8 December 2026: timed GIF playback (implemented, unverified)
+
+The native viewer now uses a retained read-only GIF sequence with a post-disposal canvas and schedules frame-specific one-shot timers, looping as in the original renderer. Manual frame selection and in-memory edits stop playback; Save Copy suspends it during the dialog, and clipboard replacement/close release the sequence. Frame metadata delays, cursor pixels, timer-driven HWND rendering and source integrity have additive automated regressions in the existing runners. Windows build and execution are deferred. GIF loop limits, configured background/pixel aspect and other legacy UI/format compatibility still require separate review. See AUD-PLUGIN-PICTVIEW-0006.
