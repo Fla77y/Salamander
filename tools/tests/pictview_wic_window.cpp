@@ -9,6 +9,7 @@
 #include <array>
 #include <atomic>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <thread>
 
@@ -56,6 +57,170 @@ bool CreateBmpFixture(std::string& path)
                               &written, nullptr) && written == data.size();
     CloseHandle(file);
     return ok;
+}
+// Two full-size 1x1 GIF frames, red for 300 ms and green for 500 ms.
+// The independent palette indices and delay bytes are embedded in the fixture.
+constexpr std::array<unsigned char, 107> kPlaybackGif = {
+    0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00, 0x01, 0x00, 0x81, 0x00,
+    0x00, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x21, 0xFF, 0x0B, 0x4E, 0x45, 0x54, 0x53, 0x43, 0x41, 0x50, 0x45,
+    0x32, 0x2E, 0x30, 0x03, 0x01, 0x00, 0x00, 0x00, 0x21, 0xF9, 0x04, 0x08,
+    0x1E, 0x00, 0x00, 0x00, 0x2C, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01,
+    0x00, 0x00, 0x08, 0x04, 0x00, 0x01, 0x04, 0x04, 0x00, 0x21, 0xF9, 0x04,
+    0x08, 0x32, 0x00, 0x00, 0x00, 0x2C, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00,
+    0x01, 0x00, 0x81, 0x00, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x08, 0x04, 0x00, 0x01, 0x04, 0x04, 0x00, 0x3B,
+};
+
+bool CreateGifFixture(std::wstring& path)
+{
+    wchar_t temp[MAX_PATH + 1]{}, fileName[MAX_PATH + 1]{};
+    const DWORD length = GetTempPathW(MAX_PATH + 1, temp);
+    if (!length || length > MAX_PATH || !GetTempFileNameW(temp, L"pwg", 0, fileName))
+        return false;
+    path = fileName;
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr,
+                              TRUNCATE_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+    {
+        DeleteFileW(path.c_str());
+        return false;
+    }
+    DWORD written = 0;
+    const bool ok = WriteFile(file, kPlaybackGif.data(), static_cast<DWORD>(kPlaybackGif.size()),
+                              &written, nullptr) && written == kPlaybackGif.size();
+    CloseHandle(file);
+    if (!ok)
+        DeleteFileW(path.c_str());
+    return ok;
+}
+
+// Render through the actual viewer's WM_PRINTCLIENT path. The destination
+// belongs to this test process; no other desktop window is sampled.
+bool ReadViewerPixel(HWND hwnd, HDC dc, COLORREF& pixel)
+{
+    RECT rect{};
+    if (!GetClientRect(hwnd, &rect) || rect.right <= 0 || rect.bottom <= 0 ||
+        rect.right > 1024 || rect.bottom > 1024)
+        return false;
+    DWORD_PTR result = 0;
+    if (!SendMessageTimeoutW(hwnd, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(dc),
+                             PRF_CLIENT, SMTO_BLOCK | SMTO_ABORTIFHUNG, 1000, &result))
+        return false;
+    pixel = GetPixel(dc, rect.right / 2, rect.bottom / 2);
+    return pixel != CLR_INVALID;
+}
+
+bool WaitForViewerColor(HWND hwnd, HDC dc, COLORREF expected)
+{
+    const ULONGLONG deadline = GetTickCount64() + 4000;
+    do
+    {
+        COLORREF actual = CLR_INVALID;
+        if (!ReadViewerPixel(hwnd, dc, actual))
+            return false;
+        if (actual == expected)
+            return true;
+        Sleep(20);
+    } while (GetTickCount64() < deadline);
+    return false;
+}
+
+bool TestGifPlayback()
+{
+    std::wstring path;
+    if (!CreateGifFixture(path))
+        return false;
+    HANDLE ready = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    if (!ready)
+    {
+        DeleteFileW(path.c_str());
+        return false;
+    }
+    opened.store(nullptr);
+    closed.store(0);
+    HANDLE lock = nullptr;
+    BOOL lockOwner = FALSE, created = FALSE;
+    std::atomic<unsigned> viewerResult{UINT_MAX};
+    std::thread viewer([&] {
+        viewerResult.store(pictview::wic::RunNativeViewerW(
+            path.c_str(), GetModuleHandleW(nullptr), CW_USEDEFAULT, CW_USEDEFAULT,
+            640, 480, SW_SHOWNORMAL, FALSE, TRUE, &lock, &lockOwner, ready, &created,
+            OnOpen, OnClose));
+    });
+    const DWORD startup = WaitForSingleObject(ready, 15000);
+    const HWND hwnd = opened.load();
+    bool pass = startup == WAIT_OBJECT_0 && created && lockOwner &&
+                lock && hwnd && IsWindow(hwnd);
+
+    HDC screen = GetDC(nullptr);
+    HDC dc = screen ? CreateCompatibleDC(screen) : nullptr;
+    HBITMAP bitmap = dc ? CreateCompatibleBitmap(screen, 1024, 1024) : nullptr;
+    HGDIOBJ original = bitmap ? SelectObject(dc, bitmap) : nullptr;
+    if (screen)
+        ReleaseDC(nullptr, screen);
+    pass = pass && original && original != HGDI_ERROR;
+    if (pass)
+    {
+        // Genuine timer ticks, not synthetic WM_TIMER messages, must
+        // produce red -> green -> red. Manual seek freezes the image.
+        pass = WaitForViewerColor(hwnd, dc, RGB(255, 0, 0)) &&
+               WaitForViewerColor(hwnd, dc, RGB(0, 255, 0)) &&
+               WaitForViewerColor(hwnd, dc, RGB(255, 0, 0));
+        DWORD_PTR result = 0;
+        if (pass)
+            pass = SendMessageTimeoutW(hwnd, WM_KEYDOWN, VK_PRIOR, 0,
+                        SMTO_BLOCK | SMTO_ABORTIFHUNG, 1000, &result) != 0;
+        const ULONGLONG end = GetTickCount64() + 1100;
+        while (pass && GetTickCount64() < end)
+        {
+            COLORREF pixel = CLR_INVALID;
+            pass = ReadViewerPixel(hwnd, dc, pixel) && pixel == RGB(255, 0, 0);
+            Sleep(30);
+        }
+    }
+
+    if (hwnd && IsWindow(hwnd))
+        PostMessageW(hwnd, WM_CLOSE, 0, 0);
+    const DWORD released = lock ? WaitForSingleObject(lock, 15000) : WAIT_FAILED;
+    // Do not free the drawing DC if a timed-out window message might still
+    // be using it. The bounded wait also fails the test instead of hanging.
+    if (WaitForSingleObject(viewer.native_handle(), 15000) != WAIT_OBJECT_0)
+    {
+        std::fputs("FAIL: GIF viewer thread did not terminate\n", stderr);
+        std::exit(1);
+    }
+    viewer.join();
+    if (original && original != HGDI_ERROR)
+        SelectObject(dc, original);
+    if (bitmap)
+        DeleteObject(bitmap);
+    if (dc)
+        DeleteDC(dc);
+    pass = pass && released == WAIT_OBJECT_0 && closed.load() == 1 &&
+           viewerResult.load() == 0;
+    if (lock)
+        CloseHandle(lock);
+    CloseHandle(ready);
+
+    // Check both source integrity and release of the retained decoder's
+    // read handle by opening the original file exclusively.
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, 0, nullptr,
+                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    std::array<unsigned char, kPlaybackGif.size() + 1> bytes{};
+    DWORD read = 0;
+    bool unchanged = file != INVALID_HANDLE_VALUE &&
+        ReadFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &read, nullptr) &&
+        read == kPlaybackGif.size();
+    if (file != INVALID_HANDLE_VALUE)
+        CloseHandle(file);
+    for (std::size_t i = 0; unchanged && i < kPlaybackGif.size(); ++i)
+        unchanged = bytes[i] == kPlaybackGif[i];
+    DeleteFileW(path.c_str());
+    pass = pass && unchanged;
+    std::puts(pass ? "PASS: GIF timed viewer playback, loop, manual seek and source lock"
+                   : "FAIL: GIF timed viewer playback, loop, manual seek or source lock");
+    return pass;
 }
 } // namespace
 
@@ -122,5 +287,6 @@ int main()
     DeleteFileA(path.c_str());
     if (pass)
         std::puts("PASS: WIC viewer HWND, input, close and Salamander lock contract");
-    return pass ? 0 : 1;
+    const bool gifPass = TestGifPlayback();
+    return pass && gifPass ? 0 : 1;
 }

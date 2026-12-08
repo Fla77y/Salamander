@@ -392,6 +392,32 @@ bool TestGifCanvasComposition(TestFixture& fixture)
         count != 0 || delay != 0 || !invalid.bgra.empty())
         return false;
 
+    // The playback decoder must produce the independent expected pixels
+    // both for sequential cached reads (including disposal 2/3), and after
+    // rewinding or seeking. The older stateless assertions above are intact.
+    pictview::wic::GifFrameSequence sequence;
+    if (sequence.Open(path.c_str()) != S_OK || !sequence.IsOpen())
+        return false;
+    for (UINT index : {0U, 1U, 2U, 3U, 0U, 3U, 1U, 2U, 3U})
+    {
+        pictview::wic::DecodedImage image;
+        UINT frameCount = 0, frameDelay = 0;
+        if (FAILED(sequence.ReadFrame(index, image, frameCount, frameDelay)) ||
+            frameCount != 4 || frameDelay != delays[index] ||
+            image.width != 3 || image.height != 2 || image.stride != 12 || image.bgra.size() != 24)
+            return false;
+        for (std::size_t p = 0; p < expected[index].size(); ++p)
+            if (!std::equal(expected[index][p].begin(), expected[index][p].end(), image.bgra.data() + p * 4))
+                return false;
+    }
+    count = delay = 42;
+    if (SUCCEEDED(sequence.ReadFrame(4, invalid, count, delay)) ||
+        count != 0 || delay != 0 || !invalid.bgra.empty())
+        return false;
+    sequence.Reset();
+    if (sequence.IsOpen() || SUCCEEDED(sequence.ReadFrame(0, invalid, count, delay)))
+        return false;
+
     std::vector<unsigned char> after;
     return ReadFixtureBytes(path, after) && after.size() == gif.size() &&
            std::equal(after.begin(), after.end(), gif.begin());

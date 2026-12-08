@@ -33,6 +33,11 @@ struct WindowState
     std::wstring path;
     UINT frame = 0;
     UINT frameCount = 0;
+    UINT frameDelayMs = 0;
+    GifFrameSequence gif;
+    bool animationPlaying = false;
+    UINT_PTR animationTimer = 0;
+    UINT_PTR nextTimerId = 0;
     bool autoRotate = false;
     bool fit = true;
     int zoom = 100;
@@ -45,8 +50,11 @@ struct WindowState
 bool LoadFrame(WindowState& state, UINT index)
 {
     DecodedImage next;
-    UINT frameCount = 0;
-    if (FAILED(DecodeFrame(state.path.c_str(), index, next, &frameCount, state.autoRotate)))
+    UINT frameCount = 0, delay = 0;
+    const HRESULT hr = state.gif.IsOpen()
+        ? state.gif.ReadFrame(index, next, frameCount, delay)
+        : DecodeFrame(state.path.c_str(), index, next, &frameCount, state.autoRotate, &delay);
+    if (FAILED(hr))
         return false;
     std::vector<std::uint8_t> opaque;
     if (FAILED(PrepareOpaqueBgra(next, opaque)))
@@ -55,7 +63,38 @@ bool LoadFrame(WindowState& state, UINT index)
     state.opaque = std::move(opaque);
     state.frame = index;
     state.frameCount = frameCount;
+    state.frameDelayMs = delay;
     return true;
+}
+
+// One-shot scheduling: a fresh timer ID makes already queued messages from
+// stopped timers harmless. All state is owned by the viewer's HWND thread.
+void DisarmAnimation(HWND hwnd, WindowState& state) noexcept
+{
+    if (state.animationTimer)
+    {
+        KillTimer(hwnd, state.animationTimer);
+        state.animationTimer = 0;
+    }
+}
+
+void StopAnimation(HWND hwnd, WindowState& state) noexcept
+{
+    state.animationPlaying = false;
+    DisarmAnimation(hwnd, state);
+}
+
+void ArmAnimation(HWND hwnd, WindowState& state) noexcept
+{
+    DisarmAnimation(hwnd, state);
+    if (!state.animationPlaying || !state.gif.IsOpen() ||
+        state.frameCount < 2 || state.frameDelayMs == 0)
+        return;
+    if (++state.nextTimerId == 0)
+        ++state.nextTimerId;
+    state.animationTimer = SetTimer(hwnd, state.nextTimerId, state.frameDelayMs, nullptr);
+    if (!state.animationTimer)
+        state.animationPlaying = false;
 }
 
 // Changes only the current in-memory frame. On failure, the displayed image
@@ -144,10 +183,8 @@ void SaveCopy(HWND hwnd, const WindowState& state) noexcept
 }
 
 // Draws a decoded image without retaining any GDI resources between paints.
-void Paint(WindowState& state, HWND hwnd)
+void DrawImage(WindowState& state, HWND hwnd, HDC dc)
 {
-    PAINTSTRUCT paint{};
-    HDC dc = BeginPaint(hwnd, &paint);
     if (!dc)
         return;
 
@@ -182,6 +219,14 @@ void Paint(WindowState& state, HWND hwnd)
 
     PaintOpaqueBgraAt(dc, destination, state.image.width,
                       state.image.height, state.image.stride, state.opaque);
+}
+
+void Paint(WindowState& state, HWND hwnd)
+{
+    PAINTSTRUCT paint{};
+    HDC dc = BeginPaint(hwnd, &paint);
+    if (dc)
+        DrawImage(state, hwnd, dc);
     EndPaint(hwnd, &paint);
 }
 
@@ -207,6 +252,32 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
         if (state)
         {
             Paint(*state, hwnd);
+            return 0;
+        }
+        break;
+    case WM_PRINTCLIENT:
+        if (state && (lParam & PRF_CLIENT))
+        {
+            DrawImage(*state, hwnd, reinterpret_cast<HDC>(wParam));
+            return 0;
+        }
+        break;
+    case WM_TIMER:
+        if (state && state->animationTimer && wParam == state->animationTimer)
+        {
+            DisarmAnimation(hwnd, *state);
+            if (state->animationPlaying && state->frameCount > 1)
+            {
+                const UINT next = state->frame + 1 < state->frameCount ? state->frame + 1 : 0;
+                if (LoadFrame(*state, next))
+                {
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                    UpdateWindow(hwnd);
+                    ArmAnimation(hwnd, *state);
+                }
+                else
+                    StopAnimation(hwnd, *state);
+            }
             return 0;
         }
         break;
@@ -247,6 +318,8 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
             case VK_NEXT:
             case VK_PRIOR:
             {
+                // Manual navigation must leave the selected frame stable.
+                StopAnimation(hwnd, *state);
                 const UINT next = wParam == VK_NEXT ? state->frame + 1 :
                                   (state->frame > 0 ? state->frame - 1 : state->frame);
                 if (next < state->frameCount && next != state->frame &&
@@ -270,6 +343,9 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                                 // Allocate the title/path before replacing either
                                 // pixel buffer, keeping allocation failures atomic.
                                 std::wstring clipboardPath(L"Clipboard");
+                                StopAnimation(hwnd, *state);
+                                state->gif.Reset();
+                                state->frameDelayMs = 0;
                                 state->path = std::move(clipboardPath);
                                 state->image = std::move(image);
                                 state->opaque = std::move(opaque);
@@ -293,7 +369,10 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                     return 0;
                 }
                 if (TransformFrame(*state, ImageTransform::FlipVertical))
+                {
+                    StopAnimation(hwnd, *state);
                     InvalidateRect(hwnd, nullptr, FALSE);
+                }
                 return 0;
             case 'C':
                 if (GetKeyState(VK_CONTROL) < 0)
@@ -307,7 +386,12 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
             case 'S':
                 if (GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_SHIFT) < 0)
                 {
+                    // Common dialogs run a nested message loop. Freeze the
+                    // exported frame and rearm only after the dialog closes.
+                    DisarmAnimation(hwnd, *state);
                     SaveCopy(hwnd, *state);
+                    if (IsWindow(hwnd))
+                        ArmAnimation(hwnd, *state);
                     return 0;
                 }
                 break;
@@ -316,11 +400,17 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                                    GetKeyState(VK_SHIFT) < 0 ?
                                        ImageTransform::RotateCounterclockwise :
                                        ImageTransform::RotateClockwise))
+                {
+                    StopAnimation(hwnd, *state);
                     InvalidateRect(hwnd, nullptr, FALSE);
+                }
                 return 0;
             case 'H':
                 if (TransformFrame(*state, ImageTransform::FlipHorizontal))
+                {
+                    StopAnimation(hwnd, *state);
                     InvalidateRect(hwnd, nullptr, FALSE);
+                }
                 return 0;
             case '0':
                 state->fit = true;
@@ -333,11 +423,16 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
         DestroyWindow(hwnd);
         return 0;
     case WM_DESTROY:
+        if (state)
+            StopAnimation(hwnd, *state);
         PostQuitMessage(0);
         return 0;
     case WM_NCDESTROY:
         if (state)
         {
+            // The host may delete/move the source as soon as its lock is
+            // signaled. Release the retained read-only decoder first.
+            state->gif.Reset();
             if (state->registeredWithHost && state->onClose)
                 state->onClose(hwnd);
             if (state->closedEvent)
@@ -436,7 +531,14 @@ static unsigned RunNativeViewerImpl(const char* path, const wchar_t* widePath, H
     bool notified = false;
     HANDLE localLock = nullptr;
     HWND hwnd = nullptr;
-    HRESULT com = E_FAIL;
+    // Declare the apartment guard before the state so the retained GIF
+    // decoder is released before CoUninitialize, including early exits.
+    struct Apartment
+    {
+        HRESULT result = E_FAIL;
+        ~Apartment() { if (SUCCEEDED(result)) CoUninitialize(); }
+    } apartment;
+    WindowState state;
     auto notify = [&]() {
         if (!notified)
         {
@@ -447,7 +549,6 @@ static unsigned RunNativeViewerImpl(const char* path, const wchar_t* widePath, H
 
     try
     {
-        WindowState state;
         state.autoRotate = autoRotate;
         if (widePath && *widePath)
             state.path.assign(widePath);
@@ -457,8 +558,8 @@ static unsigned RunNativeViewerImpl(const char* path, const wchar_t* widePath, H
             return 1;
         }
 
-        com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-        if (FAILED(com) && com != RPC_E_CHANGED_MODE)
+        apartment.result = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        if (FAILED(apartment.result) && apartment.result != RPC_E_CHANGED_MODE)
         {
             notify();
             return 1;
@@ -466,10 +567,19 @@ static unsigned RunNativeViewerImpl(const char* path, const wchar_t* widePath, H
 
         if (!LoadFrame(state, 0) || !RegisterViewer(instance))
         {
-            if (SUCCEEDED(com))
-                CoUninitialize();
             notify();
             return 1;
+        }
+
+        if (state.frameDelayMs != 0 && state.frameCount > 1 &&
+            state.gif.Open(state.path.c_str()) == S_OK)
+        {
+            // Decode from the same retained source used by subsequent timer
+            // ticks. If this fails, retain the original valid still frame.
+            if (LoadFrame(state, 0))
+                state.animationPlaying = true;
+            else
+                state.gif.Reset();
         }
 
         if (returnLock)
@@ -477,8 +587,6 @@ static unsigned RunNativeViewerImpl(const char* path, const wchar_t* widePath, H
             localLock = CreateEventW(nullptr, FALSE, FALSE, nullptr);
             if (!localLock)
             {
-                if (SUCCEEDED(com))
-                    CoUninitialize();
                 notify();
                 return 1;
             }
@@ -496,8 +604,6 @@ static unsigned RunNativeViewerImpl(const char* path, const wchar_t* widePath, H
         {
             if (localLock)
                 CloseHandle(localLock);
-            if (SUCCEEDED(com))
-                CoUninitialize();
             notify();
             return 1;
         }
@@ -517,6 +623,7 @@ static unsigned RunNativeViewerImpl(const char* path, const wchar_t* widePath, H
 
         ShowWindow(hwnd, showCommand);
         UpdateWindow(hwnd);
+        ArmAnimation(hwnd, state);
         MSG message{};
         while (GetMessageW(&message, nullptr, 0, 0) > 0)
         {
@@ -525,8 +632,6 @@ static unsigned RunNativeViewerImpl(const char* path, const wchar_t* widePath, H
         }
         if (IsWindow(hwnd))
             DestroyWindow(hwnd);
-        if (SUCCEEDED(com))
-            CoUninitialize();
         return 0;
     }
     catch (...)
@@ -535,8 +640,6 @@ static unsigned RunNativeViewerImpl(const char* path, const wchar_t* widePath, H
             DestroyWindow(hwnd);
         else if (localLock)
             CloseHandle(localLock);
-        if (SUCCEEDED(com))
-            CoUninitialize();
         notify();
         return 1;
     }

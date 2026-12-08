@@ -5,6 +5,7 @@
 #include <windows.h>
 
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 namespace pictview::wic
@@ -52,4 +53,29 @@ HRESULT DecodeThumbnail(const wchar_t* path, DWORD maxMegapixels, bool preferEmb
 HRESULT DecodeFrame(const wchar_t* path, UINT frameIndex, DecodedImage& output,
                     UINT* frameCount = nullptr, bool autoRotate = false,
                     UINT* frameDelayMs = nullptr) noexcept;
+// Thread-affine read-only GIF sequence. A retained decoder and the
+// post-disposal canvas avoid replaying the entire prefix on each timer tick.
+// Open returns S_FALSE for non-animated-GIF sources; all COM references must
+// be released on the creating thread before its COM apartment is uninitialized.
+class GifFrameSequence
+{
+public:
+    GifFrameSequence() noexcept;
+    ~GifFrameSequence();
+    GifFrameSequence(const GifFrameSequence&) = delete;
+    GifFrameSequence& operator=(const GifFrameSequence&) = delete;
+
+    HRESULT Open(const wchar_t* path) noexcept;
+    void Reset() noexcept;
+    bool IsOpen() const noexcept;
+
+    // Output and metadata are reset on failure. Random access reconstructs
+    // the prefix; sequential access uses the retained post-disposal canvas.
+    HRESULT ReadFrame(UINT index, DecodedImage& output, UINT& count,
+                      UINT& delayMs) noexcept;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
 } // namespace pictview::wic

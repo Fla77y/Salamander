@@ -154,9 +154,16 @@ bool ReadGifUnsigned(IWICMetadataQueryReader& reader, const wchar_t* name, UINT&
     return valid;
 }
 
+struct GifCanvasCursor
+{
+    DecodedImage canvas;
+    UINT nextIndex = 0;
+};
+
 HRESULT DecodeGifCanvas(IWICImagingFactory& factory, IWICBitmapDecoder& decoder,
                         UINT target, std::uint64_t maxPixels, DecodedImage& output,
-                        ThumbnailCancel cancel, void* context, UINT* delayMs)
+                        ThumbnailCancel cancel, void* context, UINT* delayMs,
+                        GifCanvasCursor* cursor = nullptr)
 {
     using Microsoft::WRL::ComPtr;
     constexpr HRESULT cancellation = HRESULT_FROM_WIN32(ERROR_CANCELLED);
@@ -184,17 +191,26 @@ HRESULT DecodeGifCanvas(IWICImagingFactory& factory, IWICBitmapDecoder& decoder,
     // both frame count and total pixel work for untrusted input.
     constexpr UINT kMaximumPrefixFrames = 4096;
     constexpr auto kMaximumPrefixPixels = (kMaximumDecodedBytes / kBytesPerPixel) * 16;
-    if (target >= kMaximumPrefixFrames)
+    const bool sequential = cursor && target != 0 && cursor->nextIndex == target &&
+                            cursor->canvas.width == width && cursor->canvas.height == height;
+    const UINT first = sequential ? target : 0;
+    if (target - first >= kMaximumPrefixFrames)
         return HRESULT_FROM_WIN32(ERROR_FILE_TOO_LARGE);
     std::uint64_t processed = 0;
     DecodedImage canvas;
-    canvas.width = width;
-    canvas.height = height;
-    canvas.stride = static_cast<UINT>(width * kBytesPerPixel);
-    canvas.bgra.resize(static_cast<std::size_t>(pixels * kBytesPerPixel), 0);
+    if (sequential)
+        canvas = cursor->canvas;
+    else
+    {
+        canvas.width = width;
+        canvas.height = height;
+        canvas.stride = static_cast<UINT>(width * kBytesPerPixel);
+        canvas.bgra.resize(static_cast<std::size_t>(pixels * kBytesPerPixel), 0);
+    }
+    DecodedImage postDisposal;
     UINT targetDelay = 0;
 
-    for (UINT index = 0; index <= target; ++index)
+    for (UINT index = first; index <= target; ++index)
     {
         if (cancelled())
             return cancellation;
@@ -230,6 +246,10 @@ HRESULT DecodeGifCanvas(IWICImagingFactory& factory, IWICBitmapDecoder& decoder,
         ReadGifUnsigned(*metadata.Get(), L"/grctlext/Disposal", disposal);
         if (index == target)
         {
+            // Preserve the prior canvas only for a displayed restore-to-
+            // previous frame. Intermediate frames require no saved snapshot.
+            if (cursor && disposal == 3 && !sequential)
+                postDisposal = canvas;
             UINT delay = 0;
             ReadGifUnsigned(*metadata.Get(), L"/grctlext/Delay", delay);
             // Metadata is in hundredths of a second; zero/missing delay
@@ -291,6 +311,30 @@ HRESULT DecodeGifCanvas(IWICImagingFactory& factory, IWICBitmapDecoder& decoder,
             start += rows;
             if (index == target && cancelled(start))
                 return cancellation;
+        }
+
+        if (cursor && index == target)
+        {
+            if (disposal != 3)
+            {
+                postDisposal = canvas;
+                if (disposal == 2)
+                {
+                    for (UINT row = 0; row < h; ++row)
+                    {
+                        auto* destination = postDisposal.bgra.data() +
+                            static_cast<std::size_t>(top + row) * postDisposal.stride +
+                            static_cast<std::size_t>(left) * kBytesPerPixel;
+                        std::fill_n(destination, stride, std::uint8_t{0});
+                    }
+                }
+            }
+            // Publish only after all fallible decoding and allocations.
+            // For a sequential restore-to-previous the retained canvas is
+            // already exactly the required post-disposal state.
+            if (disposal != 3 || !sequential)
+                cursor->canvas = std::move(postDisposal);
+            cursor->nextIndex = target + 1;
         }
     }
 
@@ -486,6 +530,96 @@ HRESULT Decode(const wchar_t* path, UINT frameIndex, DecodedImage& image, UINT* 
     return S_OK;
 }
 } // namespace
+
+struct GifFrameSequence::Impl
+{
+    Microsoft::WRL::ComPtr<IWICImagingFactory> factory;
+    Microsoft::WRL::ComPtr<IWICBitmapDecoder> decoder;
+    UINT count = 0;
+    GifCanvasCursor cursor;
+};
+
+GifFrameSequence::GifFrameSequence() noexcept = default;
+GifFrameSequence::~GifFrameSequence() = default;
+
+void GifFrameSequence::Reset() noexcept
+{
+    impl_.reset();
+}
+
+bool GifFrameSequence::IsOpen() const noexcept
+{
+    return impl_ != nullptr;
+}
+
+HRESULT GifFrameSequence::Open(const wchar_t* path) noexcept
+{
+    Reset();
+    if (!path || !*path)
+        return E_INVALIDARG;
+    try
+    {
+        auto candidate = std::make_unique<Impl>();
+        HRESULT hr = CoCreateInstance(CLSID_WICImagingFactory, nullptr,
+                                      CLSCTX_INPROC_SERVER,
+                                      IID_PPV_ARGS(candidate->factory.GetAddressOf()));
+        if (FAILED(hr))
+            return hr;
+        hr = candidate->factory->CreateDecoderFromFilename(
+            path, nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand,
+            candidate->decoder.GetAddressOf());
+        if (FAILED(hr))
+            return hr;
+        GUID format{};
+        hr = candidate->decoder->GetContainerFormat(&format);
+        if (FAILED(hr))
+            return hr;
+        if (format != GUID_ContainerFormatGif)
+            return S_FALSE;
+        hr = candidate->decoder->GetFrameCount(&candidate->count);
+        if (FAILED(hr))
+            return hr;
+        if (candidate->count < 2)
+            return S_FALSE;
+        impl_ = std::move(candidate);
+        return S_OK;
+    }
+    catch (const std::bad_alloc&)
+    {
+        return E_OUTOFMEMORY;
+    }
+    catch (...)
+    {
+        return E_FAIL;
+    }
+}
+
+HRESULT GifFrameSequence::ReadFrame(UINT index, DecodedImage& output,
+                                    UINT& count, UINT& delayMs) noexcept
+{
+    output = {};
+    count = 0;
+    delayMs = 0;
+    if (!impl_ || index >= impl_->count)
+        return E_INVALIDARG;
+    try
+    {
+        const HRESULT hr = DecodeGifCanvas(*impl_->factory.Get(), *impl_->decoder.Get(),
+            index, (std::numeric_limits<std::uint64_t>::max)(), output,
+            nullptr, nullptr, &delayMs, &impl_->cursor);
+        if (SUCCEEDED(hr))
+            count = impl_->count;
+        return hr;
+    }
+    catch (const std::bad_alloc&)
+    {
+        return E_OUTOFMEMORY;
+    }
+    catch (...)
+    {
+        return E_FAIL;
+    }
+}
 
 HRESULT DecodeFrame(const wchar_t* path, UINT frameIndex, DecodedImage& output,
                     UINT* frameCount, bool autoRotate, UINT* frameDelayMs) noexcept
