@@ -2278,6 +2278,95 @@ BOOL CopyUNCPathToClipboard(const char* path, const char* name, BOOL isDir, HWND
     return FALSE;
 }
 
+bool CFilesWindow::DeferFocusedCopyDuringRefresh(CCopyFocusedNameModeEnum mode)
+{
+    if (FocusedCopyRefresh == nullptr)
+        return false;
+
+#ifdef _DEBUG
+    Salamander::ScopedFocusedCopyTrace trace;
+#endif
+    CFocusedCopyRefreshState& state = *FocusedCopyRefresh;
+    // A later request supersedes an earlier one, even if it cannot be
+    // satisfied safely. Never publish an older request afterwards.
+    state.Pending = false;
+    if ((mode != cfnmShort && mode != cfnmFull) ||
+        !Is(ptDisk) || state.Name.empty() || FocusedIndex != state.Index ||
+        GetDiskPathW() != state.Directory || !IsWindowEnabled(MainWindow->HWindow))
+    {
+        OPENSAL_FOCUSED_COPY_TRACE("row-refresh-refused", HWindow,
+            static_cast<DWORD>(FocusedIndex), static_cast<DWORD>(state.Index));
+        return true;
+    }
+
+    state.Sequence = GetClipboardSequenceNumber();
+    if (state.Sequence == 0)
+    {
+        OPENSAL_FOCUSED_COPY_TRACE("row-refresh-sequence-unavailable", HWindow, 0, 0);
+        return true;
+    }
+    state.Mode = mode;
+    state.Pending = true;
+    OPENSAL_FOCUSED_COPY_TRACE("row-refresh-deferred", HWindow,
+        static_cast<DWORD>(FocusedIndex), static_cast<DWORD>(Dirs->Count + Files->Count));
+    return true;
+}
+
+void CFilesWindow::CompleteDeferredFocusedCopy(const CFocusedCopyRefreshState& state)
+{
+    if (!state.Pending)
+        return;
+
+#ifdef _DEBUG
+    Salamander::ScopedFocusedCopyTrace trace;
+#endif
+    // Do not change the selection to satisfy the request, or overwrite
+    // a newer clipboard publication. The refreshed, focused row must
+    // still identify precisely the same directory entry.
+    if (MainWindow->GetActivePanel() != this || !Is(ptDisk) ||
+        !IsWindowEnabled(MainWindow->HWindow) ||
+        GetDiskPathW() != state.Directory ||
+        GetClipboardSequenceNumber() != state.Sequence)
+    {
+        OPENSAL_FOCUSED_COPY_TRACE("row-refresh-context-changed", HWindow, 0, 0);
+        return;
+    }
+
+    MainWindow->CancelPanelsUI();
+    if (MainWindow->GetActivePanel() != this || !Is(ptDisk) ||
+        GetDiskPathW() != state.Directory ||
+        FocusedIndex < 0 || FocusedIndex >= Dirs->Count + Files->Count ||
+        (FocusedIndex < Dirs->Count) != state.IsDirectory ||
+        GetClipboardSequenceNumber() != state.Sequence)
+    {
+        OPENSAL_FOCUSED_COPY_TRACE("row-refresh-context-changed", HWindow, 1, 0);
+        return;
+    }
+
+    const CFileData& row = FocusedIndex < Dirs->Count
+        ? Dirs->At(FocusedIndex) : Files->At(FocusedIndex - Dirs->Count);
+    try
+    {
+        std::wstring name;
+        if (!UnicodeDiskNames.TryGetRow(row.Name, name) || name != state.Name)
+        {
+            OPENSAL_FOCUSED_COPY_TRACE("row-refresh-identity-changed", HWindow,
+                static_cast<DWORD>(FocusedIndex), static_cast<DWORD>(state.Index));
+            return;
+        }
+
+        UserWorkedOnThisPath = TRUE;
+        const BOOL copied = CopyFocusedNameToClipboard(state.Mode);
+        OPENSAL_FOCUSED_COPY_TRACE("row-refresh-complete", HWindow,
+            static_cast<DWORD>(copied), state.Sequence);
+        (void)copied;
+    }
+    catch (const std::bad_alloc&)
+    {
+        TRACE_E(LOW_MEMORY);
+    }
+}
+
 BOOL CFilesWindow::CopyFocusedNameToClipboard(CCopyFocusedNameModeEnum mode)
 {
     CALL_STACK_MESSAGE2("CFilesWindow::CopyFocusedNameToClipboard(%d)", mode);
