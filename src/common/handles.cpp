@@ -1374,6 +1374,17 @@ LONG C__Handles::RegOpenKeyEx(HKEY hKey, LPCTSTR lpSubKey, DWORD ulOptions,
     return ret;
 }
 
+#ifndef UNICODE
+LONG C__Handles::RegOpenKeyExW(HKEY hKey, LPCWSTR lpSubKey, DWORD ulOptions,
+                              REGSAM samDesired, PHKEY phkResult)
+{
+    LONG ret = ::RegOpenKeyExW(hKey, lpSubKey, ulOptions, samDesired, phkResult);
+    CheckCreate(ret == ERROR_SUCCESS, __htKey, __hoRegOpenKeyEx,
+                (ret == ERROR_SUCCESS && phkResult != NULL) ? *phkResult : NULL, ret);
+    return ret;
+}
+#endif // !UNICODE
+
 LONG C__Handles::RegConnectRegistry(LPTSTR lpMachineName, HKEY hKey, PHKEY phkResult)
 {
     LONG ret = ::RegConnectRegistry(lpMachineName, hKey, phkResult);
@@ -1624,6 +1635,52 @@ BOOL C__Handles::CreateProcess(LPCTSTR lpApplicationName, LPTSTR lpCommandLine,
     }
     return ret;
 }
+
+#ifndef UNICODE
+BOOL C__Handles::CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine,
+                               LPSECURITY_ATTRIBUTES lpProcessAttributes,
+                               LPSECURITY_ATTRIBUTES lpThreadAttributes,
+                               BOOL bInheritHandles, DWORD dwCreationFlags,
+                               LPVOID lpEnvironment, LPCWSTR lpCurrentDirectory,
+                               LPSTARTUPINFOW lpStartupInfo,
+                               LPPROCESS_INFORMATION lpProcessInformation)
+{
+    BOOL ret = ::CreateProcessW(lpApplicationName, lpCommandLine,
+                               lpProcessAttributes, lpThreadAttributes,
+                               bInheritHandles, dwCreationFlags, lpEnvironment,
+                               lpCurrentDirectory, lpStartupInfo,
+                               lpProcessInformation);
+    if (ret)
+    {
+        if (lpProcessInformation != NULL)
+        {
+            if (lpProcessInformation->hProcess != NULL)
+                CheckCreate(TRUE, __htProcess, __hoCreateProcess,
+                            lpProcessInformation->hProcess, ERROR_SUCCESS, FALSE);
+            if (lpProcessInformation->hThread != NULL)
+                CheckCreate(TRUE, __htThread, __hoCreateProcess,
+                            lpProcessInformation->hThread);
+#ifdef MULTITHREADED_HANDLES_ENABLE
+            else
+            {
+                ::LeaveCriticalSection(&CriticalSection);
+            }
+#endif // MULTITHREADED_HANDLES_ENABLE
+        }
+#ifdef MULTITHREADED_HANDLES_ENABLE
+        else
+        {
+            ::LeaveCriticalSection(&CriticalSection);
+        }
+#endif // MULTITHREADED_HANDLES_ENABLE
+    }
+    else
+    {
+        CheckCreate(FALSE, __htProcess, __hoCreateProcess, NULL, GetLastError());
+    }
+    return ret;
+}
+#endif // !UNICODE
 
 HANDLE
 C__Handles::OpenProcess(DWORD dwDesiredAccess, BOOL bInheritHandle,

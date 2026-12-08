@@ -946,11 +946,14 @@ HWND CreateWicMenuBar(HWND owner, void** context) noexcept
 {
     if (!context) return nullptr;
     *context = nullptr;
-    auto* chrome = new (std::nothrow) WicMenuChrome;
-    if (!chrome) return nullptr;
-    chrome->owner = owner;
+    WicMenuChrome* chrome = nullptr;
     try
     {
+        // Use the ordinary debug-CRT-tracked new expression. Allocation
+        // failure is handled by the existing exception boundary.
+        chrome = new WicMenuChrome;
+        if (!chrome) return nullptr;
+        chrome->owner = owner;
         struct Bitmaps
         {
             HBITMAP color = nullptr, gray = nullptr, mask = nullptr;

@@ -313,6 +313,17 @@ public:
                        LPSTARTUPINFO lpStartupInfo,
                        LPPROCESS_INFORMATION lpProcessInformation);
 
+#ifndef UNICODE
+    // Explicit UTF-16 calls in the ANSI host must retain debug handle tracking.
+    BOOL CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine,
+                        LPSECURITY_ATTRIBUTES lpProcessAttributes,
+                        LPSECURITY_ATTRIBUTES lpThreadAttributes,
+                        BOOL bInheritHandles, DWORD dwCreationFlags,
+                        LPVOID lpEnvironment, LPCWSTR lpCurrentDirectory,
+                        LPSTARTUPINFOW lpStartupInfo,
+                        LPPROCESS_INFORMATION lpProcessInformation);
+#endif
+
     HANDLE OpenProcess(DWORD dwDesiredAccess, BOOL bInheritHandle,
                        DWORD dwProcessId);
 
@@ -538,6 +549,11 @@ public:
 
     LONG RegOpenKeyEx(HKEY hKey, LPCTSTR lpSubKey, DWORD ulOptions,
                       REGSAM samDesired, PHKEY phkResult);
+
+#ifndef UNICODE
+    LONG RegOpenKeyExW(HKEY hKey, LPCWSTR lpSubKey, DWORD ulOptions,
+                       REGSAM samDesired, PHKEY phkResult);
+#endif
 
     LONG RegConnectRegistry(LPTSTR lpMachineName, HKEY hKey, PHKEY phkResult);
 

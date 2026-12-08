@@ -614,6 +614,7 @@ function Run-Tests {
         'tools\tests\plugin_unicode_sdk.cpp',
         'tools\tests\pack_error_message.cpp',
         'tools\tests\pack_spawn_command.cpp',
+        'tools\tests\debug_wide_handle_contract.cpp',
         'tools\tests\archive_publication.cpp',
         'tools\tests\archive_mutation_metadata.cpp',
         'tools\tests\archive_mutation_publication.cpp',

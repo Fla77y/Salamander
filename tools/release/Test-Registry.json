@@ -782,6 +782,12 @@
       "Reason": "SalOpen process-owned read-only requests, delayed children and exact legacy bytes without shell associations."
     },
     {
+      "Path": "tools/tests/debug_wide_handle_contract.cpp",
+      "Kind": "Automatic",
+      "Owner": "tools/Manage-Salamander.ps1",
+      "Reason": "Compile the real ANSI debug handle-monitor API with explicit W and legacy signatures; actual product linking remains covered by the core build gate."
+    },
+    {
       "Path": "tools/tests/pack_spawn_command.cpp",
       "Kind": "Automatic",
       "Owner": "tools/Manage-Salamander.ps1",
