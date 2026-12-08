@@ -18,4 +18,8 @@ enum class ImageTransform
 // The input is updated only on success. Pixels remain straight-alpha BGRA.
 // Rejects inconsistent dimensions, stride, size and unknown transforms.
 HRESULT TransformImage(DecodedImage& image, ImageTransform transform) noexcept;
+// Copy a nonempty half-open pixel rectangle. The source and destination may
+// be the same object; destination is changed only after a complete copy.
+HRESULT CopyImageRegion(const DecodedImage& source, const RECT& region,
+                        DecodedImage& destination) noexcept;
 } // namespace pictview::wic
