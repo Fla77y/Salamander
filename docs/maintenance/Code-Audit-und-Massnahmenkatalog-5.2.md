@@ -1426,6 +1426,8 @@ Im Audit wurden Archive weder heruntergeladen noch entpackt und keine Installer 
 
 ## AUD-PKG-0002 – Wiederverwendete Buildoutputs sind keinem Quellstand zugeordnet
 
+**08.12.2026 – `57924d7a`.** Das öffentliche Manifest übernimmt die Release-Zeilen aus dem für die interne Artefakt-Provenienz nachgeprüften Hashstand. Reale Artefakt-Provenienz, spätere Dateiveränderungen und öffentliche Quellattestierung bleiben gesondert offen.
+
 **08.12.2026.** Synthetischer Windows-Gegenlauf der internen Artefaktbindung auf Teststand `49fcba1f` PASS, einschließlich Übereinstimmung der 242 Buildhashes, Ausschluss alter Setups, Abweisung geänderter Artefakte und Kennzeichnung unverifizierter Builds. Die Fachassertions liefen auf `91f2ca32` bereits durch, der Fixture-Cleanup scheiterte zweimal. Bereinigung korrigiert und mit den drei unveränderten Fixture-Blöcken verifiziert. Realer Gegenlauf auf `91f2ca32` bis einschließlich x64 Debug/Release, danach beim Win32-ZIP-SFX mit MSB4175 abgebrochen. Reale Artefaktbindung, öffentliches Pendant und Installer-/VM-Abnahme offen.
 
 **P1 · CONFIRMED_STATIC · IMPLEMENTED_UNVERIFIED · ADVANCED · A3/A4/A5/A10 · BUILD-02, PKG-01.** Wiederverwendungsgate implementiert; synthetischer Gegenlauf und realer Rebuild mit Herkunftsrecord auf 6c296a74 PASS. Realer SkipBuild-Paketgegenlauf auf 6c296a74 PASS (242 Hashes, beide Archive). Interne Artefaktbindung ergänzt, Gegenlauf und öffentlicher Herkunftsnachweis offen. Historischer Quellstand `5cc9dadfa93d5ecd1f09941ec8f414c94cc48dee`, konkretisiert die bereits bei AUD-PKG-0001 dokumentierte Nachweisgrenze.
@@ -1436,6 +1438,8 @@ Im Audit wurden Archive weder heruntergeladen noch entpackt und keine Installer 
 <a id="aud-pkg-0003"></a>
 
 ## AUD-PKG-0003 – Internes Paketmanifest zählt ältere Setup-Dateien mit
+
+**08.12.2026 – `57924d7a`.** Deterministische Simulation abweichender Bytes bei einem zweiten Prüfsummen-Lesezugriff belegt auf `98ebe60c` widersprüchliche Manifestwerte (RED, Exit 1). Gemeinsame Hashliste und echte Publikationslogik im inerten Testinventar jeweils mit und ohne Installer GREEN. Reale Paketabnahme weiter durch den zuletzt beim ZIP-SFX-Build dokumentierten MSB4175 blockiert.
 
 **08.12.2026.** Synthetisches Ausgabeinventar auf Teststand `49fcba1f` einschließlich liegengebliebener Setups, fehlender Ausgaben, unveränderter Altartefakte und vollständiger Fixture-Bereinigung PASS. Neuer realer Lauf auf `91f2ca32` vor Staging durch MSB4175 blockiert, Installer-/VM-Abnahme ausstehend.
 
