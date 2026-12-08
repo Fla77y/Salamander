@@ -41,6 +41,16 @@ struct NativeViewerInputPolicy
     DWORD wheelLines;
     DWORD wheelChars;
     bool showFullPath = true;
+    // Borrowed resource modules remain loaded for the viewer's lifetime.
+    // Zero IDs preserve the standalone viewer's resource-independent fallback.
+    HINSTANCE resourceModule = nullptr;
+    HINSTANCE languageModule = nullptr;
+    UINT handCursor = 0;
+    UINT dragCursor = 0;
+    UINT zoomInCursor = 0;
+    UINT zoomOutCursor = 0;
+    UINT openFilter = 0;
+    NativeViewerZoom configuredZoom = NativeViewerZoom::ShrinkToFit;
 };
 using ViewerInputPolicyProvider = NativeViewerInputPolicy (*)() noexcept;
 
