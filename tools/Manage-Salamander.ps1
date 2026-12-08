@@ -602,6 +602,7 @@ function Run-Tests {
         'tools\tests\unicode_tree_named_streams.cpp',
         'tools\tests\unicode_tree_readonly_indexing.cpp',
         'tools\tests\unicode_tree_target_identity.cpp',
+        'tools\tests\unicode_tree_self_copy.cpp',
         'tools\tests\unicode_tree_file_attributes.cpp',
         'tools\tests\unicode_tree_directory_compression.cpp',
         'tools\tests\unicode_tree_file_compression.cpp',
@@ -1439,7 +1440,7 @@ try {
                 }
                 if ($requestedSet.Contains('--test-gui-saved-unicode-copy-filter')) {
                     $longPathRunner = Join-Path $repository 'tools\release\tests\Invoke-IsolatedLongPaths.ps1'
-                    foreach ($scenario in @('SavedUnicodeRecursiveFilterKeepEmpty', 'SavedUnicodeRecursiveFilterSkipEmpty', 'SavedUnicodeRecursiveFilterPreserveTime', 'SavedUnicodeRecursiveFilterAttributes', 'SavedUnicodeRecursiveIgnoreAds', 'SavedUnicodeRecursiveDirectoryStreams', 'SavedUnicodeRecursiveReadOnlyIndexing', 'SavedUnicodeRecursiveTargetIdentity', 'SavedUnicodeRecursiveFileAttributesDefault', 'SavedUnicodeRecursiveFileAttributesPreserve', 'SavedUnicodeRecursiveDirectoryCompressionDefault', 'SavedUnicodeRecursiveDirectoryCompressionPreserve', 'SavedUnicodeRecursiveFileCompressionDefault', 'SavedUnicodeRecursiveFileCompressionPreserve', 'SavedUnicodeRecursiveSecurityDefault', 'SavedUnicodeRecursiveSecurityPreserve')) {
+                    foreach ($scenario in @('SavedUnicodeRecursiveFilterKeepEmpty', 'SavedUnicodeRecursiveFilterSkipEmpty', 'SavedUnicodeRecursiveFilterPreserveTime', 'SavedUnicodeRecursiveFilterAttributes', 'SavedUnicodeRecursiveIgnoreAds', 'SavedUnicodeRecursiveDirectoryStreams', 'SavedUnicodeRecursiveReadOnlyIndexing', 'SavedUnicodeRecursiveTargetIdentity', 'SavedUnicodeRecursiveSelfCopy', 'SavedUnicodeRecursiveFileAttributesDefault', 'SavedUnicodeRecursiveFileAttributesPreserve', 'SavedUnicodeRecursiveDirectoryCompressionDefault', 'SavedUnicodeRecursiveDirectoryCompressionPreserve', 'SavedUnicodeRecursiveFileCompressionDefault', 'SavedUnicodeRecursiveFileCompressionPreserve', 'SavedUnicodeRecursiveSecurityDefault', 'SavedUnicodeRecursiveSecurityPreserve')) {
                         Invoke-TestCase -Name "GUI $guiMode --test-gui-saved-unicode-copy-filter $scenario" -RequiresGuiSafety -Action {
                             Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $longPathRunner,
                                                       '-Configuration', $guiMode, '-Scenario', $scenario)

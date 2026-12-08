@@ -509,6 +509,21 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
         }
     }
 
+    // A different spelling (junction in an ancestor, short name, mapped
+    // path) can identify a directory inside the source. The textual prefix
+    // check below cannot detect that. Compare the pinned destination parent
+    // with every scanned source directory, including filtered-out directories,
+    // before allocating a staging subtree. Keep the fully filtered no-op.
+    if (targetGuard.handle != INVALID_HANDLE_VALUE &&
+        std::any_of(tree.begin(), tree.end(), [&](const Entry& entry)
+        {
+            return SameUnicodeTreeDirectory(entry.info, targetIdentity);
+        }))
+    {
+        error = ERROR_INVALID_PARAMETER;
+        return false;
+    }
+
     // Capture requested security before any staging allocation. A UI caller
     // may explicitly disable Copy Security after confirming a non-ACL target;
     // a direct caller must not silently lose requested security.

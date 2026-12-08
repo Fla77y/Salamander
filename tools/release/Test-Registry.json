@@ -488,6 +488,12 @@
       "Reason": ""
     },
     {
+      "Path": "tools/tests/unicode_tree_self_copy.cpp",
+      "Kind": "Automatic",
+      "Owner": "tools/Manage-Salamander.ps1",
+      "Reason": "F5 source-subtree containment by actual target parent identity, including a real junction alias."
+    },
+    {
       "Path": "tools/tests/unicode_tree_readonly_indexing.cpp",
       "Kind": "Automatic",
       "Owner": "tools/Manage-Salamander.ps1",

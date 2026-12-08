@@ -1,5 +1,7 @@
 # Salamander 5.2 – Testlücken, Nachweise und Abnahmeplan
 
+**08.12.2026 – Rekursive Unicode-F5-Zielcontainment über reale Verzeichnisidentität (AUD-WORKER-0003 / A0-01 / UP-04 / UP-06 / QA-01 / QA-03 / MGMT-03; IMPLEMENTED_UNVERIFIED).** Fortsetzungsauftrag: sämtliche offenen Produkt- und Testentwicklungslücken bearbeiten, direkt einchecken, ausdrücklich keine Windows-Testläufe. Ausgangs-HEAD `5a7b2d85291144834728e723cf6ed297a629a7a4`; ursprüngliche Quellanalyse auf `dc31ebd0c091f1d3d95126e77198e2134f5e0059`, nach parallel erfolgtem CopySecurity-Commit sämtliche überlappenden Änderungen auf den neuen HEAD angewendet, ohne dessen Änderungen zu ersetzen. Quellbefund: Der rekursive F5-Kern hielt die Zielparent-Identität, prüfte die Selbstkopie jedoch nur über einen textuellen Pfadpräfix. Ein anderer Pfad zu einem gewöhnlichen Kindverzeichnis (z. B. Junction in einem Vorfahren) konnte dadurch eine Stagingkopie innerhalb der Quelle zulassen. Nach dem vollständigen Quellplan und der SkipEmptyDirs-No-op-Behandlung vergleicht der Kern die gehaltene Zielparent-Identität mit allen tatsächlich geöffneten Quellverzeichnisidentitäten, auch ausgefilterten Verzeichnissen; Übereinstimmung führt vor Security-/ADS-Planung/Staging zu ERROR_INVALID_PARAMETER. Der bisherige textuelle Schutz und die No-Replace-Publikation bleiben erhalten. Keine Änderung des ungebundenen Clipboard-Aufrufers, keine öffentliche ABI-Änderung; Clipboard-Containment, vollständige handle-relative Vorfahren-/SMB-Sicherheit, der bestehende Kopierbudgetverbrauch bei Ablehnung und übrige Worker-Parität bleiben offen. Neue separate native Regression `tools/tests/unicode_tree_self_copy.cpp`: echte Unicode-/Langpfade, direkte Selbst-/Nachfahrenkopie, echte lokale Junction mit unabhängig bestätigter identischer Verzeichnis-ID, unveränderte Quellinventare und Bytes, Filter-No-op, externe Positivkopie und Cleanup; fehlende Junction-Fähigkeit erforderlicher SKIP. Neuer isolierter Hostfall `SavedUnicodeRecursiveSelfCopy` mit tatsächlichen F5-Bestätigungen, direktem und aliased Zielpanel, erwartetem Win32-87-Fehler, unabhängigen Inventar-/Byteprüfungen, Junction-Cleanup. Keine bestehende fachliche Assertion geändert. Manager, Registry, isolierter Runner und gepinnter Session-Adapter synchronisiert; manage.cmd delegiert unverändert. Statischer Quell-/Registry-/Dispatch-/Blob-Abgleich, kein Windows-/MSVC-/GUI-/CI-Lauf nach Nutzerauftrag; [skip ci]. Keine Gap-ID geschlossen, Produktentwicklung nicht abgeschlossen, Release NO-GO. Spätere Windows-Gates erst nach Abschluss der Produktentwicklung und Auftrag: `manage.cmd --build-delta --test --test-gui-saved-unicode-copy-filter`, danach `manage.cmd --test-all`.
+
 **2026-12-08 – Rekursive Unicode-F5-CopySecurity (AUD-WORKER-0003 / A0-01 / UP-04 / UP-06 / QA-01 / QA-03 / MGMT-03; IMPLEMENTED_UNVERIFIED).** Ausgangs-HEAD `dc31ebd0c091f1d3d95126e77198e2134f5e0059`. Gespeicherte Copy Security wird jetzt in der rekursiven F5-Policy berücksichtigt; bisheriges Original-Warnverfahren bei Ziel ohne persistente ACLs wiederverwendet, explizite Zustimmung zum Kopieren ohne ACLs erforderlich. Direkte Policy-Aufrufe verweigern fehlende ACL-Fähigkeit vor Staging. Eigentümer, Gruppe und DACL werden nach Filter/Pruning aus gehaltenen Quellhandles gelesen und auf geprüfte Staginghandles übertragen; Besitzer/Gruppe nur bei abweichenden SIDs setzen, DACL zuletzt, Schutzstatus und explizite ACE-Reihenfolge prüfen (geschützte DACL: alle ACEs), unveränderte Quell-ACL erneut prüfen. Verzeichnissicherheit vor Kindanlage, damit die Zielvererbung wirkt; bei CopySecurity bleibt das originale DELETE-/ACL-Root-Handle bis zur Veröffentlichung erhalten. Kein Token-/Privilegienwechsel; fehlende Berechtigung führt zur Ablehnung. Clipboard-Standard unverändert. Kein vollständiger Worker-Ersatz: privilegierte Owner/Group-Gegenläufe, Vererbungs-/SMB-/Rechtematrix, komplexe ACEs, Rechteänderungen durch Dritte, SetSecurityInfo-Vererbung in Staging und bestehende Create/Open-/Reopen-/Staging-Risiken bleiben ungeprüft. SACL und Mandatory Label gehören nicht zum ursprünglichen CopySecurity-Vertrag. Neuer nativer Test `unicode_tree_copy_security.cpp`: reale Unicode-Langpfade, geschützte und ungeschützte DACLs, unabhängige vollständige ACE-/Owner-/Group-Prüfung, beide Policy-Werte, Kollisionsschutz und fehlendes WRITE_DAC, Inventar-/Byteprüfung; fehlende ACL-Fähigkeit erforderlicher SKIP. Zwei neue isolierte Realhost-F5-Fälle `SavedUnicodeRecursiveSecurityDefault` und `SavedUnicodeRecursiveSecurityPreserve`, gespeicherter Registry-Wert, unabhängige ACL-/Vererbungsprüfung und bestehende Inventar-/Byteprüfungen. Keine vorhandene fachliche Assertion geändert. Manager, Registry, isolierter Runner und gepinnter Session-Adapter synchronisiert. Kein Windows-/MSVC-/GUI-/CI-Lauf nach Nutzerauftrag; keine Gap-ID geschlossen, Produktentwicklung nicht abgeschlossen, Release NO-GO. EFS, Speed/Idle, weitere Worker-/Find-/Plugin-/Archiv-/PictView-Parität und weitere A10-Nachweise fehlen. Spätere Windows-Prüfung erst nach Abschluss der Entwicklung und Auftrag: `manage.cmd --build-delta --test --test-gui-saved-unicode-copy-filter`; anschließend `manage.cmd --test-all`.
 
 **2026-12-08 – Rekursive Unicode-F5-Dateikompression (AUD-WORKER-0003 / A0-01 / UP-04 / UP-06 / QA-01 / QA-03 / MGMT-03; IMPLEMENTED_UNVERIFIED).** Ausgangs-HEAD `4847f9589bd1cc14ccbffa790754d4f160c1b127`. Der rekursive F5-Pfad wählt nun explizit NTFS-Dateikompression entsprechend CopyAttrs (Quellzustand) oder Zielverzeichnisvererbung. Der identitätsgeprüfte Staginghandle setzt die Kompression vor No-Replace-Publikation; bei ReadOnly-bedingtem Zugriff wird das Stagingattribut temporär gelöst, über ReOpenFile ein zweiter identitätsgeprüfter Handle erworben und ReadOnly wiederhergestellt. Kopierzeitstempel und Dateigröße werden berücksichtigt, Haupt-/Zusatzhandle bleiben bei ADS-Prüfung gehalten; bekannte fehlende Kompressionsfähigkeit bei angeforderter Quellkompression wird vor Staging abgewiesen. Clipboard-Standard unverändert. Kein vollständiger Worker-Ersatz: EFS, ACL, Speed/Idle, Dialog-/Großbaum-/Mehrfachauswahlparität, Rechte-/SMB-Gegenläufe und bestehende Create/Open-/CopyFileEx/Reopen- und Staging-Risiken einschließlich des Fensters vor Erwerb des zweiten Datenhandles bleiben offen. Neuer nativer Test `unicode_tree_file_compression.cpp` mit echten Unicode-Langpfaden, beiden CopyAttrs-Werten, komprimiertem/unkomprimiertem Zielparent, ReadOnly, benannten Streams, unabhängigen Flag-/Zeit-/Byteprüfungen, Kollisionsschutz und Handle-Sharing-Negativfällen; fehlende Dateisystemfähigkeit erforderlicher SKIP. Zwei neue isolierte Realhost-F5-Fälle `SavedUnicodeRecursiveFileCompressionDefault` und `SavedUnicodeRecursiveFileCompressionPreserve` mit gespeichertem Registry-Wert und unabhängigen Inventar-/Byte-/ADS-/Zeit-/Flagprüfungen. Keine bestehende fachliche Testassertion geändert. Manager, Registry, isolierter Runner und gepinnter Session-Adapter synchronisiert. Statische Quellprüfung, kein Windows-/MSVC-/GUI-/CI-Lauf nach Nutzerauftrag; keine Gap-ID geschlossen, Produktentwicklung nicht abgeschlossen, Release NO-GO. Spätere Windows-Prüfung ausschließlich nach Abschluss der Entwicklung und Auftrag: `manage.cmd --build-delta --test --test-gui-saved-unicode-copy-filter`; anschließend `manage.cmd --test-all`.
@@ -977,6 +979,8 @@ und Unicode-/Langpfad-Grenzen klassifizieren.
 
 ### [ ] A0-01 – Vollständiger Legacy-Verhaltenskatalog (**P0**, TEILBELEGT)
 
+**08.12.2026 – F5-Teilmaßnahme Zielcontainment:** siehe Dokumentkopf, native und Realhost-Regression implementiert, nicht ausgeführt; Status bleibt offen/teilbelegt.
+
 **08.12.2026 – Teilmaßnahme CopySecurity:** siehe aktuellen Eintrag am Dokumentanfang; EFS/weitere Worker-Parität und Nachweise bleiben offen.
 
 **08.12.2026 – Teilmaßnahme Dateikompression:** siehe aktuellen Eintrag am Dokumentanfang; EFS/ACL/weitere Worker-Parität und Nachweise bleiben offen.
@@ -1526,6 +1530,8 @@ und das echte zweite Volume sind noch ausstehend.**
 
 ### [ ] UP-04 – Kopieren/Bewegen über Volume- und Worker-Grenzen (**P0**, TEILBELEGT)
 
+**08.12.2026 – F5-Teilmaßnahme Zielcontainment:** siehe Dokumentkopf, native und Realhost-Regression implementiert, nicht ausgeführt; Status bleibt offen/teilbelegt.
+
 **08.12.2026 – Teilmaßnahme CopySecurity:** siehe aktuellen Eintrag am Dokumentanfang; EFS/weitere Worker-Parität und Nachweise bleiben offen.
 
 **08.12.2026 – Teilmaßnahme Dateikompression:** siehe aktuellen Eintrag am Dokumentanfang; EFS/ACL/weitere Worker-Parität und Nachweise bleiben offen.
@@ -1717,6 +1723,8 @@ externen Editierens, Kopieren als UNC, Drag/Drop und
 der Shell-Properties steht noch aus.
 
 ### [ ] UP-06 – Shell, Zwischenablage, externe Programme, Dateiattribute (**P1**, OFFEN)
+
+**08.12.2026 – F5-Teilmaßnahme Zielcontainment:** siehe Dokumentkopf, native und Realhost-Regression implementiert, nicht ausgeführt; Status bleibt offen/teilbelegt.
 
 **08.12.2026 – Teilmaßnahme CopySecurity:** siehe aktuellen Eintrag am Dokumentanfang; EFS/weitere Worker-Parität und Nachweise bleiben offen.
 
@@ -2048,6 +2056,8 @@ Technische Maßnahmen: [AUD-MGMT-0001](Code-Audit-und-Massnahmenkatalog-5.2.md#a
   keine gefälschten PASS-Meldungen.
 
 ### [ ] MGMT-03 – Test-Registry gegen unbemerkte Auslassungen (**P2**, TEILBELEGT)
+
+**08.12.2026 – F5-Teilmaßnahme Zielcontainment:** siehe Dokumentkopf, native und Realhost-Regression implementiert, nicht ausgeführt; Status bleibt offen/teilbelegt.
 
 **08.12.2026 – Teilmaßnahme CopySecurity:** siehe aktuellen Eintrag am Dokumentanfang; EFS/weitere Worker-Parität und Nachweise bleiben offen.
 
@@ -2673,6 +2683,8 @@ Technische Maßnahmen: [AUD-TEST-PICTVIEW-0001](Code-Audit-und-Massnahmenkatalog
 
 ### [ ] QA-01 – Fehler-/Abbruch- und Sicherheitsmatrix (**P0**, OFFEN)
 
+**08.12.2026 – F5-Teilmaßnahme Zielcontainment:** siehe Dokumentkopf, native und Realhost-Regression implementiert, nicht ausgeführt; Status bleibt offen/teilbelegt.
+
 **08.12.2026 – Teilmaßnahme CopySecurity:** siehe aktuellen Eintrag am Dokumentanfang; EFS/weitere Worker-Parität und Nachweise bleiben offen.
 
 **08.12.2026 – Teilmaßnahme Dateikompression:** siehe aktuellen Eintrag am Dokumentanfang; EFS/ACL/weitere Worker-Parität und Nachweise bleiben offen.
@@ -2794,6 +2806,8 @@ Technische Maßnahmen: [AUD-TEST-PLUGIN-0001](Code-Audit-und-Massnahmenkatalog-5
   Ausschlüsse (WinAPI-/GUI-Boundaries).
 
 ### [ ] QA-03 – Wiederholbarkeit, GUI-Flakiness und Ressourcen (**P1**, TEILBELEGT)
+
+**08.12.2026 – F5-Teilmaßnahme Zielcontainment:** siehe Dokumentkopf, native und Realhost-Regression implementiert, nicht ausgeführt; Status bleibt offen/teilbelegt.
 
 **08.12.2026 – Teilmaßnahme CopySecurity:** siehe aktuellen Eintrag am Dokumentanfang; EFS/weitere Worker-Parität und Nachweise bleiben offen.
 

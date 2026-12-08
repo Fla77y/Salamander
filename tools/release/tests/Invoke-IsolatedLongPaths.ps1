@@ -4,7 +4,7 @@
 [CmdletBinding()]
 param(
     [ValidateSet('Debug','Release')][string]$Configuration = 'Release',
-    [Parameter(Mandatory)][ValidateSet('History','Clipboard','RecycleFile','RecycleDirectory','PermanentDirectoryDelete','SavedUnicodeCopyFilter','SavedUnicodeRecursiveFilterKeepEmpty','SavedUnicodeRecursiveFilterSkipEmpty','SavedUnicodeRecursiveFilterPreserveTime','SavedUnicodeRecursiveFilterAttributes','SavedUnicodeRecursiveIgnoreAds','SavedUnicodeRecursiveDirectoryStreams','SavedUnicodeRecursiveReadOnlyIndexing','SavedUnicodeRecursiveTargetIdentity','SavedUnicodeRecursiveFileAttributesDefault','SavedUnicodeRecursiveFileAttributesPreserve','SavedUnicodeRecursiveDirectoryCompressionDefault','SavedUnicodeRecursiveDirectoryCompressionPreserve','SavedUnicodeRecursiveFileCompressionDefault','SavedUnicodeRecursiveFileCompressionPreserve','SavedUnicodeRecursiveSecurityDefault','SavedUnicodeRecursiveSecurityPreserve','SavedUnicodeIgnoreAds','SavedUnicodeCopySpeed','SavedUnicodeCopyAttributes','SavedUnicodeCopySecurity','SavedUnicodeStartOnIdle')][string]$Scenario
+    [Parameter(Mandatory)][ValidateSet('History','Clipboard','RecycleFile','RecycleDirectory','PermanentDirectoryDelete','SavedUnicodeCopyFilter','SavedUnicodeRecursiveFilterKeepEmpty','SavedUnicodeRecursiveFilterSkipEmpty','SavedUnicodeRecursiveFilterPreserveTime','SavedUnicodeRecursiveFilterAttributes','SavedUnicodeRecursiveIgnoreAds','SavedUnicodeRecursiveDirectoryStreams','SavedUnicodeRecursiveReadOnlyIndexing','SavedUnicodeRecursiveTargetIdentity','SavedUnicodeRecursiveSelfCopy','SavedUnicodeRecursiveFileAttributesDefault','SavedUnicodeRecursiveFileAttributesPreserve','SavedUnicodeRecursiveDirectoryCompressionDefault','SavedUnicodeRecursiveDirectoryCompressionPreserve','SavedUnicodeRecursiveFileCompressionDefault','SavedUnicodeRecursiveFileCompressionPreserve','SavedUnicodeRecursiveSecurityDefault','SavedUnicodeRecursiveSecurityPreserve','SavedUnicodeIgnoreAds','SavedUnicodeCopySpeed','SavedUnicodeCopyAttributes','SavedUnicodeCopySecurity','SavedUnicodeStartOnIdle')][string]$Scenario
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -81,6 +81,10 @@ $mode = switch ($Scenario) {
     }
     SavedUnicodeRecursiveTargetIdentity {
         $additionalDriverOptions = @('-SavedUnicodeRecursiveFilter','TargetIdentity')
+        '-ShortUnicodeMultiSelectOnly'
+    }
+    SavedUnicodeRecursiveSelfCopy {
+        $additionalDriverOptions = @('-SavedUnicodeRecursiveFilter','SelfCopy')
         '-ShortUnicodeMultiSelectOnly'
     }
     SavedUnicodeCopyFilter {

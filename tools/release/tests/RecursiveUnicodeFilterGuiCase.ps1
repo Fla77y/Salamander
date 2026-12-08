@@ -567,3 +567,48 @@ function Test-RecursiveUnicodeCopySecurityGui {
         }
     }
 }
+
+
+# F5 must reject a destination parent inside the source even if a junction
+# in an ancestor changes its spelling. Use an ordinary long descendant so
+# the actual selected target directory itself is not a reparse point.
+function Test-RecursiveUnicodeSelfCopyGui {
+    param([object]$Fixture, [string]$Source)
+    $aliasPath = Join-Path $Source ('self-copy-alias-' + [Guid]::NewGuid().ToString('N'))
+    $relative = $Fixture.RetainedDirs[-1]
+    $direct = Join-Path $Fixture.Root $relative
+    $throughAlias = Join-Path $aliasPath $relative
+    Assert-True ($direct.Length -gt 260 -and $throughAlias.Length -gt 260) 'Self-copy targets force the wide path'
+    try {
+        try {
+            $null = New-Item -ItemType Junction -Path $aliasPath -Target $Fixture.Root -ErrorAction Stop
+        }
+        catch {
+            Write-Host ('SKIP: could not create the required local junction fixture: ' + $_.Exception.Message)
+            return
+        }
+        Assert-True (([IO.File]::GetAttributes($aliasPath) -band [IO.FileAttributes]::ReparsePoint) -ne 0) 'Real junction fixture'
+        Assert-True (([IO.File]::GetAttributes($throughAlias) -band [IO.FileAttributes]::ReparsePoint) -eq 0) 'Alias target is an ordinary descendant'
+        Assert-True ([Linq.Enumerable]::SequenceEqual[byte](
+            [IO.File]::ReadAllBytes((Join-Path $aliasPath $Fixture.Keep)), $Fixture.Files[$Fixture.Keep])) 'Alias resolves to actual source payload'
+        foreach ($target in @($direct, $throughAlias)) {
+            Send-Keys '{TAB}'
+            Go-ToPath $target
+            Assert-True ((Read-PanelPath) -ceq $target) 'Exact self-copy target panel'
+            Send-Keys '{TAB}'
+            Assert-True ((Read-PanelPath) -ceq $Source) 'Exact self-copy source panel'
+            Invoke-RecursiveFilterF5 -Name $Fixture.Name -SourceRoot $Fixture.Root -Target $target
+            Wait-Until { (Get-TestDialog) -match 'Unicode directory copy failed \(Win32 87\)' } 'Self-copy refused before publication'
+            Send-Keys '{ENTER}'
+            Wait-Until { [string]::IsNullOrEmpty((Get-TestDialog)) } 'Self-copy warning dismissed'
+            Assert-RecursiveFilterTree -Root $Fixture.Root -Files $Fixture.Files -Directories $Fixture.Dirs
+        }
+        Send-Keys '{TAB}'
+        Go-ToPath $Fixture.Target
+        Send-Keys '{TAB}'
+        Assert-RecursiveFilterTree -Root $Fixture.Target -Files @{} -Directories @()
+    }
+    finally {
+        if ([IO.Directory]::Exists($aliasPath)) { [IO.Directory]::Delete($aliasPath) }
+    }
+}
