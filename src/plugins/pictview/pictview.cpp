@@ -170,6 +170,8 @@ bool FormatWicPipette(bool hexadecimal, bool inImage, LONG x, LONG y,
                       _snprintf_s(buffer, capacity, _TRUNCATE, format, r, g, b)) >= 0;
 }
 
+void ShowWicHistogram(HWND owner, DWORD (*data)[256], HWND* activeWindow) noexcept;
+
 // Both mouse-wheel queries are documented as callable from viewer threads.
 pictview::wic::NativeViewerInputPolicy ReadWicInputPolicy() noexcept
 {
@@ -183,7 +185,8 @@ pictview::wic::NativeViewerInputPolicy ReadWicInputPolicy() noexcept
             static_cast<pictview::wic::NativeViewerZoom>((options >> kInitialZoomShift) & 3ULL),
             IDC_SELECT, IDS_TITLE, IDS_TITLE_MULTI, IDS_PLUGINNAME, IDS_NCOLORS_CMYK,
             IDS_CLIPBOARD_TITLE, FormatWicColorCount,
-            IDC_PIPETA, TIP_WINDOW_CLASSNAME, (options & kPipetteHex) != 0, FormatWicPipette};
+            IDC_PIPETA, TIP_WINDOW_CLASSNAME, (options & kPipetteHex) != 0, FormatWicPipette,
+            ShowWicHistogram, WM_USER_SETTINGCHANGE};
 }
 
 void PublishWicOptions() noexcept
@@ -323,6 +326,51 @@ CExtraScanImagesToOpen ExtraScanImagesToOpen; // list of all images from the sca
 #define IDX_TB_PREVSELFILE 36
 #define IDX_TB_NEXTSELFILE 37
 #define IDX_TB_COUNT 38
+
+namespace
+{
+// Reuse the original histogram window and full toolbar image strips. The
+// temporary GDI objects belong to this invocation, not the native viewer.
+void ShowWicHistogram(HWND owner, DWORD (*data)[256], HWND* activeWindow) noexcept
+{
+    struct Graphics
+    {
+        HBITMAP color = nullptr, gray = nullptr, mask = nullptr;
+        HIMAGELIST hot = nullptr, normal = nullptr;
+        ~Graphics()
+        {
+            if (hot) ImageList_Destroy(hot);
+            if (normal) ImageList_Destroy(normal);
+            if (mask) DeleteObject(mask);
+            if (gray) DeleteObject(gray);
+            if (color) DeleteObject(color);
+        }
+    } graphics;
+    try
+    {
+        graphics.color = LoadBitmap(DLLInstance, MAKEINTRESOURCE(
+            SalamanderGeneral->CanUse256ColorsBitmap() ? IDB_TOOLBAR256 : IDB_TOOLBAR16));
+        if (!graphics.color || !SalamanderGUI->CreateGrayscaleAndMaskBitmaps(
+                graphics.color, RGB(255, 0, 255), graphics.gray, graphics.mask) ||
+            !graphics.gray || !graphics.mask)
+            return;
+        graphics.hot = ImageList_Create(16, 16, ILC_MASK | ILC_COLORDDB, IDX_TB_COUNT, 1);
+        graphics.normal = ImageList_Create(16, 16, ILC_MASK | ILC_COLORDDB, IDX_TB_COUNT, 1);
+        if (!graphics.hot || !graphics.normal ||
+            ImageList_Add(graphics.hot, graphics.color, graphics.mask) < 0 ||
+            ImageList_Add(graphics.normal, graphics.gray, graphics.mask) < 0 ||
+            ImageList_GetImageCount(graphics.hot) < IDX_TB_COUNT ||
+            ImageList_GetImageCount(graphics.normal) < IDX_TB_COUNT)
+            return;
+        LPDWORD channels[5] = {data[0], data[1], data[2], data[3], data[4]};
+        CHistogramWindow(owner, graphics.normal, graphics.hot, channels).Show(activeWindow);
+    }
+    catch (...)
+    {
+        // Do not let a plugin UI allocation failure unwind through ViewerProc.
+    }
+}
+}
 
 MENU_TEMPLATE_ITEM MenuTemplate[] =
     {

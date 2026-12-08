@@ -68,6 +68,9 @@ struct NativeViewerInputPolicy
     bool pipetteHex = false;
     bool (*formatPipette)(bool hexadecimal, bool inImage, LONG x, LONG y,
                           COLORREF color, char* buffer, std::size_t capacity) noexcept = nullptr;
+    // Existing plugin histogram UI; five channels in its historical order.
+    void (*showHistogram)(HWND owner, DWORD (*data)[256], HWND* activeWindow) noexcept = nullptr;
+    UINT histogramSettingsMessage = 0;
 };
 using ViewerInputPolicyProvider = NativeViewerInputPolicy (*)() noexcept;
 

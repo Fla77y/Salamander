@@ -69,6 +69,7 @@ struct WindowState
     POINT dragPosition{};
     ViewerTool tool = ViewerTool::Hand;
     HWND pipetteWindow = nullptr;
+    HWND histogramWindow = nullptr; // borrowed during the modal histogram
     char pipetteText[512]{}; // borrowed by the original tooltip window
     RECT selection{}; // half-open, in original image pixels
     bool regionDragging = false;
@@ -1477,6 +1478,53 @@ void ScrollWheel(HWND hwnd, WindowState& state, bool horizontal,
     }
 }
 
+// Calculate five 256-bin histograms from the current unscaled WIC frame.
+// RGBSum adds the three component counts; luminosity uses rounded BT.601
+// luma on the normalized, unpremultiplied BGRA samples (alpha is not a channel).
+void ShowHistogram(HWND hwnd, WindowState& state) noexcept
+{
+    if (!state.readInputPolicy || state.fileDialogActive)
+        return;
+    const auto policy = state.readInputPolicy();
+    const auto& image = state.image;
+    const auto rowBytes = static_cast<std::uint64_t>(image.width) * 4;
+    const auto total = static_cast<std::uint64_t>(image.stride) * image.height;
+    const auto pixels = static_cast<std::uint64_t>(image.width) * image.height;
+    if (!policy.showHistogram || !image.width || !image.height ||
+        rowBytes > image.stride || total > image.bgra.size() ||
+        pixels > MAXDWORD / 3)
+        return;
+
+    DWORD data[5][256]{};
+    const HCURSOR previousCursor = SetCursor(LoadCursor(nullptr, IDC_WAIT));
+    for (UINT y = 0; y < image.height; ++y)
+    {
+        const auto* pixel = image.bgra.data() + static_cast<std::size_t>(y) * image.stride;
+        for (UINT x = 0; x < image.width; ++x, pixel += 4)
+        {
+            const unsigned b = pixel[0], g = pixel[1], r = pixel[2];
+            ++data[0][(299 * r + 587 * g + 114 * b + 500) / 1000];
+            ++data[1][r];
+            ++data[2][g];
+            ++data[3][b];
+        }
+    }
+    for (unsigned i = 0; i < 256; ++i)
+        data[4][i] = data[1][i] + data[2][i] + data[3][i];
+    SetCursor(previousCursor);
+
+    state.fileDialogActive = true;
+    HidePipette(state);
+    if (state.draggingImage)
+        EndImageDrag(hwnd, state);
+    DisarmAnimation(hwnd, state);
+    policy.showHistogram(hwnd, data, &state.histogramWindow);
+    state.histogramWindow = nullptr;
+    state.fileDialogActive = false;
+    if (IsWindow(hwnd))
+        ArmAnimation(hwnd, state);
+}
+
 // Explicit frame navigation retains the image if decoding fails.
 void NavigateFrame(HWND hwnd, WindowState& state, bool previous, bool endpoint)
 {
@@ -1681,6 +1729,14 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
     {
         RefreshColors(hwnd, *state);
         RefreshTitle(hwnd, *state);
+        return 0;
+    }
+
+    if (state && state->histogramWindow && state->readInputPolicy &&
+        message == state->readInputPolicy().histogramSettingsMessage)
+    {
+        if (IsWindow(state->histogramWindow))
+            SendMessageW(state->histogramWindow, message, wParam, lParam);
         return 0;
     }
 
@@ -2163,7 +2219,11 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                 return 0;
             case 'H':
                 if (GetKeyState(VK_CONTROL) < 0)
-                    break; // Ctrl+H belongs to Histogram, not mirror.
+                {
+                    if (GetKeyState(VK_SHIFT) >= 0 && (lParam & (1L << 30)) == 0)
+                        ShowHistogram(hwnd, *state);
+                    return 0;
+                }
                 if (TransformFrame(*state, ImageTransform::FlipHorizontal))
                 {
                     StopAnimation(hwnd, *state);

@@ -83,7 +83,7 @@ CHistogramControl::CHistogramControl(LPDWORD* data)
 CHistogramControl::~CHistogramControl()
 {
     int c;
-    for (c = 0; c < 4; c++)
+    for (c = 0; c < 5; c++)
         DeleteObject(Pen[c]);
     DeleteObject(LightHPen);
     DeleteObject(FaceHPen);
@@ -227,36 +227,59 @@ CHistogramControl::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
 
 CHistogramWindow::CConfiguration CHistogramWindow::Configuration;
 LPCTSTR CHistogramWindow::RegistryName = _T("Histogram Configuration");
+namespace { SRWLOCK HistogramConfigurationLock = SRWLOCK_INIT; }
 
 CHistogramWindow::CHistogramWindow(CViewerWindow* viewer, LPDWORD* data)
-    : CWindow(ooStatic), Histogram(data), Viewer(viewer)
+    : CHistogramWindow(viewer->HWindow, viewer->HGrayToolBarImageList,
+                       viewer->HHotToolBarImageList, data)
 {
-    Toolbar = NULL;
+    Viewer = viewer;
 }
 
-void CHistogramWindow::Show()
+CHistogramWindow::CHistogramWindow(HWND owner, HIMAGELIST normal, HIMAGELIST hot, LPDWORD* data)
+    : CWindow(ooStatic), Owner(owner), NormalImages(normal), HotImages(hot),
+      Toolbar(NULL), Histogram(data)
 {
-    CreateEx(/*WS_EX_TOOLWINDOW*/ 0,
+}
+
+void CHistogramWindow::Show(HWND* activeWindow)
+{
+    if (!IsWindow(Owner) || !CreateEx(/*WS_EX_TOOLWINDOW*/ 0,
              CWINDOW_CLASSNAME, LoadStr(IDS_HIST_HISTOGRAM),
              WS_POPUP | WS_CLIPCHILDREN | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME,
-             0, 0, 100, 100, Viewer->HWindow, NULL,
-             DLLInstance, this);
-
-    Viewer->HHistogramWindow = HWindow; // we want font change notifications because we have a toolbar
-
-    MSG msg;
-    BOOL ret = TRUE;
-    while (HWindow != NULL && // when closing from another thread (shutdown / closing Salamander main window) the window may no longer exist
-           IsWindow(HWindow) && (ret = GetMessage(&msg, NULL, 0, 0)) != 0)
+             0, 0, 100, 100, Owner, NULL, DLLInstance, this))
     {
-        if (ret == -1)
+        RestoreOwner();
+        if (Toolbar)
+        {
+            SalamanderGUI->DestroyToolBar(Toolbar);
+            Toolbar = NULL;
+        }
+        return;
+    }
+
+    // The owner forwards font change notifications to this live HWND.
+    if (Viewer) Viewer->HHistogramWindow = HWindow;
+    if (activeWindow) *activeWindow = HWindow;
+
+    MSG msg{};
+    BOOL ret = TRUE;
+    while (HWindow != NULL && IsWindow(HWindow))
+    {
+        ret = GetMessage(&msg, NULL, 0, 0);
+        if (ret <= 0)
             break;
-        // process the message
         TranslateMessage(&msg);
         DispatchMessage(&msg);
     }
-
-    Viewer->HHistogramWindow = NULL;
+    if (Viewer) Viewer->HHistogramWindow = NULL;
+    if (activeWindow) *activeWindow = NULL;
+    RestoreOwner();
+    if (HWindow && IsWindow(HWindow))
+        DestroyWindow(HWindow);
+    // Do not consume the viewer thread's shutdown in the nested pump.
+    if (ret == 0)
+        PostQuitMessage(static_cast<int>(msg.wParam));
 }
 
 void CHistogramWindow::LoadConfiguration(HKEY key,
@@ -266,26 +289,36 @@ void CHistogramWindow::LoadConfiguration(HKEY key,
 
     if (registry->GetValue(key, RegistryName, REG_BINARY, &cfg, sizeof(cfg)) &&
         cfg.Version == CConfiguration::CurrentVersion)
+    {
+        AcquireSRWLockExclusive(&HistogramConfigurationLock);
         Configuration = cfg;
+        ReleaseSRWLockExclusive(&HistogramConfigurationLock);
+    }
 }
 
 void CHistogramWindow::SaveConfiguration(HKEY key,
                                          CSalamanderRegistryAbstract* registry)
 {
-    registry->SetValue(key, RegistryName, REG_BINARY, &Configuration,
-                       sizeof(Configuration));
+    AcquireSRWLockShared(&HistogramConfigurationLock);
+    const CConfiguration cfg = Configuration;
+    ReleaseSRWLockShared(&HistogramConfigurationLock);
+    registry->SetValue(key, RegistryName, REG_BINARY, &cfg, sizeof(cfg));
 }
 
 BOOL CHistogramWindow::Init()
 {
+    AcquireSRWLockShared(&HistogramConfigurationLock);
+    const CConfiguration cfg = Configuration;
+    ReleaseSRWLockShared(&HistogramConfigurationLock);
     // create the toolbar
     Toolbar = SalamanderGUI->CreateToolBar(HWindow);
     if (!Toolbar)
         return FALSE;
     Toolbar->SetStyle(TLB_STYLE_IMAGE | TLB_STYLE_TEXT);
-    Toolbar->CreateWnd(HWindow);
-    Toolbar->SetImageList(Viewer->HGrayToolBarImageList);
-    Toolbar->SetHotImageList(Viewer->HHotToolBarImageList);
+    if (!Toolbar->CreateWnd(HWindow))
+        return FALSE;
+    Toolbar->SetImageList(NormalImages);
+    Toolbar->SetHotImageList(HotImages);
 
     // channel selection
     TLBI_ITEM_INFO2 tii;
@@ -293,27 +326,33 @@ BOOL CHistogramWindow::Init()
     tii.Style = TLBI_STYLE_DROPDOWN | TLBI_STYLE_WHOLEDROPDOWN | TLBI_STYLE_SHOWTEXT;
     tii.Text = LoadStr(IDS_HIST_LUMINOSITY);
     tii.ID = cmdChannel;
-    Toolbar->InsertItem2(0xFFFFFFFF, TRUE, &tii);
+    if (!Toolbar->InsertItem2(0xFFFFFFFF, TRUE, &tii))
+        return FALSE;
 
     // separator
     tii.Mask = TLBI_MASK_STYLE;
     tii.Style = TLBI_STYLE_SEPARATOR;
-    Toolbar->InsertItem2(0xFFFFFFFF, TRUE, &tii);
+    if (!Toolbar->InsertItem2(0xFFFFFFFF, TRUE, &tii))
+        return FALSE;
 
     // toggles the display of other channels
     tii.Mask = TLBI_MASK_IMAGEINDEX | TLBI_MASK_ID | TLBI_MASK_STYLE;
     tii.Style = TLBI_STYLE_CHECK;
     tii.ImageIndex = IDX_TB_OTHERCHANNELS;
     tii.ID = cmdOtherChannels;
-    Toolbar->InsertItem2(0xFFFFFFFF, TRUE, &tii);
+    if (!Toolbar->InsertItem2(0xFFFFFFFF, TRUE, &tii))
+        return FALSE;
 
     // create the histogram
-    Histogram.CreateEx(WS_EX_STATICEDGE, CWINDOW_CLASSNAME, _T(""),
+    if (!Histogram.CreateEx(WS_EX_STATICEDGE, CWINDOW_CLASSNAME, _T(""),
                        WS_CHILD | WS_VISIBLE,
                        0, Toolbar->GetNeededHeight(), 10, 10, HWindow, NULL,
-                       DLLInstance, &Histogram);
-    Histogram.SetChannel(Configuration.Channel);
-    Histogram.SetShowOtherChannels(Configuration.ShowOtherChannels);
+                       DLLInstance, &Histogram))
+        return FALSE;
+    Histogram.SetChannel(cfg.Channel >= CHistogramControl::Luminosity &&
+                         cfg.Channel <= CHistogramControl::RGBSum ? cfg.Channel :
+                         CHistogramControl::RGBSum);
+    Histogram.SetShowOtherChannels(cfg.ShowOtherChannels);
 
     RECT wr, cr;
     GetWindowRect(HWindow, &wr);
@@ -329,58 +368,79 @@ BOOL CHistogramWindow::Init()
     UpdateToolbar();
     ShowWindow(Toolbar->GetHWND(), SW_SHOW);
 
-    int width = Configuration.HistogramWidth + FrameWidth;
+    int width = cfg.HistogramWidth + FrameWidth;
     int height =
         Toolbar->GetNeededHeight() +
-        Configuration.HistogramHeight + frameHeight;
+        cfg.HistogramHeight + frameHeight;
 
     RECT r;
-    GetWindowRect(Viewer->HWindow, &wr);
-    if (Configuration.WindowX < 0)
+    GetWindowRect(Owner, &wr);
+    if (cfg.WindowX < 0)
     {
         r.left = (wr.left + wr.right - width) / 2;
         r.top = (wr.top + wr.bottom - height) / 2;
     }
     else
     {
-        r.left = Configuration.WindowX;
-        r.top = Configuration.WindowY;
+        r.left = cfg.WindowX;
+        r.top = cfg.WindowY;
     }
     r.right = r.left + width;
     r.bottom = r.top + height;
     SalamanderGeneral->MultiMonEnsureRectVisible(&r, FALSE);
 
-    SetWindowPos(HWindow, NULL, r.left, r.top, width, height,
-                 SWP_NOZORDER | SWP_SHOWWINDOW);
-
-    EnableWindow(Viewer->HWindow, FALSE);
-
+    OwnerDisabled = IsWindowEnabled(Owner) != FALSE;
+    if (OwnerDisabled)
+        EnableWindow(Owner, FALSE);
+    if (!SetWindowPos(HWindow, NULL, r.left, r.top, width, height,
+                      SWP_NOZORDER | SWP_SHOWWINDOW))
+    {
+        RestoreOwner();
+        return FALSE;
+    }
+    Initialized = true;
     return TRUE;
 }
 
 void CHistogramWindow::Destroy()
 {
-    RECT r;
-
-    GetWindowRect(HWindow, &r);
-    Configuration.WindowX = r.left;
-    Configuration.WindowY = r.top;
-
-    GetClientRect(Histogram.HWindow, &r);
-    Configuration.HistogramHeight = r.bottom - r.top;
-    Configuration.HistogramWidth = r.right - r.left;
-
-    Configuration.Channel = Histogram.GetChannel();
-    Configuration.ShowOtherChannels = Histogram.GetShowOtherChannels();
-
+    RECT r{}, client{};
+    if (Initialized && GetWindowRect(HWindow, &r) && GetClientRect(Histogram.HWindow, &client))
+    {
+        AcquireSRWLockExclusive(&HistogramConfigurationLock);
+        Configuration.WindowX = r.left;
+        Configuration.WindowY = r.top;
+        Configuration.HistogramHeight = client.bottom - client.top;
+        Configuration.HistogramWidth = client.right - client.left;
+        Configuration.Channel = Histogram.GetChannel();
+        Configuration.ShowOtherChannels = Histogram.GetShowOtherChannels();
+        ReleaseSRWLockExclusive(&HistogramConfigurationLock);
+    }
+    Initialized = false;
     if (Toolbar)
+    {
         SalamanderGUI->DestroyToolBar(Toolbar);
+        Toolbar = NULL;
+    }
     if (Histogram.HWindow)
         DestroyWindow(Histogram.HWindow);
+    RestoreOwner();
+}
+
+void CHistogramWindow::RestoreOwner()
+{
+    if (OwnerDisabled)
+    {
+        OwnerDisabled = false;
+        if (IsWindow(Owner))
+            EnableWindow(Owner, TRUE);
+    }
 }
 
 void CHistogramWindow::Layout()
 {
+    if (!Toolbar || !Histogram.HWindow)
+        return;
     RECT wr, cr;
     GetWindowRect(HWindow, &wr);
     GetClientRect(HWindow, &cr);
@@ -565,7 +625,7 @@ CHistogramWindow::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
                 CGUIMenuPopupAbstract* menu = SalamanderGUI->CreateMenuPopup();
                 if (!menu)
                     return TRUE;
-                if (!menu->LoadFromTemplate(HLanguage, templ, NULL, Viewer->HHotToolBarImageList, NULL))
+                if (!menu->LoadFromTemplate(HLanguage, templ, NULL, HotImages, NULL))
                 {
                     SalamanderGUI->DestroyMenuPopup(menu);
                     return TRUE;
@@ -590,7 +650,7 @@ CHistogramWindow::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
 
     case WM_CLOSE:
     {
-        EnableWindow(Viewer->HWindow, TRUE);
+        RestoreOwner();
         break;
     }
 

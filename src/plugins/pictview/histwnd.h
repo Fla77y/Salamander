@@ -60,7 +60,8 @@ class CHistogramWindow : public CWindow
 {
 public:
     CHistogramWindow(CViewerWindow* viewer, LPDWORD* data);
-    void Show();
+    CHistogramWindow(HWND owner, HIMAGELIST normal, HIMAGELIST hot, LPDWORD* data);
+    void Show(HWND* activeWindow = nullptr);
     static void LoadConfiguration(HKEY key,
                                   CSalamanderRegistryAbstract* registry);
     static void SaveConfiguration(HKEY key,
@@ -99,8 +100,12 @@ protected:
                            ShowOtherChannels(TRUE) {}
     };
 
-    CViewerWindow* Viewer;
-    int FrameWidth;
+    CViewerWindow* Viewer = nullptr;
+    HWND Owner;
+    HIMAGELIST NormalImages, HotImages;
+    bool OwnerDisabled = false;
+    bool Initialized = false;
+    int FrameWidth = 0;
     CGUIToolBarAbstract* Toolbar;
     CHistogramControl Histogram;
     static CConfiguration Configuration;
@@ -108,6 +113,7 @@ protected:
 
     BOOL Init();
     void Destroy();
+    void RestoreOwner();
     void Layout();
     void UpdateToolbar();
     virtual LRESULT WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam);
