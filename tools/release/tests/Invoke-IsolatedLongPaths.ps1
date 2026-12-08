@@ -4,7 +4,7 @@
 [CmdletBinding()]
 param(
     [ValidateSet('Debug','Release')][string]$Configuration = 'Release',
-    [Parameter(Mandatory)][ValidateSet('History','Clipboard','RecycleFile','RecycleDirectory','PermanentDirectoryDelete','SavedUnicodeCopyFilter','SavedUnicodeRecursiveFilterKeepEmpty','SavedUnicodeRecursiveFilterSkipEmpty','SavedUnicodeRecursiveFilterPreserveTime','SavedUnicodeRecursiveFilterAttributes','SavedUnicodeRecursiveIgnoreAds','SavedUnicodeRecursiveDirectoryStreams','SavedUnicodeRecursiveReadOnlyIndexing','SavedUnicodeIgnoreAds','SavedUnicodeCopySpeed','SavedUnicodeCopyAttributes','SavedUnicodeStartOnIdle')][string]$Scenario
+    [Parameter(Mandatory)][ValidateSet('History','Clipboard','RecycleFile','RecycleDirectory','PermanentDirectoryDelete','SavedUnicodeCopyFilter','SavedUnicodeRecursiveFilterKeepEmpty','SavedUnicodeRecursiveFilterSkipEmpty','SavedUnicodeRecursiveFilterPreserveTime','SavedUnicodeRecursiveFilterAttributes','SavedUnicodeRecursiveIgnoreAds','SavedUnicodeRecursiveDirectoryStreams','SavedUnicodeRecursiveReadOnlyIndexing','SavedUnicodeIgnoreAds','SavedUnicodeCopySpeed','SavedUnicodeCopyAttributes','SavedUnicodeCopySecurity','SavedUnicodeStartOnIdle')][string]$Scenario
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -61,6 +61,10 @@ $mode = switch ($Scenario) {
     }
     SavedUnicodeCopyAttributes {
         $additionalDriverOptions = @('-SavedUnicodeCopyAttributes')
+        '-ShortUnicodeMultiSelectOnly'
+    }
+    SavedUnicodeCopySecurity {
+        $additionalDriverOptions = @('-SavedUnicodeCopySecurity')
         '-ShortUnicodeMultiSelectOnly'
     }
     SavedUnicodeStartOnIdle {

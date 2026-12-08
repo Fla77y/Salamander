@@ -38,6 +38,7 @@ param(
     [switch]$SavedUnicodeIgnoreAds,
     [switch]$SavedUnicodeCopySpeed,
     [switch]$SavedUnicodeCopyAttributes,
+    [switch]$SavedUnicodeCopySecurity,
     [switch]$SavedUnicodeStartOnIdle,
     [ValidateSet('EmptyStream','DataStream','NoStream')][string]$CrossVolumeAdsCase,
     [switch]$CrossVolumeRecursiveRefusal,
@@ -154,6 +155,11 @@ if ($SavedUnicodeIgnoreAds -and
 if ($SavedUnicodeCopySpeed -and (-not $IsolatedConfiguration -or -not $ShortUnicodeMultiSelectOnly -or
     $SavedUnicodeCopyFilter -or $SavedUnicodeIgnoreAds)) {
     throw 'Saved copy speed requires its own isolated short Unicode transfer scenario.'
+}
+if ($SavedUnicodeCopySecurity -and (-not $IsolatedConfiguration -or -not $ShortUnicodeMultiSelectOnly -or
+    $SavedUnicodeCopyFilter -or $SavedUnicodeIgnoreAds -or $SavedUnicodeCopySpeed -or
+    $SavedUnicodeCopyAttributes -or $SavedUnicodeStartOnIdle -or $SavedUnicodeRecursiveFilter)) {
+    throw 'Saved copy security requires its own isolated short Unicode transfer scenario.'
 }
 if ($SavedUnicodeCopyAttributes -and (-not $IsolatedConfiguration -or -not $ShortUnicodeMultiSelectOnly -or
     $SavedUnicodeCopyFilter -or $SavedUnicodeIgnoreAds -or $SavedUnicodeCopySpeed)) {
@@ -2866,6 +2872,12 @@ function Initialize-IsolatedGuiConfiguration {
             $copyOptions.SetValue('Use Speed Limit', 1, [Microsoft.Win32.RegistryValueKind]::DWord)
             $copyOptions.SetValue('Speed Limit', 128KB, [Microsoft.Win32.RegistryValueKind]::DWord)
         }
+        finally { $copyOptions.Dispose() }
+    }
+    if ($SavedUnicodeCopySecurity) {
+        $copyOptions = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey(
+            $testConfigurationKey + '\Config0\Configuration\Copy Move Options\1')
+        try { $copyOptions.SetValue('Copy Security', 1, [Microsoft.Win32.RegistryValueKind]::DWord) }
         finally { $copyOptions.Dispose() }
     }
     if ($SavedUnicodeCopyAttributes) {
@@ -5999,6 +6011,13 @@ $temporary = $marker + '.tmp'
         Assert-True ((Get-FileHash -LiteralPath $unicodeShortFile -Algorithm SHA256).Hash -ceq $firstHash) 'First source remains byte-identical'
         Assert-True (Test-Content $queuedSource) 'Queued source remains byte-identical'
         Assert-True (@([IO.Directory]::GetFileSystemEntries($destination)).Count -eq 2) 'The queue produces exactly two target entries'
+        $passed = $true
+        return
+    }
+
+    if ($SavedUnicodeCopySecurity) {
+        . (Join-Path $PSScriptRoot 'SavedUnicodeCopySecurityGuiCase.ps1')
+        Test-SavedUnicodeCopySecurityGui -Root $root -Source $source -Destination $destination -MoveDirectory $moveDir
         $passed = $true
         return
     }

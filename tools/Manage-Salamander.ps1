@@ -101,7 +101,7 @@ Open Salamander – Verwaltung für Visual Studio 2026
   manage.cmd --test-gui-saved-unicode-copy-filter  Gespeicherte Filter bei UTF-16-F5 prüfen
   manage.cmd --test-gui-saved-unicode-ignore-ads  Gespeicherte ADS-Option bei UTF-16-F5 prüfen
   manage.cmd --test-gui-saved-unicode-copy-speed  Gespeichertes Tempolimit bei UTF-16-F5 prüfen
-  manage.cmd --test-gui-saved-unicode-copy-attributes  Gespeicherte Attributübernahme bei UTF-16-F5 prüfen
+  manage.cmd --test-gui-saved-unicode-copy-attributes  Gespeicherte Attribut- und ACL-Übernahme bei UTF-16-F5 prüfen
   manage.cmd --test-gui-saved-unicode-start-on-idle  Gespeicherten Leerlaufstart bei UTF-16-F5 prüfen
   manage.cmd --test-gui-unicode-transfer-collision  UTF-16-F5/F6-Zielkollision ohne Überschreiben prüfen
   manage.cmd --test-gui-bestfit  Best-Fit-ANSI-Namensverfälschung ohne Fragezeichen prüfen
@@ -1419,6 +1419,10 @@ try {
                     Invoke-TestCase -Name "GUI $guiMode --test-gui-saved-unicode-copy-attributes" -RequiresGuiSafety -Action {
                         Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $longPathRunner,
                                                   '-Configuration', $guiMode, '-Scenario', 'SavedUnicodeCopyAttributes')
+                    }
+                    Invoke-TestCase -Name "GUI $guiMode --test-gui-saved-unicode-copy-attributes SavedUnicodeCopySecurity" -RequiresGuiSafety -Action {
+                        Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $longPathRunner,
+                                                  '-Configuration', $guiMode, '-Scenario', 'SavedUnicodeCopySecurity')
                     }
                 }
                 if ($requestedSet.Contains('--test-gui-saved-unicode-start-on-idle')) {

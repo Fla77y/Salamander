@@ -20,6 +20,12 @@
       "Reason": "Isolated real-host F5 recursive mask and empty-directory test fixture."
     },
     {
+      "Path": "tools/release/tests/SavedUnicodeCopySecurityGuiCase.ps1",
+      "Kind": "Helper",
+      "Owner": "tools/release/tests/Test-SalamanderGui-LongPaths.ps1",
+      "Reason": "Isolated saved F5 Copy Security real-host ACL and collision fixture."
+    },
+    {
       "Path": "tools/release/tests/Clipboard-Snapshot.cs",
       "Kind": "Helper",
       "Owner": "tools/release/tests/Test-SalamanderGui-LongPaths.ps1",

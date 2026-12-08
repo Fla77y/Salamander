@@ -32,7 +32,7 @@ $sessionRepo = $PSScriptRoot
 $sessionDriverRelative = 'tools/release/tests/Test-SalamanderGui-LongPaths.ps1'
 $sessionDriver = Join-Path $sessionRepo $sessionDriverRelative
 $sessionDriverRoot = Split-Path -Parent $sessionDriver
-$sessionExpectedBlob = '2829165123d114b01e73db094653a8622bc5933e'
+$sessionExpectedBlob = 'a735e40106c4e43bd712c061ba27da10c46910fa'
 
 function Replace-SessionLiteral([string]$Text,[string]$Old,[string]$New) {
     # Get-SessionDriver normalizes the source to LF. Multiline literals in
@@ -449,7 +449,7 @@ $sessionBlocked=[ordered]@{
     '--test-gui-saved-unicode-copy-filter'='Saved F5 file/recursive filters, directory metadata including read-only/indexing and ADS options require an isolated startup profile'
     '--test-gui-saved-unicode-ignore-ads'='Saved F5 options require an isolated startup profile'
     '--test-gui-saved-unicode-copy-speed'='Saved F5 options require an isolated startup profile'
-    '--test-gui-saved-unicode-copy-attributes'='Saved F5 options require an isolated startup profile'
+    '--test-gui-saved-unicode-copy-attributes'='Saved F5 attribute and security options require separate isolated startup profiles'
     '--test-gui-saved-unicode-start-on-idle'='The F5 queue test requires an isolated startup profile and a worker checkpoint'
     '--test-gui-temp-delete'='Isolated startup with permanent-delete configuration'
     '--test-gui-legacy-find'='Independent startup profiles, configuration canary and instrumentation'
