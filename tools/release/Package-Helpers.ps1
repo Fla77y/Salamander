@@ -2,6 +2,46 @@
 Set-StrictMode -Version Latest
 . (Join-Path $PSScriptRoot 'Production-Binary-Contract.ps1')
 
+# Only files belonging to this invocation's selected configurations and
+# installer mode may enter its internal checksum manifest and final report.
+# Caller invokes this after all selected outputs have been created and verified.
+function Get-CurrentDistributionPackages {
+    param(
+        [Parameter(Mandatory)][string]$Directory,
+        [switch]$SkipInstaller
+    )
+    $names = foreach ($configuration in @('Debug', 'Release')) {
+        "OpenSalamander-$configuration-x64.7z"
+        if (-not $SkipInstaller) {
+            "OpenSalamander-$configuration-x64-Setup.exe"
+        }
+    }
+    # Validate the entire selected inventory before returning any entry.
+    $files = foreach ($name in $names) {
+        $path = Join-Path $Directory $name
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+            throw "Current distribution artifact is missing: $path"
+        }
+        Get-Item -LiteralPath $path -ErrorAction Stop
+    }
+    $files | Sort-Object Name
+}
+
+# Invalidate only the packager's own success manifests before modifying
+# package files. Never remove unrelated artifacts or a skipped installer.
+function Clear-DistributionSuccessManifests {
+    param([Parameter(Mandatory)][string]$Directory)
+    foreach ($name in @('SHA256SUMS.txt', 'SHA256SUMS-Release.txt')) {
+        $path = Join-Path $Directory $name
+        if (Test-Path -LiteralPath $path) {
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+                throw "Distribution manifest path is not a file: $path"
+            }
+            Remove-Item -LiteralPath $path -Force -ErrorAction Stop
+        }
+    }
+}
+
 function Find-Executable {
     param([string]$Name, [string[]]$Candidates)
     $command = Get-Command $Name -ErrorAction SilentlyContinue

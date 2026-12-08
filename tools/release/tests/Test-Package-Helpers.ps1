@@ -629,6 +629,72 @@ if ($LASTEXITCODE -ne 1) {
 
 . (Join-Path $toolsDir 'Package-Helpers.ps1')
 
+# AUD-PKG-0003: use the actual production inventory with a reused dist
+# directory, without invoking the installer or touching a real distribution.
+$inventoryRoot = Join-Path ([IO.Path]::GetTempPath()) ('OpenSal-ArtifactInventory-' + [Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $inventoryRoot -ErrorAction Stop | Out-Null
+try {
+    $archives = @('OpenSalamander-Debug-x64.7z', 'OpenSalamander-Release-x64.7z')
+    $setups = @('OpenSalamander-Debug-x64-Setup.exe', 'OpenSalamander-Release-x64-Setup.exe')
+    $unrelated = @('Previous-Version.7z', 'Other-Setup.exe')
+    $manifests = @('SHA256SUMS.txt', 'SHA256SUMS-Release.txt')
+    foreach ($name in ($archives + $setups + $unrelated + $manifests)) {
+        Set-Content -LiteralPath (Join-Path $inventoryRoot $name) -Value $name -Encoding ascii
+    }
+    $preserved = @{}
+    foreach ($name in ($archives + $setups + $unrelated)) {
+        $preserved[$name] = (Get-FileHash -LiteralPath (Join-Path $inventoryRoot $name)).Hash
+    }
+
+    $portable = @(Get-CurrentDistributionPackages -Directory $inventoryRoot -SkipInstaller)
+    if (($portable.Name -join '|') -cne (($archives | Sort-Object) -join '|')) {
+        throw 'Portable-only inventory must contain exactly the two current archives.'
+    }
+    $full = @(Get-CurrentDistributionPackages -Directory $inventoryRoot)
+    if (($full.Name -join '|') -cne ((($archives + $setups) | Sort-Object) -join '|')) {
+        throw 'Full inventory must contain exactly the four current artifacts.'
+    }
+
+    Clear-DistributionSuccessManifests -Directory $inventoryRoot
+    foreach ($name in $manifests) {
+        if (Test-Path -LiteralPath (Join-Path $inventoryRoot $name)) {
+            throw "Stale success manifest remains: $name"
+        }
+    }
+    foreach ($name in $preserved.Keys) {
+        if ((Get-FileHash -LiteralPath (Join-Path $inventoryRoot $name)).Hash -cne $preserved[$name]) {
+            throw "Unselected or existing artifact changed: $name"
+        }
+    }
+    Remove-Item -LiteralPath (Join-Path $inventoryRoot $setups[0]) -Force
+    $rejected = $false
+    $published = @()
+    try {
+        $published = @(Get-CurrentDistributionPackages -Directory $inventoryRoot)
+    }
+    catch {
+        $rejected = $_.Exception.Message -like 'Current distribution artifact is missing:*'
+    }
+    if (-not $rejected -or $published.Count -ne 0) {
+        throw 'Missing selected installer must reject the entire inventory.'
+    }
+    $portable = @(Get-CurrentDistributionPackages -Directory $inventoryRoot -SkipInstaller)
+    if (($portable.Name -join '|') -cne (($archives | Sort-Object) -join '|')) {
+        throw 'A missing skipped installer must not prevent a portable-only inventory.'
+    }
+    if (-not $packagingScript.Contains('Get-CurrentDistributionPackages -Directory $artifactDir -SkipInstaller:$SkipInstaller') -or
+        -not $packagingScript.Contains('$packages | Select-Object Name, Length, FullName') -or
+        $packagingScript.IndexOf('Clear-DistributionSuccessManifests -Directory $artifactDir', [StringComparison]::Ordinal) -lt 0 -or
+        $packagingScript.IndexOf('Clear-DistributionSuccessManifests -Directory $artifactDir', [StringComparison]::Ordinal) -ge
+            $packagingScript.IndexOf('Remove-Item -LiteralPath $archive', [StringComparison]::Ordinal)) {
+        throw 'Packaging must use the current inventory for checksums and reporting and invalidate success manifests before replacing artifacts.'
+    }
+    Write-Host 'PASS: current distribution inventory excludes stale installers and unrelated artifacts; missing outputs fail closed.'
+}
+finally {
+    Remove-Item -LiteralPath $inventoryRoot -Recurse -Force -ErrorAction Stop
+}
+
 # Prevent CHM builds that display their default page but fail F1 context lookup.
 Assert-CoreHelpMappings -Repository $repository
 

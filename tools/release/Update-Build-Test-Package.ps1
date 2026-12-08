@@ -145,6 +145,10 @@ Build-CompiledHelp -Repository $repository -HhcExe $hhcExe -OutputDirectories @(
     $variantPaths.Debug, $variantPaths.Release
 ) -Incremental:($SkipBuild -or $BuildMode -eq 'Delta')
 
+# From this point onward, a failed run must not leave the previous run's
+# success manifests advertising an inventory that may have been overwritten.
+Clear-DistributionSuccessManifests -Directory $artifactDir
+
 foreach ($configuration in @('Debug', 'Release')) {
     Write-Host "=== Packaging $configuration x64 ==="
     $stage = Join-Path $stageRoot ("OpenSalamander-{0}-x64" -f $configuration)
@@ -207,14 +211,10 @@ foreach ($configuration in @('Debug', 'Release')) {
 }
 
 $artifactManifest = Join-Path $artifactDir 'SHA256SUMS.txt'
-$packages = @(Get-ChildItem -LiteralPath $artifactDir -File |
-    Where-Object { $_.Extension -eq '.7z' -or $_.Name -like '*-Setup.exe' } |
-    Sort-Object Name)
+$packages = @(Get-CurrentDistributionPackages -Directory $artifactDir -SkipInstaller:$SkipInstaller)
 $checksums = foreach ($package in $packages) {
     '{0} *{1}' -f (Get-FileHash -LiteralPath $package.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $package.Name
 }
-$checksums | Set-Content -LiteralPath $artifactManifest -Encoding utf8
-
 # Publish only hashes of redistributable Release outputs. The full internal
 # manifest above retains Debug hashes for developer-owned test packages.
 $publicNames = @('OpenSalamander-Release-x64.7z')
@@ -228,12 +228,19 @@ $publicHashes = foreach ($name in $publicNames) {
     }
     '{0} *{1}' -f (Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash.ToLowerInvariant(), $name
 }
-$publicHashes | Set-Content -LiteralPath (Join-Path $artifactDir 'SHA256SUMS-Release.txt') -Encoding ascii
+# Compute both inventories' checksums before publishing either manifest.
+# If publication itself fails, do not leave a success marker for this run.
+try {
+    $checksums | Set-Content -LiteralPath $artifactManifest -Encoding utf8
+    $publicHashes | Set-Content -LiteralPath (Join-Path $artifactDir 'SHA256SUMS-Release.txt') -Encoding ascii
+}
+catch {
+    Clear-DistributionSuccessManifests -Directory $artifactDir
+    throw
+}
 
 Write-Host ''
 Write-Host 'Package generation complete. Artifacts:'
-Get-ChildItem -LiteralPath $artifactDir -File |
-    Where-Object { $_.Extension -eq '.7z' -or $_.Name -like '*-Setup.exe' } |
-    Select-Object Name, Length, FullName | Format-Table -AutoSize
+$packages | Select-Object Name, Length, FullName | Format-Table -AutoSize
 Write-Warning 'Debug packages are INTERNAL TEST ONLY and must not be publicly redistributed.'
 Write-Warning 'A clean Windows 11 VM installation/run/uninstall test is still required.'
