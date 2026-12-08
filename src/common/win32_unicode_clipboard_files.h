@@ -231,6 +231,51 @@ inline bool ResolveUnicodeCopyReadOnly(bool enabled, const Utf16DiskPath& source
     return ShouldClearUnicodeCopyReadOnly(enabled, driveType, fileSystem);
 }
 
+// Bind the target directory itself, not just its name. FILE_LIST_DIRECTORY
+// is a real read access for sharing purposes; omitting FILE_SHARE_DELETE
+// denies ordinary renames of this open directory while the copy is running.
+inline HANDLE OpenUnicodeTreeTargetParent(const Utf16DiskPath& parent,
+                                         BY_HANDLE_FILE_INFORMATION& identity, DWORD& error)
+{
+    identity = {};
+    std::wstring path;
+    if (!UnicodeFileOperationsDetail::TryGetExtendedPath(parent, path, error))
+        return INVALID_HANDLE_VALUE;
+    const HANDLE handle = CreateFileW(path.c_str(), FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES,
+        FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+        FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (handle == INVALID_HANDLE_VALUE)
+    {
+        error = GetLastError();
+        return handle;
+    }
+    if (!GetFileInformationByHandle(handle, &identity))
+        error = GetLastError();
+    else if ((identity.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) !=
+             FILE_ATTRIBUTE_DIRECTORY || (!identity.nFileIndexHigh && !identity.nFileIndexLow))
+        error = ERROR_FILE_INVALID;
+    else
+    {
+        error = ERROR_SUCCESS;
+        return handle;
+    }
+    CloseHandle(handle);
+    return INVALID_HANDLE_VALUE;
+}
+
+inline bool SameUnicodeTreeDirectory(const BY_HANDLE_FILE_INFORMATION& expected,
+                                     const BY_HANDLE_FILE_INFORMATION& actual) noexcept
+{
+    return (expected.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) ==
+               FILE_ATTRIBUTE_DIRECTORY &&
+        (actual.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) ==
+               FILE_ATTRIBUTE_DIRECTORY &&
+        (actual.nFileIndexHigh || actual.nFileIndexLow) &&
+        expected.dwVolumeSerialNumber == actual.dwVolumeSerialNumber &&
+        expected.nFileIndexHigh == actual.nFileIndexHigh &&
+        expected.nFileIndexLow == actual.nFileIndexLow;
+}
+
 // Optional F5 policy. Clipboard transfers retain the original unfiltered
 // behavior. Filter regular files, never the directory names themselves.
 struct UnicodeTreeCopyPolicy
@@ -249,10 +294,46 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
                                      const Utf16DiskPath& destination, ULONGLONG& remainingBytes,
                                      DWORD& error, const UnicodeTreeCopyPolicy* policy = nullptr,
                                      const BY_HANDLE_FILE_INFORMATION* expectedRoot = nullptr,
-                                     bool* publishedTree = nullptr)
+                                     bool* publishedTree = nullptr,
+                                     const BY_HANDLE_FILE_INFORMATION* expectedTargetParent = nullptr)
 {
     if (publishedTree)
         *publishedTree = false;
+    struct ParentGuard
+    {
+        HANDLE handle = INVALID_HANDLE_VALUE;
+        ~ParentGuard() { if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle); }
+    } targetGuard;
+    BY_HANDLE_FILE_INFORMATION targetIdentity{};
+    // Preserve the existing unfiltered clipboard path. F5 binds the target
+    // before inspecting sources or spending the byte budget.
+    if (policy || expectedTargetParent)
+    {
+        targetGuard.handle = OpenUnicodeTreeTargetParent(parent, targetIdentity, error);
+        if (targetGuard.handle == INVALID_HANDLE_VALUE)
+            return false;
+        if (expectedTargetParent && !SameUnicodeTreeDirectory(*expectedTargetParent, targetIdentity))
+        {
+            error = ERROR_FILE_INVALID;
+            return false;
+        }
+    }
+    const auto verifyTarget = [&]()
+    {
+        if (targetGuard.handle == INVALID_HANDLE_VALUE)
+            return true;
+        BY_HANDLE_FILE_INFORMATION current{};
+        const HANDLE handle = OpenUnicodeTreeTargetParent(parent, current, error);
+        if (handle == INVALID_HANDLE_VALUE)
+            return false;
+        CloseHandle(handle);
+        if (!SameUnicodeTreeDirectory(targetIdentity, current))
+        {
+            error = ERROR_FILE_INVALID;
+            return false;
+        }
+        return true;
+    };
     struct Entry
     {
         std::size_t parent = 0;
@@ -519,6 +600,21 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
         error = ERROR_INVALID_PARAMETER;
         return false;
     }
+    // A target already occupied before staging needs no temporary subtree.
+    // Preserve the final atomic no-replace rename for later collisions.
+    if (!verifyTarget())
+        return false;
+    if (targetGuard.handle != INVALID_HANDLE_VALUE)
+    {
+        if (GetFileAttributesW(finalPath.c_str()) != INVALID_FILE_ATTRIBUTES)
+        {
+            error = ERROR_ALREADY_EXISTS;
+            return false;
+        }
+        error = GetLastError();
+        if (error != ERROR_FILE_NOT_FOUND)
+            return false;
+    }
     // Retain child directory handles for postorder metadata operations.
     // Allocate before creating staging entries; do not reopen children by
     // name after copying their descendants.
@@ -701,6 +797,10 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
     if (preserveStreams && !checkStreams(0, stageGuard.handle))
         return false;
     if (retainDirectories && !applyMetadata(stageGuard.handle, tree.front().info))
+        return false;
+    // Recheck the named parent against the retained identity before the
+    // no-overwrite publication; this is not a handle-relative traversal.
+    if (!verifyTarget())
         return false;
     // Never clean an unverified subtree after a publication failure.
     const bool success = UnicodeFileOperationsDetail::TryRenameOpenFileNoOverwrite(

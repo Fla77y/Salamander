@@ -34,7 +34,7 @@ param(
     [switch]$WicViewerVerified,
     [switch]$ShortUnicodeTransferOnly,
     [switch]$SavedUnicodeCopyFilter,
-    [ValidateSet('KeepEmpty','SkipEmpty','PreserveTime','Attributes','IgnoreAds','DirectoryStreams','ReadOnlyIndexing')][string]$SavedUnicodeRecursiveFilter,
+    [ValidateSet('KeepEmpty','SkipEmpty','PreserveTime','Attributes','IgnoreAds','DirectoryStreams','ReadOnlyIndexing','TargetIdentity')][string]$SavedUnicodeRecursiveFilter,
     [switch]$SavedUnicodeIgnoreAds,
     [switch]$SavedUnicodeCopySpeed,
     [switch]$SavedUnicodeCopyAttributes,
@@ -6251,6 +6251,9 @@ $temporary = $marker + '.tmp'
         }
         elseif ($SavedUnicodeRecursiveFilter -eq 'DirectoryStreams') {
             Test-RecursiveUnicodeDirectoryStreamsGui -Fixture $recursiveFilterFixture -Source $source
+        }
+        elseif ($SavedUnicodeRecursiveFilter -eq 'TargetIdentity') {
+            Test-RecursiveUnicodeTargetIdentityGui -Fixture $recursiveFilterFixture -Source $source
         }
         else {
             Test-RecursiveUnicodeFilterGui -Fixture $recursiveFilterFixture -Mode $SavedUnicodeRecursiveFilter -Source $source

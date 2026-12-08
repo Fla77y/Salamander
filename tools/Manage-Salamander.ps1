@@ -601,6 +601,7 @@ function Run-Tests {
         'tools\tests\unicode_tree_ignore_ads.cpp',
         'tools\tests\unicode_tree_named_streams.cpp',
         'tools\tests\unicode_tree_readonly_indexing.cpp',
+        'tools\tests\unicode_tree_target_identity.cpp',
         'tools\tests\legacy_find_wide_rules.cpp',
         'tools\tests\unicode_directory_delete.cpp',
         'tools\tests\legacy_find_utf16_identity.cpp',
@@ -1434,7 +1435,7 @@ try {
                 }
                 if ($requestedSet.Contains('--test-gui-saved-unicode-copy-filter')) {
                     $longPathRunner = Join-Path $repository 'tools\release\tests\Invoke-IsolatedLongPaths.ps1'
-                    foreach ($scenario in @('SavedUnicodeRecursiveFilterKeepEmpty', 'SavedUnicodeRecursiveFilterSkipEmpty', 'SavedUnicodeRecursiveFilterPreserveTime', 'SavedUnicodeRecursiveFilterAttributes', 'SavedUnicodeRecursiveIgnoreAds', 'SavedUnicodeRecursiveDirectoryStreams', 'SavedUnicodeRecursiveReadOnlyIndexing')) {
+                    foreach ($scenario in @('SavedUnicodeRecursiveFilterKeepEmpty', 'SavedUnicodeRecursiveFilterSkipEmpty', 'SavedUnicodeRecursiveFilterPreserveTime', 'SavedUnicodeRecursiveFilterAttributes', 'SavedUnicodeRecursiveIgnoreAds', 'SavedUnicodeRecursiveDirectoryStreams', 'SavedUnicodeRecursiveReadOnlyIndexing', 'SavedUnicodeRecursiveTargetIdentity')) {
                         Invoke-TestCase -Name "GUI $guiMode --test-gui-saved-unicode-copy-filter $scenario" -RequiresGuiSafety -Action {
                             Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $longPathRunner,
                                                       '-Configuration', $guiMode, '-Scenario', $scenario)

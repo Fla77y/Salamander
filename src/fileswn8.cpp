@@ -1466,6 +1466,16 @@ BOOL CFilesWindow::TryUnicodeSingleDirectoryCopy(CActionType type, CFilesWindow*
     if (!(expectedRoot.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
         return TRUE;
 
+    BY_HANDLE_FILE_INFORMATION expectedTargetParent{};
+    const HANDLE targetParent = Salamander::OpenUnicodeTreeTargetParent(targetDir, expectedTargetParent, error);
+    if (targetParent == INVALID_HANDLE_VALUE)
+    {
+        MessageBoxW(HWindow, GetErrorTextW(error), L"Unicode directory copy",
+                    MB_OK | MB_ICONWARNING);
+        return TRUE;
+    }
+    CloseHandle(targetParent);
+
     const std::wstring prompt =
         L"Copy this Unicode directory and its contents to the other panel?\n\n" +
         originalName + L"\n\nDestination: " + targetDirectory +
@@ -1480,7 +1490,12 @@ BOOL CFilesWindow::TryUnicodeSingleDirectoryCopy(CActionType type, CFilesWindow*
     // preconditions are no longer valid.
     if (sourcePanelPath != GetPath() || targetPanelPath != target->GetPath() ||
         sourceDirectory != GetDiskPathW() || targetDirectory != target->GetDiskPathW())
+    {
+        MessageBoxW(HWindow, L"The directory identity or destination changed. "
+                    L"No copy was started.", L"Unicode directory copy",
+                    MB_OK | MB_ICONWARNING);
         return TRUE;
+    }
     resolvedName.clear();
     const DWORD currentSourceAttributes = GetFileAttributesW(sourceExtended.c_str());
     const DWORD currentTargetAttributes = GetFileAttributesW(targetDirectoryExtended.c_str());
@@ -1531,7 +1546,7 @@ BOOL CFilesWindow::TryUnicodeSingleDirectoryCopy(CActionType type, CFilesWindow*
     {
         succeeded = Salamander::CopyUnicodeClipboardTree(
             source, targetDir, destination, remainingBytes, error,
-            &policy, &expectedRoot, &published);
+            &policy, &expectedRoot, &published, &expectedTargetParent);
     }
     catch (const std::bad_alloc&)
     {

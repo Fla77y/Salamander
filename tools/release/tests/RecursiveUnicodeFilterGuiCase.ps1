@@ -273,3 +273,61 @@ function Test-RecursiveUnicodeReadOnlyIndexingGui {
         }
     }
 }
+
+
+# Independent real-host race regression. No existing filter assertion changes.
+function Open-RecursiveUnicodeRaceConfirmation {
+    param([object]$Fixture)
+    Focus-DirectoryRow -Name $Fixture.Name
+    Assert-True ((Read-FocusedFullname) -ceq $Fixture.Root) 'Race fixture exact source identity'
+    Send-Keys '{F5}'
+    $observed = @{ Dialog = $null }
+    Wait-Until {
+        $observed.Dialog = Get-TestDialog
+        -not [string]::IsNullOrEmpty($observed.Dialog)
+    } 'Recursive F5 race confirmation'
+    Assert-True ($observed.Dialog -match 'Copy this Unicode directory' -and
+        $observed.Dialog.Contains($Fixture.Name) -and $observed.Dialog.Contains($Fixture.Target)) 'Exact source and target race confirmation'
+}
+
+function Test-RecursiveUnicodeTargetIdentityGui {
+    param([object]$Fixture, [string]$Source)
+    Send-Keys '{TAB}'
+    Go-ToPath $Fixture.Target
+    Assert-True ((Read-PanelPath) -ceq $Fixture.Target) 'Race fixture exact target panel'
+    Send-Keys '{TAB}'
+    Assert-True ((Read-PanelPath) -ceq $Source) 'Race fixture exact source panel'
+
+    # A final name created after the modal confirmation must not be changed.
+    Open-RecursiveUnicodeRaceConfirmation -Fixture $Fixture
+    $occupied = Join-Path $Fixture.Target $Fixture.Name
+    [void][IO.Directory]::CreateDirectory($occupied)
+    [IO.File]::WriteAllBytes((Join-Path $occupied 'foreign.bin'), [byte[]]@(0x23, 0, 0xFE))
+    Send-Keys '{ENTER}'
+    Wait-Until { (Get-TestDialog) -match 'The directory identity or destination changed' } 'Late directory collision refused'
+    Send-Keys '{ENTER}'
+    Wait-Until { [string]::IsNullOrEmpty((Get-TestDialog)) } 'Collision warning dismissed'
+    Assert-RecursiveFilterTree -Root $Fixture.Target -Files @{ ($Fixture.Name + '\foreign.bin') = [byte[]]@(0x23, 0, 0xFE) } -Directories @($Fixture.Name)
+    Assert-RecursiveFilterTree -Root $Fixture.Root -Files $Fixture.Files -Directories $Fixture.Dirs
+    [IO.File]::Delete((Join-Path $occupied 'foreign.bin'))
+    [IO.Directory]::Delete($occupied)
+
+    # Replace the actual target directory while the same path is displayed.
+    # Both original and replacement remain live, ruling out file-ID reuse.
+    $original = $Fixture.Target + '-original'
+    [IO.File]::WriteAllBytes((Join-Path $Fixture.Target 'old-guard.bin'), [byte[]]@(1, 0, 0x81))
+    Open-RecursiveUnicodeRaceConfirmation -Fixture $Fixture
+    [IO.Directory]::Move($Fixture.Target, $original)
+    [void][IO.Directory]::CreateDirectory($Fixture.Target)
+    [IO.File]::WriteAllBytes((Join-Path $Fixture.Target 'new-guard.bin'), [byte[]]@(2, 0, 0x82))
+    Send-Keys '{ENTER}'
+    Wait-Until {
+        (Get-TestDialog) -match 'Unicode directory copy failed \(Win32 1006\)|The directory identity or destination changed'
+    } 'Replaced target directory refused'
+    Send-Keys '{ENTER}'
+    Wait-Until { [string]::IsNullOrEmpty((Get-TestDialog)) } 'Replacement warning dismissed'
+    Assert-RecursiveFilterTree -Root $Fixture.Target -Files @{ 'new-guard.bin' = [byte[]]@(2, 0, 0x82) } -Directories @()
+    Assert-RecursiveFilterTree -Root $original -Files @{ 'old-guard.bin' = [byte[]]@(1, 0, 0x81) } -Directories @()
+    Assert-RecursiveFilterTree -Root $Fixture.Root -Files $Fixture.Files -Directories $Fixture.Dirs
+    Assert-RecursiveFilterTree -Root $Fixture.EmptyRoot -Files @{ 'nested\ignored.bin' = [byte[]]@(11, 0, 12) } -Directories @('nested')
+}
