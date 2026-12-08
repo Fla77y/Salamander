@@ -4,6 +4,7 @@
 
 #include <windows.h>
 #include <string>
+#include "../shared/spl_unicode.h"
 
 namespace pictview::wic
 {
@@ -32,6 +33,14 @@ using ViewerColorProvider = NativeViewerColors (*)() noexcept;
 // Internal startup policy, mapped from the existing PictView registry option.
 enum class NativeViewerZoom { ShrinkToFit, ShrinkToWidth, Original, FullScreen };
 
+struct NativeViewerNavigation
+{
+    SalamanderSdk::UnicodeViewerNavigateW navigate = nullptr;
+    void* context = nullptr;
+    int sourceUID = -1;
+    int index = -1;
+};
+
 unsigned RunNativeViewer(const char* path, HINSTANCE instance,
                          int left, int top, int width, int height,
                          UINT showCommand, BOOL alwaysOnTop,
@@ -41,7 +50,8 @@ unsigned RunNativeViewer(const char* path, HINSTANCE instance,
                          bool autoRotate = false,
                          ViewerColorProvider readColors = nullptr,
                          UINT colorChangeMessage = 0,
-                         NativeViewerZoom initialZoom = NativeViewerZoom::ShrinkToFit) noexcept;
+                         NativeViewerZoom initialZoom = NativeViewerZoom::ShrinkToFit,
+                         NativeViewerNavigation navigation = {}) noexcept;
 
 // Native SDK entry: retain the exact UTF-16 path, with the same HWND, ready
 // and lock contract as the legacy ANSI entry point.
@@ -54,5 +64,6 @@ unsigned RunNativeViewerW(const wchar_t* path, HINSTANCE instance,
                           bool autoRotate = false,
                          ViewerColorProvider readColors = nullptr,
                          UINT colorChangeMessage = 0,
-                         NativeViewerZoom initialZoom = NativeViewerZoom::ShrinkToFit) noexcept;
+                         NativeViewerZoom initialZoom = NativeViewerZoom::ShrinkToFit,
+                         NativeViewerNavigation navigation = {}) noexcept;
 } // namespace pictview::wic

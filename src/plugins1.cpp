@@ -5515,6 +5515,10 @@ DWORD CPluginData::TryCanViewFileW(const WCHAR* name, BOOL& canView, DWORD* call
     return supported ? ERROR_SUCCESS : ERROR_REVISION_MISMATCH;
 }
 
+BOOL WINAPI NavigatePluginViewerW(void* context, int sourceUID, int* index,
+                                  const WCHAR* current, BOOL previous, BOOL onlySelected,
+                                  WCHAR* result, DWORD capacity);
+
 DWORD CPluginData::TryViewFileW(const WCHAR* name, int left, int top, int width, int height,
                                UINT showCmd, BOOL alwaysOnTop, BOOL returnLock,
                                HANDLE* lock, BOOL* lockOwner, int enumFilesSourceUID,
@@ -5531,13 +5535,27 @@ DWORD CPluginData::TryViewFileW(const WCHAR* name, int left, int top, int width,
         GetProcAddress(DLL, SalamanderSdk::UnicodeViewerExportName));
     if (!query)
         return ERROR_PROC_NOT_FOUND;
-    SalamanderSdk::UnicodeViewerV1 extension{};
     EnterPlugin();
-    const bool supported = SalamanderSdk::NegotiateUnicodeViewerV1(query, extension);
+    SalamanderSdk::UnicodeViewerV2 extension2{};
+    bool supported = SalamanderSdk::NegotiateUnicodeViewerV2(query, extension2);
     if (supported)
-        viewed = extension.ViewFileW(name, left, top, width, height, showCmd,
-                                     alwaysOnTop, returnLock, lock, lockOwner, NULL,
-                                     enumFilesSourceUID, enumFilesCurrentIndex);
+    {
+        const SalamanderSdk::UnicodeViewerServicesV2 services{
+            static_cast<DWORD>(sizeof(SalamanderSdk::UnicodeViewerServicesV2)),
+            PluginIface.GetInterface(), NavigatePluginViewerW};
+        viewed = extension2.ViewFileW(name, left, top, width, height, showCmd,
+                                      alwaysOnTop, returnLock, lock, lockOwner, NULL,
+                                      enumFilesSourceUID, enumFilesCurrentIndex, &services);
+    }
+    else
+    {
+        SalamanderSdk::UnicodeViewerV1 extension{};
+        supported = SalamanderSdk::NegotiateUnicodeViewerV1(query, extension);
+        if (supported)
+            viewed = extension.ViewFileW(name, left, top, width, height, showCmd,
+                                         alwaysOnTop, returnLock, lock, lockOwner, NULL,
+                                         enumFilesSourceUID, enumFilesCurrentIndex);
+    }
     LeavePlugin();
     if (viewed && returnLock && *lock != NULL && *lockOwner)
         HANDLES_ADD(__htEvent, __hoCreateEvent, *lock);

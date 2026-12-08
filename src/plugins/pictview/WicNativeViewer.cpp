@@ -43,6 +43,7 @@ struct WindowState
     UINT_PTR animationTimer = 0;
     UINT_PTR nextTimerId = 0;
     bool autoRotate = false;
+    NativeViewerNavigation navigation;
     NativeViewerColors colors;
     ViewerColorProvider readColors = nullptr;
     UINT colorChangeMessage = 0;
@@ -506,6 +507,81 @@ void ScrollImage(HWND hwnd, WindowState& state, bool horizontal, UINT command) n
     }
 }
 
+// Resolve the next exact file from the host, then decode into an independent
+// candidate. A failed decode never replaces the visible frame or its source.
+void NavigateImage(HWND hwnd, WindowState& state, bool previous,
+                   bool endpoint, bool onlySelected) noexcept
+{
+    auto& navigation = state.navigation;
+    if (!navigation.navigate || navigation.sourceUID < 0)
+        return;
+    try
+    {
+        std::wstring current = state.path;
+        std::wstring buffer(SalamanderSdk::UnicodeViewerPathCapacity, L'\0');
+        int index = endpoint ? -1 : navigation.index;
+        for (;;)
+        {
+            const int oldIndex = index;
+            if (!navigation.navigate(navigation.context, navigation.sourceUID, &index,
+                    current.c_str(), previous, onlySelected, buffer.data(),
+                    static_cast<DWORD>(buffer.size())))
+                return;
+            std::wstring next(buffer.c_str());
+            if (next.empty() || (oldIndex >= 0 &&
+                (previous ? index >= oldIndex : index <= oldIndex)))
+                return;
+            if (next == state.path)
+                return;
+            WindowState candidate;
+            candidate.path = next;
+            candidate.autoRotate = state.autoRotate;
+            candidate.colors = state.colors;
+            candidate.fullScreen = state.fullScreen;
+            if (LoadFrame(candidate, 0))
+            {
+                if (candidate.frameDelayMs != 0 && candidate.frameCount > 1 &&
+                    candidate.gif.Open(candidate.path.c_str()) == S_OK)
+                {
+                    if (LoadFrame(candidate, 0))
+                        candidate.animationPlaying = true;
+                    else
+                        candidate.gif.Reset();
+                }
+                StopAnimation(hwnd, state);
+                state.gif.Swap(candidate.gif);
+                candidate.gif.Reset(); // release the old source before its cache lock
+                if (state.closedEvent)
+                {
+                    SetEvent(state.closedEvent);
+                    state.closedEvent = nullptr;
+                }
+                state.path = std::move(candidate.path);
+                state.image = std::move(candidate.image);
+                state.opaque = std::move(candidate.opaque);
+                state.frame = candidate.frame;
+                state.frameCount = candidate.frameCount;
+                state.frameDelayMs = candidate.frameDelayMs;
+                state.animationPlaying = candidate.animationPlaying;
+                navigation.index = index;
+                state.scrollX = state.scrollY = 0;
+                state.drawWidth = state.drawHeight = 0;
+                SetWindowTextW(hwnd, state.path.c_str());
+                RefreshLayout(hwnd, state);
+                ArmAnimation(hwnd, state);
+                return;
+            }
+            if (endpoint)
+                return;
+            current = std::move(next);
+        }
+    }
+    catch (...)
+    {
+        // The HWND callback must not leak C++ exceptions into USER32.
+    }
+}
+
 // Draws a decoded image without retaining any GDI resources between paints.
 void DrawImage(WindowState& state, HWND hwnd, HDC dc)
 {
@@ -765,6 +841,16 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
             case VK_DOWN:
                 ScrollImage(hwnd, *state, false, wParam == VK_UP ? SB_LINEUP : SB_LINEDOWN);
                 return 0;
+            case VK_SPACE:
+            case VK_BACK:
+                if (state->navigation.navigate)
+                {
+                    const bool shift = GetKeyState(VK_SHIFT) < 0;
+                    const bool control = GetKeyState(VK_CONTROL) < 0;
+                    NavigateImage(hwnd, *state, wParam == VK_BACK, shift && !control, control && !shift);
+                    return 0;
+                }
+                break;
             case VK_NEXT:
             case VK_PRIOR:
             {
@@ -798,6 +884,7 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                                 state->gif.Reset();
                                 state->frameDelayMs = 0;
                                 state->path = std::move(clipboardPath);
+                                state->navigation.sourceUID = -1;
                                 state->image = std::move(image);
                                 state->opaque = std::move(opaque);
                                 state->frame = 0;
@@ -966,7 +1053,8 @@ static unsigned RunNativeViewerImpl(const char* path, const wchar_t* widePath, H
                          HANDLE ready, BOOL* created,
                          void (*onOpen)(HWND), void (*onClose)(HWND),
                          bool autoRotate, ViewerColorProvider readColors,
-                         UINT colorChangeMessage, NativeViewerZoom initialZoom) noexcept
+                         UINT colorChangeMessage, NativeViewerZoom initialZoom,
+                         NativeViewerNavigation navigation) noexcept
 {
     if (!ready || !created)
         return 1;
@@ -1004,6 +1092,7 @@ static unsigned RunNativeViewerImpl(const char* path, const wchar_t* widePath, H
     try
     {
         state.autoRotate = autoRotate;
+        state.navigation = navigation;
         if (initialZoom == NativeViewerZoom::ShrinkToWidth)
             state.layout = ZoomLayout::Width;
         else if (initialZoom == NativeViewerZoom::Original)
@@ -1119,12 +1208,13 @@ unsigned RunNativeViewer(const char* path, HINSTANCE instance,
                          HANDLE ready, BOOL* created,
                          void (*onOpen)(HWND), void (*onClose)(HWND),
                          bool autoRotate, ViewerColorProvider readColors,
-                         UINT colorChangeMessage, NativeViewerZoom initialZoom) noexcept
+                         UINT colorChangeMessage, NativeViewerZoom initialZoom,
+                         NativeViewerNavigation navigation) noexcept
 {
     return RunNativeViewerImpl(path, nullptr, instance, left, top, width, height,
                                showCommand, alwaysOnTop, returnLock, lock, lockOwner,
                                ready, created, onOpen, onClose, autoRotate,
-                               readColors, colorChangeMessage, initialZoom);
+                               readColors, colorChangeMessage, initialZoom, navigation);
 }
 
 unsigned RunNativeViewerW(const wchar_t* path, HINSTANCE instance,
@@ -1134,12 +1224,13 @@ unsigned RunNativeViewerW(const wchar_t* path, HINSTANCE instance,
                           HANDLE ready, BOOL* created,
                           void (*onOpen)(HWND), void (*onClose)(HWND),
                           bool autoRotate, ViewerColorProvider readColors,
-                         UINT colorChangeMessage, NativeViewerZoom initialZoom) noexcept
+                         UINT colorChangeMessage, NativeViewerZoom initialZoom,
+                         NativeViewerNavigation navigation) noexcept
 {
     return RunNativeViewerImpl(nullptr, path, instance, left, top, width, height,
                                showCommand, alwaysOnTop, returnLock, lock, lockOwner,
                                ready, created, onOpen, onClose, autoRotate,
-                               readColors, colorChangeMessage, initialZoom);
+                               readColors, colorChangeMessage, initialZoom, navigation);
 }
 
 void UnregisterNativeViewerClass(HINSTANCE instance) noexcept

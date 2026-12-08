@@ -67,6 +67,8 @@ public:
 
     HRESULT Open(const wchar_t* path) noexcept;
     void Reset() noexcept;
+    // Same viewer thread; transfer retained COM state without allocation.
+    void Swap(GifFrameSequence& other) noexcept { impl_.swap(other.impl_); }
     bool IsOpen() const noexcept;
 
     // Output and metadata are reset on failure. Random access reconstructs

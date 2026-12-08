@@ -1510,6 +1510,7 @@ protected:
     BOOL ReturnLock;
     bool AutoRotate;
     pictview::wic::NativeViewerZoom InitialZoom;
+    pictview::wic::NativeViewerNavigation Navigation;
 
     HANDLE Continue; // once the following return values are filled, this event switches to "signaled"
     HANDLE* Lock;
@@ -1524,7 +1525,8 @@ public:
                   UINT showCmd, BOOL alwaysOnTop, BOOL returnLock,
                   HANDLE* lock, BOOL* lockOwner, HANDLE contEvent,
                   BOOL* success, int enumFilesSourceUID,
-                  int enumFilesCurrentIndex) : CThread(PLUGIN_NAME_EN)
+                  int enumFilesCurrentIndex,
+                  const SalamanderSdk::UnicodeViewerServicesV2* services) : CThread(PLUGIN_NAME_EN)
     {
         Name = name ? name : _T("");
         if (wideName)
@@ -1547,6 +1549,8 @@ public:
 
         EnumFilesSourceUID = enumFilesSourceUID;
         EnumFilesCurrentIndex = enumFilesCurrentIndex;
+        if (services && services->Size == sizeof(*services) && services->NavigateW)
+            Navigation = {services->NavigateW, services->Context, enumFilesSourceUID, enumFilesCurrentIndex};
     }
 
     virtual unsigned Body();
@@ -1690,18 +1694,19 @@ unsigned CViewerThread::Body()
             WideName.c_str(), DLLInstance, Left, Top, Width, Height,
             ShowCmd, AlwaysOnTop, ReturnLock, Lock, LockOwner,
             Continue, Success, RegisterWicViewer, UnregisterWicViewer, AutoRotate,
-            ReadWicColors, WM_USER_VIEWERCFGCHNG, InitialZoom);
+            ReadWicColors, WM_USER_VIEWERCFGCHNG, InitialZoom, Navigation);
     return pictview::wic::RunNativeViewer(
         Name.c_str(), DLLInstance, Left, Top, Width, Height,
         ShowCmd, AlwaysOnTop, ReturnLock, Lock, LockOwner,
         Continue, Success, RegisterWicViewer, UnregisterWicViewer, AutoRotate,
-            ReadWicColors, WM_USER_VIEWERCFGCHNG, InitialZoom);
+            ReadWicColors, WM_USER_VIEWERCFGCHNG, InitialZoom, Navigation);
 }
 
 static BOOL StartPictViewViewer(LPCTSTR name, const WCHAR* wideName,
                                 int left, int top, int width, int height,
                                 UINT showCmd, BOOL alwaysOnTop, BOOL returnLock, HANDLE* lock,
-                                BOOL* lockOwner, int enumFilesSourceUID, int enumFilesCurrentIndex)
+                                BOOL* lockOwner, int enumFilesSourceUID, int enumFilesCurrentIndex,
+                                const SalamanderSdk::UnicodeViewerServicesV2* services = nullptr)
 {
     HANDLE contEvent = CreateEvent(NULL, FALSE, FALSE, NULL);
     if (contEvent == NULL)
@@ -1719,7 +1724,7 @@ static BOOL StartPictViewViewer(LPCTSTR name, const WCHAR* wideName,
         t = new CViewerThread(name, wideName, left, top, width, height,
                               showCmd, alwaysOnTop, returnLock, lock,
                               lockOwner, contEvent, &success,
-                              enumFilesSourceUID, enumFilesCurrentIndex);
+                              enumFilesSourceUID, enumFilesCurrentIndex, services);
     }
     catch (const std::bad_alloc&)
     {
@@ -1803,11 +1808,33 @@ static BOOL WINAPI ViewPictViewFileW(const WCHAR* name, int left, int top, int w
                                enumFilesSourceUID, enumFilesCurrentIndex);
 }
 
+static BOOL WINAPI ViewPictViewFileW2(const WCHAR* name, int left, int top, int width, int height,
+                                      UINT showCmd, BOOL alwaysOnTop, BOOL returnLock, HANDLE* lock,
+                                      BOOL* lockOwner, CSalamanderPluginViewerData*,
+                                      int enumFilesSourceUID, int enumFilesCurrentIndex,
+                                      const SalamanderSdk::UnicodeViewerServicesV2* services)
+{
+    if (!name || !*name || (returnLock && (!lock || !lockOwner)) ||
+        !services || services->Size != sizeof(*services) || !services->NavigateW)
+        return FALSE;
+    return StartPictViewViewer(nullptr, name, left, top, width, height, showCmd,
+                               alwaysOnTop, returnLock, lock, lockOwner,
+                               enumFilesSourceUID, enumFilesCurrentIndex, services);
+}
+
 // Separate optional SDK extension; legacy interfaces remain unchanged.
 // The .def provides the undecorated export name on both architectures.
 extern "C" BOOL WINAPI SalamanderPluginQueryUnicodeViewer(
     DWORD version, DWORD capacity, SalamanderSdk::UnicodeViewerV1* output)
 {
+    if (output && version == SalamanderSdk::UnicodeViewerVersion2 &&
+        capacity >= sizeof(SalamanderSdk::UnicodeViewerV2))
+    {
+        *reinterpret_cast<SalamanderSdk::UnicodeViewerV2*>(output) = {
+            static_cast<DWORD>(sizeof(SalamanderSdk::UnicodeViewerV2)),
+            SalamanderSdk::UnicodeViewerVersion2, CanViewPictViewFileW, ViewPictViewFileW2};
+        return TRUE;
+    }
     if (!output || version != SalamanderSdk::UnicodeViewerVersion1 ||
         capacity < sizeof(SalamanderSdk::UnicodeViewerV1))
         return FALSE;

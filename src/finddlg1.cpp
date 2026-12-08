@@ -1383,15 +1383,34 @@ static std::wstring WidenFindText(const char* text)
 void CFoundFilesListView::FindWideViewerResult()
 {
     auto& request = FileNamesEnumData;
+    if (!request.WideLastFileName ||
+        (request.RequestType != fnertFindPrevious && request.RequestType != fnertFindNext))
+        return;
+    const auto identity = [&](int row, std::u16string& path) {
+        const auto full = Data[row]->UnicodeIdentity.FullPath();
+        if (request.Plugin == NULL)
+        {
+            path = full;
+            return !path.empty();
+        }
+        const std::wstring wide(full.begin(), full.end());
+        std::wstring extended;
+        DWORD error = ERROR_SUCCESS;
+        if (!Salamander::TryMakeExtendedLengthPath(wide.c_str(), extended, error))
+            return false;
+        path.assign(extended.begin(), extended.end());
+        return true;
+    };
     const int step = request.RequestType == fnertFindPrevious ? -1 : 1;
+    std::u16string path;
     int index = request.LastFileIndex;
     if (index < 0)
         index = step > 0 ? -1 : Data.Count;
-    else if (index >= Data.Count || Data[index]->UnicodeIdentity.FullPath() != *request.WideLastFileName)
+    else if (index >= Data.Count || !identity(index, path) || path != *request.WideLastFileName)
     {
         for (int candidate = 0; candidate < Data.Count; ++candidate)
         {
-            if (Data[candidate]->UnicodeIdentity.FullPath() == *request.WideLastFileName)
+            if (identity(candidate, path) && path == *request.WideLastFileName)
             {
                 index = candidate;
                 break;
@@ -1400,9 +1419,17 @@ void CFoundFilesListView::FindWideViewerResult()
         index = (std::clamp)(index, 0, step > 0 ? (std::max)(0, Data.Count - 1) : Data.Count);
     }
 
+    int viewerType = VIEWER_INTERNAL;
+    if (request.Plugin != NULL)
+    {
+        const int pluginIndex = Plugins.GetIndex(request.Plugin);
+        if (pluginIndex < 0)
+            return;
+        viewerType = -1 - pluginIndex;
+    }
     CDynString viewerMasks;
     Salamander::LegacyFindMasks masks;
-    if (!MainWindow->GetViewersAssoc(VIEWER_INTERNAL, &viewerMasks) ||
+    if (!MainWindow->GetViewersAssoc(viewerType, &viewerMasks) ||
         !masks.PrepareAnsiGroup(viewerMasks.GetString()))
         return;
 
@@ -1412,14 +1439,16 @@ void CFoundFilesListView::FindWideViewerResult()
         CFoundFilesData* file = Data[index];
         const bool selected = request.OnlySelected &&
                               (ListView_GetItemState(HWindow, index, LVIS_SELECTED) & LVIS_SELECTED);
-        if (file->IsDir || (preferSelected && !selected))
+        if (file->IsDir || ((preferSelected || (request.Plugin != NULL && request.OnlySelected)) && !selected))
             continue;
         const auto& name = file->UnicodeIdentity.Name();
         if (!masks.Matches(std::wstring(name.begin(), name.end())))
             continue;
         if (request.OnlySelected && !selected)
             break;
-        *request.WideResult = file->UnicodeIdentity.FullPath();
+        if (!identity(index, path))
+            continue;
+        *request.WideResult = path;
         request.LastFileIndex = index;
         request.Found = TRUE;
         return;

@@ -61,6 +61,55 @@ inline bool NegotiateUnicodeViewerV1(QueryUnicodeViewer query, UnicodeViewerV1& 
     return true;
 }
 
+// V2 adds a host-owned navigation service to the W viewer call. A V2
+// plugin must also negotiate V1 (including the existing capability probe).
+// The callback/context may be copied, not the borrowed services table.
+// Valid until the plugin's viewers have closed, before unloading the module.
+// Call from a viewer thread, never the main host thread. Names are exact
+// extended-length absolute paths; buffer capacity is in WCHARs including NUL.
+// index and result are committed only on success. Use index=-1 for first/last.
+// No ownership or C++ exceptions cross the ABI.
+constexpr DWORD UnicodeViewerVersion2 = 2;
+constexpr DWORD UnicodeViewerPathCapacity = 32768;
+using UnicodeViewerNavigateW = BOOL (WINAPI*)(void* context, int sourceUID,
+    int* index, const WCHAR* current, BOOL previous, BOOL onlySelected,
+    WCHAR* result, DWORD capacity);
+
+#pragma pack(push, 4)
+struct UnicodeViewerServicesV2
+{
+    DWORD Size;
+    void* Context;
+    UnicodeViewerNavigateW NavigateW;
+};
+struct UnicodeViewerV2
+{
+    DWORD Size;
+    DWORD Version;
+    BOOL (WINAPI* CanViewFileW)(const WCHAR* name);
+    BOOL (WINAPI* ViewFileW)(const WCHAR* name, int left, int top,
+        int width, int height, UINT showCmd, BOOL alwaysOnTop, BOOL returnLock,
+        HANDLE* lock, BOOL* lockOwner, CSalamanderPluginViewerData* viewerData,
+        int enumFilesSourceUID, int enumFilesCurrentIndex,
+        const UnicodeViewerServicesV2* services);
+};
+#pragma pack(pop)
+
+inline bool NegotiateUnicodeViewerV2(QueryUnicodeViewer query, UnicodeViewerV2& output)
+{
+    output = {};
+    if (!query)
+        return false;
+    UnicodeViewerV2 candidate{};
+    if (!query(UnicodeViewerVersion2, static_cast<DWORD>(sizeof(candidate)),
+               reinterpret_cast<UnicodeViewerV1*>(&candidate)) ||
+        candidate.Size != sizeof(candidate) || candidate.Version != UnicodeViewerVersion2 ||
+        !candidate.CanViewFileW || !candidate.ViewFileW)
+        return false;
+    output = candidate;
+    return true;
+}
+
 // Optional menu extension, independent of both SDK 103 and UnicodeViewerV1.
 // The plugin must only advertise commands that can consume the complete W
 // selection without subsequently retrieving filenames through the legacy ABI.

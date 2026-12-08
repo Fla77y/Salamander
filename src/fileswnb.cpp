@@ -25,6 +25,7 @@ extern "C"
 #include "zip.h"
 #include "common/legacy_find_masks.h"
 #include "common/utf16_disk_path.h"
+#include "common/win32_unicode_panel_name.h"
 
 //****************************************************************************
 
@@ -127,7 +128,7 @@ void CFilesWindow::FindWideViewerResult()
             std::u16string(directory.begin(), directory.end()), parent, pathError))
         return;
 
-    const auto resolve = [&](int row, std::wstring& name, Salamander::Utf16DiskPath& path) {
+    const auto resolve = [&](int row, std::wstring& name, std::u16string& identity) {
         const auto& file = Files->At(row);
         if (!UnicodeDiskNames.TryGetRow(file.Name, name))
         {
@@ -142,26 +143,40 @@ void CFilesWindow::FindWideViewerResult()
                 return false;
         }
         Salamander::Utf16FileName leaf;
-        return Salamander::Utf16FileName::TryCreate(
-                   std::u16string(name.begin(), name.end()), leaf, pathError) &&
-               parent.TryAppend(leaf, path, pathError);
+        Salamander::Utf16DiskPath path;
+        if (!Salamander::Utf16FileName::TryCreate(
+                std::u16string(name.begin(), name.end()), leaf, pathError) ||
+            !parent.TryAppend(leaf, path, pathError))
+            return false;
+        if (request.Plugin != NULL)
+        {
+            const std::wstring full(path.Value().begin(), path.Value().end());
+            std::wstring extended;
+            DWORD error = ERROR_SUCCESS;
+            if (!Salamander::TryMakeExtendedLengthPath(full.c_str(), extended, error))
+                return false;
+            identity.assign(extended.begin(), extended.end());
+        }
+        else
+            identity = path.Value();
+        return true;
     };
 
     const int count = Files->Count;
     const int step = request.RequestType == fnertFindPrevious ? -1 : 1;
     int index = request.LastFileIndex;
     std::wstring name;
-    Salamander::Utf16DiskPath path;
+    std::u16string path;
     if (index < 0)
         index = step > 0 ? -1 : count;
     else if (index >= count || !resolve(index, name, path) ||
-             path.Value() != *request.WideLastFileName)
+             path != *request.WideLastFileName)
     {
         // Sorting/refresh may have moved the current row. Do not locate
         // it by an ANSI alias, nor fold case-sensitive Unicode names.
         for (int candidate = 0; candidate < count; ++candidate)
         {
-            if (resolve(candidate, name, path) && path.Value() == *request.WideLastFileName)
+            if (resolve(candidate, name, path) && path == *request.WideLastFileName)
             {
                 index = candidate;
                 break;
@@ -205,7 +220,7 @@ void CFilesWindow::FindWideViewerResult()
         if (!resolve(index, name, path) ||
             (request.OnlyAssociatedExtensions && !masks.Matches(name)))
             continue;
-        *request.WideResult = path.Value();
+        *request.WideResult = path;
         request.LastFileIndex = index;
         request.Found = TRUE;
         return;

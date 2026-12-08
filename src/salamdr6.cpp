@@ -12,6 +12,8 @@
 #include "dialogs.h"
 #include "tasklist.h"
 #include "md5.h"
+#include <algorithm>
+#include <cwchar>
 
 CProgressDlgArray ProgressDlgArray; // array of disk operation dialogs (only dialogs running in their own threads)
 
@@ -259,6 +261,43 @@ bool GetWideFindFileForViewer(int srcUID, int& index, const std::u16string& last
     return GetFileNameForViewer(request, srcUID, &index, NULL, onlySelected,
                                 TRUE, NULL, NULL, NULL, NULL, NULL, FALSE,
                                 &last, &result, onlySelected) != FALSE;
+}
+
+// The context is the plugin interface identity (not an object to dereference).
+// The plugin owns the caller's buffer and index; publish only a complete result.
+BOOL WINAPI NavigatePluginViewerW(void* context, int sourceUID, int* index,
+                                  const WCHAR* current, BOOL previous, BOOL onlySelected,
+                                  WCHAR* result, DWORD capacity)
+{
+    if (!context || sourceUID < 0 || !index || !current || !result || !capacity ||
+        *index < -1)
+        return FALSE;
+    try
+    {
+        size_t units = 0;
+        while (units < 32768 && current[units] != 0)
+            ++units;
+        if (units >= 32768)
+            return FALSE;
+        const std::u16string last(current, current + units);
+        std::u16string next;
+        int candidate = *index;
+        const auto request = previous ? fnertFindPrevious : fnertFindNext;
+        if (!GetFileNameForViewer(request, sourceUID, &candidate, NULL, onlySelected,
+                                  TRUE, NULL, NULL, NULL,
+                                  static_cast<CPluginInterfaceAbstract*>(context),
+                                  NULL, FALSE, &last, &next, onlySelected) ||
+            next.empty() || next.size() >= capacity)
+            return FALSE;
+        std::copy(next.begin(), next.end(), result);
+        result[next.size()] = 0;
+        *index = candidate;
+        return TRUE;
+    }
+    catch (...)
+    {
+        return FALSE;
+    }
 }
 
 BOOL GetNextFileNameForViewer(int srcUID, int* lastFileIndex, const char* lastFileName,
