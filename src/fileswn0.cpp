@@ -2299,6 +2299,57 @@ void CFilesWindow::RefreshDirectory(BOOL probablyUselessRefresh, BOOL forceReloa
     else
         focusData.Name = NULL; // there won't be a focus ...
 
+    // Save an exact disk row before sorting, detaching or clearing the old
+    // listing. The state is local to this GUI-thread refresh; no CFileData
+    // pointer escapes and no clipboard contents are read or saved.
+    CFocusedCopyRefreshState focusedCopy;
+    if (Is(ptDisk) && FocusedCopyRefresh == nullptr &&
+        FocusedIndex == focusIndex && focusData.Name != NULL &&
+        strcmp(focusData.Name, "..") != 0)
+    {
+        try
+        {
+            if (UnicodeDiskNames.TryGetRow(focusData.Name, focusedCopy.Name))
+            {
+                focusedCopy.Directory = GetDiskPathW();
+                focusedCopy.Index = focusIndex;
+                focusedCopy.IsDirectory = focusIsDir != FALSE;
+            }
+        }
+        catch (const std::bad_alloc&)
+        {
+            focusedCopy.Name.clear();
+            TRACE_E(LOW_MEMORY);
+        }
+    }
+
+    struct CScopedFocusedCopyRefresh
+    {
+        CFocusedCopyRefreshState*& Slot;
+        CFocusedCopyRefreshState* const Previous;
+        CScopedFocusedCopyRefresh(CFocusedCopyRefreshState*& slot,
+                                  CFocusedCopyRefreshState& state, bool disk)
+            : Slot(slot), Previous(slot)
+        {
+            // A nested refresh cannot safely retain the outer row identity.
+            if (Previous != nullptr)
+            {
+                Previous->Pending = false;
+                Previous->Index = -1;
+            }
+            if (disk || Previous != nullptr)
+                Slot = &state;
+        }
+        void Restore() { Slot = Previous; }
+        ~CScopedFocusedCopyRefresh() { Restore(); }
+    } focusedCopyScope(FocusedCopyRefresh, focusedCopy, Is(ptDisk) != FALSE);
+
+    const auto completeFocusedCopy = [&]() {
+        focusedCopyScope.Restore();
+        if (focusedCopyScope.Previous == nullptr)
+            CompleteDeferredFocusedCopy(focusedCopy);
+    };
+
     // if it's an FS, we need to prepare objects for the new listing separately (they'll be attached later)
     OnlyDetachFSListing = Is(ptPluginFS);
 
@@ -2492,6 +2543,7 @@ void CFilesWindow::RefreshDirectory(BOOL probablyUselessRefresh, BOOL forceReloa
             RefreshListBox(xOffset, topIndex, focusIndex, FALSE, FALSE);
         }
 
+        completeFocusedCopy();
         EndStopRefresh();
         if (setWait)
             SetCursor(oldCur);
@@ -3143,6 +3195,7 @@ void CFilesWindow::RefreshDirectory(BOOL probablyUselessRefresh, BOOL forceReloa
         ShowCaret(ListBox->HWindow);
     }
 
+    completeFocusedCopy();
     EndStopRefresh();
     if (setWait)
         SetCursor(oldCur);
