@@ -4,7 +4,7 @@
 [CmdletBinding()]
 param([ValidateSet('Release','Debug')][string]$Configuration = 'Release',
       [ValidateSet('ExternalEditor','ExternalEditorNative')][string]$EditorScenario,
-      [ValidateSet('EncryptedFixture','NearLimit','RecycleRestore','ViewPictView')][string]$SpecialScenario,
+      [ValidateSet('EncryptedFixture','NearLimit','RecycleRestore','ViewPictView','FocusUnicodeParent')][string]$SpecialScenario,
       [string]$EncryptedFixture)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'

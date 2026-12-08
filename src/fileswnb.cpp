@@ -65,27 +65,30 @@ BOOL IsCustomEventGUID(LPARAM lParam, REFGUID guidEvent)
 
 BOOL CFilesWindow::FocusFindResult(const CFocusFindResultData& result)
 {
-    const auto directory = [](std::string_view path) {
-        while (path.size() > 3 && path.back() == '\\')
+    const auto directory = [](std::wstring_view path) {
+        while (path.size() > 3 && path.back() == L'\\')
             path.remove_suffix(1);
         return path;
     };
+    const std::wstring requested(directory(result.Directory));
+    const auto foldDrive = [](wchar_t letter) {
+        return letter >= L'A' && letter <= L'Z' ? letter + (L'a' - L'A') : letter;
+    };
     const auto isTargetDirectory = [&]() {
-        const auto actual = directory(GetPath());
-        const auto requested = directory(result.Directory);
+        const auto actual = directory(GetDiskPathW());
         // Win32 drive letters are case-insensitive even on volumes with
-        // case-sensitive directories. Compare all other units exactly.
-        if (actual.size() >= 2 && requested.size() >= 2 && actual[1] == ':' && requested[1] == ':')
-            return LowerCase[actual.front()] == LowerCase[requested.front()] &&
-                   actual.substr(1) == requested.substr(1);
-        return actual == requested;
+        // case-sensitive directories. Compare all other UTF-16 units exactly.
+        if (actual.size() >= 2 && requested.size() >= 2 && actual[1] == L':' && requested[1] == L':')
+            return foldDrive(actual.front()) == foldDrive(requested.front()) &&
+                   actual.substr(1) == std::wstring_view(requested).substr(1);
+        return actual == std::wstring_view(requested);
     };
 
     SetForegroundWindow(MainWindow->HWindow);
     if (IsIconic(MainWindow->HWindow))
         ShowWindow(MainWindow->HWindow, SW_RESTORE);
     if ((!Is(ptDisk) || !isTargetDirectory()) &&
-        !ChangePathToDisk(MainWindow->HWindow, result.Directory))
+        !ChangeUnicodePathToDisk(MainWindow->HWindow, requested))
         return FALSE;
     if (!Is(ptDisk) || !isTargetDirectory())
         return FALSE;

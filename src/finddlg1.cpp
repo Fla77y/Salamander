@@ -2428,19 +2428,13 @@ void CFindDialog::OnFocusFile()
         }
     }
     const CFoundFilesData* data = FoundFilesListView->At(index);
-    if (data->Path[0] == '\0')
-    {
-        SalMessageBox(HWindow, LoadStr(IDS_SRCPATHUNICODEONLY), LoadStr(IDS_ERRORTITLE),
-                      MB_OK | MB_ICONWARNING);
-        return;
-    }
-
     const auto& identity = data->UnicodeIdentity;
+    const std::wstring directory(identity.Directory().begin(), identity.Directory().end());
     const std::wstring name(identity.Name().begin(), identity.Name().end());
     const auto fullPath = identity.FullPath();
     const std::wstring path(fullPath.begin(), fullPath.end());
-    const CFocusFindResultData request{data->Path, name.c_str(), data->IsDir != 0};
-    if (!IsExactFindResult(path, name, request.IsDirectory) ||
+    const CFocusFindResultData request{directory.c_str(), name.c_str(), data->IsDir != 0};
+    if (!identity.IsValid() || !IsExactFindResult(path, name, request.IsDirectory) ||
         !SendMessage(MainWindow->GetActivePanel()->HWindow, WM_USER_FOCUSFINDRESULT,
                                 reinterpret_cast<WPARAM>(&request), 0))
     {

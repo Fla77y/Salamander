@@ -862,6 +862,9 @@ function Test-LegacyFindFocus {
     param([string]$Fixture, [string]$Scenario)
 
     $directory = $Fixture
+    if ($Scenario -eq 'FocusUnicodeParent') {
+        $directory = Join-Path $Fixture 'focus-parent-東京-😀'
+    }
     if ($Scenario -eq 'FocusLong') {
         foreach ($step in 1..3) {
             $directory = [IO.Directory]::CreateDirectory((Join-Path $directory ("$step-" + ('x' * 78)))).FullName
@@ -1699,8 +1702,21 @@ function Test-LegacyFindGui {
             'Find prepopulates Look in with the complete active panel directory')
         return
     }
-    $legacyWindow = Open-TestLegacyFind
     $fixture = [IO.Directory]::CreateDirectory((Join-Path $root 'find')).FullName
+    if ($Scenario -eq 'FocusUnicodeParent') {
+        $focusParent = [IO.Directory]::CreateDirectory(
+            (Join-Path $fixture 'focus-parent-東京-😀')).FullName
+        if ([SalamanderGuiNative]::HasLossyAnsiPanelPath($focusParent)) {
+            Write-Host 'Focus parent cannot be represented exactly in the current ANSI code page.'
+        } else {
+            Write-Host 'NOTE: current ACP is lossless for this parent; non-ACP failure mechanism not exercised.'
+        }
+        Go-ToPath -Path $focusParent -NoForeground
+        Assert-True ((Read-PanelPath) -ceq $focusParent) 'Unicode parent is independently navigable'
+        Go-ToPath -Path $source -NoForeground
+        Assert-True ((Read-PanelPath) -ceq $source) 'Focus starts outside the Unicode parent'
+    }
+    $legacyWindow = Open-TestLegacyFind
     if ($Scenario -eq 'EncryptedFixture') {
         Test-LegacyFindEncryptedAttribute -ExistingFixture $LegacyFindEncryptedFixture
         return
@@ -1752,7 +1768,7 @@ function Test-LegacyFindGui {
         Test-LegacyFindRecycleRestore -Fixture $fixture
         return
     }
-    if ($Scenario -in 'FocusUnicode','FocusLong','FocusStale') {
+    if ($Scenario -in 'FocusUnicode','FocusUnicodeParent','FocusLong','FocusStale') {
         Test-LegacyFindFocus -Fixture $fixture -Scenario $Scenario
         return
     }

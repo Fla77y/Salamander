@@ -1039,7 +1039,7 @@ void ClearComboboxListbox(HWND hCombo);
 // Synchronous Find-to-panel request. All pointers remain owned by the sender.
 struct CFocusFindResultData
 {
-    const char* Directory;
+    const wchar_t* Directory;
     const wchar_t* Name;
     bool IsDirectory;
 };
