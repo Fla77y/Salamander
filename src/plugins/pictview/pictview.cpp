@@ -172,6 +172,18 @@ bool FormatWicPipette(bool hexadecimal, bool inImage, LONG x, LONG y,
 
 void ShowWicHistogram(HWND owner, DWORD (*data)[256], HWND* activeWindow) noexcept;
 
+bool ChooseWicZoom(HWND owner, int* zoom) noexcept
+{
+    try { return CZoomDialog(owner, zoom).Execute() == IDOK; }
+    catch (...) { return false; }
+}
+
+bool ChooseWicPage(HWND owner, DWORD* page, DWORD pageCount) noexcept
+{
+    try { return CPageDialog(owner, page, pageCount).Execute() == IDOK; }
+    catch (...) { return false; }
+}
+
 // Both mouse-wheel queries are documented as callable from viewer threads.
 pictview::wic::NativeViewerInputPolicy ReadWicInputPolicy() noexcept
 {
@@ -186,7 +198,7 @@ pictview::wic::NativeViewerInputPolicy ReadWicInputPolicy() noexcept
             IDC_SELECT, IDS_TITLE, IDS_TITLE_MULTI, IDS_PLUGINNAME, IDS_NCOLORS_CMYK,
             IDS_CLIPBOARD_TITLE, FormatWicColorCount,
             IDC_PIPETA, TIP_WINDOW_CLASSNAME, (options & kPipetteHex) != 0, FormatWicPipette,
-            ShowWicHistogram, WM_USER_SETTINGCHANGE};
+            ShowWicHistogram, WM_USER_SETTINGCHANGE, ChooseWicZoom, ChooseWicPage};
 }
 
 void PublishWicOptions() noexcept

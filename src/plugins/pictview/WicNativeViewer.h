@@ -71,6 +71,8 @@ struct NativeViewerInputPolicy
     // Existing plugin histogram UI; five channels in its historical order.
     void (*showHistogram)(HWND owner, DWORD (*data)[256], HWND* activeWindow) noexcept = nullptr;
     UINT histogramSettingsMessage = 0;
+    bool (*chooseZoom)(HWND owner, int* zoom) noexcept = nullptr;
+    bool (*choosePage)(HWND owner, DWORD* page, DWORD pageCount) noexcept = nullptr;
 };
 using ViewerInputPolicyProvider = NativeViewerInputPolicy (*)() noexcept;
 

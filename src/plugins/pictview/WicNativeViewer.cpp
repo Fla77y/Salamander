@@ -1479,8 +1479,9 @@ void ScrollWheel(HWND hwnd, WindowState& state, bool horizontal,
 }
 
 // Calculate five 256-bin histograms from the current unscaled WIC frame.
-// RGBSum adds the three component counts; luminosity uses rounded BT.601
-// luma on the normalized, unpremultiplied BGRA samples (alpha is not a channel).
+// Match PixelAccess.cpp::CalculateHistogram: RGBSum averages the three
+// component counts per bin and luminosity truncates BT.601 luma. Inputs are
+// normalized, unpremultiplied BGRA samples (alpha is not a channel).
 void ShowHistogram(HWND hwnd, WindowState& state) noexcept
 {
     if (!state.readInputPolicy || state.fileDialogActive)
@@ -1503,14 +1504,14 @@ void ShowHistogram(HWND hwnd, WindowState& state) noexcept
         for (UINT x = 0; x < image.width; ++x, pixel += 4)
         {
             const unsigned b = pixel[0], g = pixel[1], r = pixel[2];
-            ++data[0][(299 * r + 587 * g + 114 * b + 500) / 1000];
+            ++data[0][(299 * r + 587 * g + 114 * b) / 1000];
             ++data[1][r];
             ++data[2][g];
             ++data[3][b];
         }
     }
     for (unsigned i = 0; i < 256; ++i)
-        data[4][i] = data[1][i] + data[2][i] + data[3][i];
+        data[4][i] = (data[1][i] + data[2][i] + data[3][i]) / 3;
     SetCursor(previousCursor);
 
     state.fileDialogActive = true;
@@ -1523,6 +1524,60 @@ void ShowHistogram(HWND hwnd, WindowState& state) noexcept
     state.fileDialogActive = false;
     if (IsWindow(hwnd))
         ArmAnimation(hwnd, state);
+}
+
+// Use the original localized zoom/page dialogs through the plugin policy.
+// A nested dialog may dispatch close/configuration messages, but cannot
+// navigate or mutate the current frame through queued input or animation.
+void ChooseZoomOrPage(HWND hwnd, WindowState& state, bool page) noexcept
+{
+    if (!state.readInputPolicy || state.fileDialogActive || !state.image.width)
+        return;
+    const auto policy = state.readInputPolicy();
+    if (page ? (!policy.choosePage || state.frameCount < 2) : !policy.chooseZoom)
+        return;
+    state.fileDialogActive = true;
+    HidePipette(state);
+    if (state.draggingImage)
+        EndImageDrag(hwnd, state);
+    DisarmAnimation(hwnd, state);
+    struct Restore
+    {
+        HWND hwnd;
+        WindowState& state;
+        ~Restore()
+        {
+            state.fileDialogActive = false;
+            if (IsWindow(hwnd))
+                ArmAnimation(hwnd, state);
+        }
+    } restore{hwnd, state};
+
+    if (page)
+    {
+        DWORD selected = state.frame;
+        if (policy.choosePage(hwnd, &selected, state.frameCount) && IsWindow(hwnd) &&
+            selected < state.frameCount && selected != state.frame && LoadFrame(state, selected))
+        {
+            StopAnimation(hwnd, state);
+            state.selection = {};
+            RefreshLayout(hwnd, state);
+        }
+    }
+    else
+    {
+        const auto factor = state.layout == ZoomLayout::Percent ?
+            static_cast<std::int64_t>(state.zoom) :
+            static_cast<std::int64_t>(state.drawWidth) * kZoomScale / state.image.width;
+        int zoom = static_cast<int>(std::clamp(factor, std::int64_t{1},
+                                             static_cast<std::int64_t>(kMaximumZoom)));
+        if (policy.chooseZoom(hwnd, &zoom) && IsWindow(hwnd))
+        {
+            state.zoom = std::clamp(zoom, 1, kMaximumZoom);
+            state.layout = ZoomLayout::Percent;
+            RefreshLayout(hwnd, state);
+        }
+    }
 }
 
 // Explicit frame navigation retains the image if decoding fails.
@@ -2026,6 +2081,17 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                 [[fallthrough]];
             case VK_OEM_PLUS:
                 StepZoom(hwnd, *state, true);
+                return 0;
+            case VK_MULTIPLY:
+            case 'M':
+                if (GetKeyState(VK_CONTROL) >= 0 && GetKeyState(VK_SHIFT) >= 0 &&
+                    (lParam & (1L << 30)) == 0)
+                    ChooseZoomOrPage(hwnd, *state, false);
+                return 0;
+            case 'G':
+                if (GetKeyState(VK_CONTROL) >= 0 && GetKeyState(VK_SHIFT) >= 0 &&
+                    (lParam & (1L << 30)) == 0)
+                    ChooseZoomOrPage(hwnd, *state, true);
                 return 0;
             case VK_SUBTRACT:
             case VK_OEM_MINUS:

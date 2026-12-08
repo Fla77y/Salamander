@@ -769,11 +769,35 @@ void CZoomDialog::Transfer(CTransferInfo& ti)
         {
             TCHAR buff[10];
             GetWindowText(hWnd, buff, SizeOf(buff));
-            if (*buff)
+            // Parse the permitted decimal separators without a locale-
+            // dependent floating-point conversion or an overflowing int cast.
+            std::uint64_t whole = 0, fraction = 0;
+            unsigned place = ZOOM_SCALE_FACTOR / 100;
+            bool afterSeparator = false, haveDigit = false, valid = true;
+            for (const TCHAR* p = buff; *p; ++p)
             {
-                // ignore empty input
-                *Zoom = (int)(_tcstod(buff, NULL) * (ZOOM_SCALE_FACTOR / 100) /*100.0*/);
+                if (*p >= '0' && *p <= '9')
+                {
+                    haveDigit = true;
+                    if (!afterSeparator)
+                        whole = whole * 10 + (*p - '0');
+                    else if (place > 1)
+                    {
+                        place /= 10;
+                        fraction += (*p - '0') * place;
+                    }
+                }
+                else if ((*p == '.' || *p == ',') && !afterSeparator)
+                    afterSeparator = true;
+                else
+                {
+                    valid = false;
+                    break;
+                }
             }
+            if (valid && haveDigit)
+                *Zoom = static_cast<int>((std::min)(whole * (ZOOM_SCALE_FACTOR / 100) + fraction,
+                    static_cast<std::uint64_t>(ZOOM_MAX) * ZOOM_SCALE_FACTOR));
         }
     }
 }
@@ -795,15 +819,13 @@ void CleanNonNumericChars(HWND hWnd, BOOL bComboBox, BOOL bKeepSeparator, BOOL b
     {
         if (((*s < '0') || (*s > '9')) && (((*s != '.') && (*s != ',')) || !bKeepSeparator) && ((*s != '-') || !bAllowMinus))
         {
-            _tcscpy(s, s + 1);
-            if (s - buffer <= (int)dwEnd)
-            {
-                dwEnd--;
-            }
-            if (s - buffer <= (int)dwStart)
-            {
-                dwStart--;
-            }
+            // Shift the overlapping text left explicitly. Selection indices
+            // refer to boundaries, so only positions after the removed char move.
+            for (TCHAR* dst = s; (*dst = *(dst + 1)) != 0; ++dst) {}
+            if (dwEnd != static_cast<DWORD>(-1) && static_cast<DWORD>(s - buffer) < dwEnd)
+                --dwEnd;
+            if (static_cast<DWORD>(s - buffer) < dwStart)
+                --dwStart;
             bChanged = TRUE;
         }
         else
@@ -872,26 +894,41 @@ void CPageDialog::Transfer(CTransferInfo& ti)
     {
         if (ti.Type == ttDataToWindow)
         {
-            TCHAR buff[10];
-            DWORD i;
-            for (i = 0; i < NumOfPages; i++)
+            TCHAR buff[12];
+            auto addPage = [&](DWORD oneBased)
             {
-                _stprintf(buff, _T("%u"), i + 1);
+                _stprintf_s(buff, SizeOf(buff), _T("%lu"), oneBased);
                 SendMessage(hWnd, CB_ADDSTRING, 0, (LPARAM)buff);
+            };
+            if (NumOfPages <= 99999)
+            {
+                for (DWORD i = 0; i < NumOfPages; ++i)
+                    addPage(i + 1);
             }
-            _stprintf(buff, _T("%u"), (*Page) + 1);
+            else
+            {
+                // The old dialog accepted only five digits. For unusually
+                // large WIC counts, keep the same editable control without
+                // allocating billions of combo-box items.
+                addPage(1);
+                if (*Page != 0 && *Page < NumOfPages - 1)
+                    addPage(*Page + 1);
+                addPage(NumOfPages);
+            }
+            _stprintf_s(buff, SizeOf(buff), _T("%lu"), (*Page) + 1);
             SendMessage(hWnd, WM_SETTEXT, 0, (LPARAM)buff);
         }
         else
         {
-            TCHAR buff[10];
+            TCHAR buff[12];
             GetWindowText(hWnd, buff, SizeOf(buff));
-            int page = _ttoi(buff) - 1;
-            if (page < 0)
-                page = 0;
-            if (page >= (int)NumOfPages)
-                page = NumOfPages - 1;
-            *Page = page;
+            if (!NumOfPages)
+                return;
+            std::uint64_t page = 0;
+            for (const TCHAR* p = buff; *p >= '0' && *p <= '9'; ++p)
+                page = page * 10 + (*p - '0');
+            page = (std::max)(std::uint64_t{1}, (std::min)(page, static_cast<std::uint64_t>(NumOfPages)));
+            *Page = static_cast<DWORD>(page - 1);
         }
     }
 }
@@ -904,7 +941,7 @@ CPageDialog::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
     {
     case WM_INITDIALOG:
     {
-        SendDlgItemMessage(HWindow, IDC_PAGE_PAGE, CB_LIMITTEXT, 5, 0);
+        SendDlgItemMessage(HWindow, IDC_PAGE_PAGE, CB_LIMITTEXT, NumOfPages <= 99999 ? 5 : 10, 0);
         break;
     }
     case WM_COMMAND:
