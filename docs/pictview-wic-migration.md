@@ -100,6 +100,12 @@ format probes and decoder failures must fail without corrupting original data.
 
 ## Verification
 
+The Unicode F3 and Find host cases check the complete path field in the
+restored PictView caption, including its boundary with the known raster
+dimensions. The test profile needs PictView's existing ShowPathInTitle
+option enabled. The Find stale-result case requires that the owned host
+open no PictView window.
+
 The decoder's independent MSVC x86/x64 BMP, PNG, alpha and error tests
 previously passed on PR #9. PR #10 adds the presenter, ABI path conversion,
 and Win32 viewer, image transforms, safe writer and clipboard components,

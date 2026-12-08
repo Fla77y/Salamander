@@ -305,6 +305,29 @@ if (-not $hostText.Contains('[string]$ImageFormat') -or
 }
 Write-Host 'PASS: PictView F3 host smoke covers BMP, PNG, JPEG, GIF, TIFF and ICO.'
 
+# The restored IDS_TITLE adds raster details after the complete display path.
+$leaf = 'image-' + [char]0x6771 + [char]0x4eac + '-' + [char]::ConvertFromUtf32(0x1f600) + '.png'
+$path = 'C:\Fixture\' + ('long-parent\' * 40) + $leaf
+$details = ' (2 x 1 x 16777216 colors - 100%) - PictView'
+$caption = $path + $details
+if (-not [PictViewHostWindows]::HasSingleFrameCaption($caption, $path, 2, 1)) {
+    throw 'The exact Unicode path in the restored PictView title must pass.'
+}
+foreach ($invalid in @(
+    $path,
+    ($leaf + $details),
+    ($path.ToLowerInvariant() + $details),
+    ($path.Replace($leaf, 'IMAGE~1.PNG') + $details),
+    ($path.Substring(0, $path.Length - 1) + $details),
+    ($path + ' extra' + $details),
+    ($path + $details.Replace('2 x 1', '1 x 2'))
+)) {
+    if ([PictViewHostWindows]::HasSingleFrameCaption($invalid, $path, 2, 1)) {
+        throw "The PictView caption contract accepted a different path or raster: $invalid"
+    }
+}
+Write-Host 'PASS: PictView restores the formatted caption while checking the exact UTF-16 path.'
+
 # The PR #8 'Test All' guard must not require the unavailable PVW32
 # converter after the new WIC viewer passed a real in-host acceptance.
 $runtimePath = Join-Path $root 'tools\release\Plugin-Runtime-Prerequisites.ps1'

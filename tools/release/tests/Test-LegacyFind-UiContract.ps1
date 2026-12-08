@@ -160,6 +160,11 @@ if ('ViewPictView' -notin $driverCases -or !$optInScenarios -or $optInScenarios.
     !$legacyGuiCases.Contains('The stale Find result does not open a PictView window')) {
     throw 'Find PictView must be built and tested automatically with both its exact-result and stale-result checks.'
 }
+if (!$legacyGuiCases.Contains("`$captionPrefix = `$image + ' (2 x 1 x '") -or
+    !$legacyGuiCases.Contains('FindExactPictViewWindow($ownerPid, $captionPrefix)') -or
+    !$legacyGuiCases.Contains('HasPictViewWindow($ownerPid)')) {
+    throw 'Find PictView must verify the complete path field, and a stale row must leave no PictView window.'
+}
 # Keep the existing PowerShell external-editor regression and add a distinct
 # Win32 comparison case. Replacing the former with the latter would mask a
 # valid user-visible editor-launch regression on packaged PowerShell installs.

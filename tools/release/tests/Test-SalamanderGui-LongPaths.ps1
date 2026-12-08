@@ -375,6 +375,8 @@ public static class SalamanderGuiNative
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetWindowTextW(IntPtr window, StringBuilder buffer, int capacity);
+    [DllImport("user32.dll", ExactSpelling = true, EntryPoint = "GetWindowTextLengthW")]
+    private static extern int GetWindowTextLengthW(IntPtr window);
     [DllImport("user32.dll")]
     public static extern IntPtr GetLastActivePopup(IntPtr window);
     [DllImport("user32.dll")]
@@ -1742,20 +1744,40 @@ public static class SalamanderGuiNative
         return found;
     }
 
-    public static IntPtr FindExactPictViewWindow(uint pid, string path, string extendedPath)
+    public static IntPtr FindExactPictViewWindow(uint pid, string captionPrefix)
     {
+        if (String.IsNullOrEmpty(captionPrefix))
+            return IntPtr.Zero;
+        IntPtr found = IntPtr.Zero;
         foreach (TopLevelWindow window in GetProcessWindows(pid))
         {
-            if (window.Visible && ClassName(window.Handle) == "OpenSalamander.PictView.WIC" &&
-                (window.Title == path || window.Title == extendedPath))
-                return window.Handle;
+            if (!window.Visible || ClassName(window.Handle) != "OpenSalamander.PictView.WIC")
+                continue;
+            int length = GetWindowTextLengthW(window.Handle);
+            if (length <= captionPrefix.Length || length > 65535)
+                continue;
+            var title = new StringBuilder(length + 1);
+            if (GetWindowTextW(window.Handle, title, title.Capacity) <= captionPrefix.Length ||
+                !title.ToString().StartsWith(captionPrefix, StringComparison.Ordinal))
+                continue;
+            if (found != IntPtr.Zero)
+                throw new InvalidOperationException("Multiple test-owned PictView windows for the exact path");
+            found = window.Handle;
         }
-        return IntPtr.Zero;
+        return found;
     }
 
-    public static void CloseExactPictViewWindow(IntPtr window, uint pid, string path, string extendedPath)
+    public static bool HasPictViewWindow(uint pid)
     {
-        if (window == IntPtr.Zero || FindExactPictViewWindow(pid, path, extendedPath) != window ||
+        foreach (TopLevelWindow window in GetProcessWindows(pid))
+            if (ClassName(window.Handle) == "OpenSalamander.PictView.WIC")
+                return true;
+        return false;
+    }
+
+    public static void CloseExactPictViewWindow(IntPtr window, uint pid, string captionPrefix)
+    {
+        if (window == IntPtr.Zero || FindExactPictViewWindow(pid, captionPrefix) != window ||
             !PostMessageW(window, 0x0010, UIntPtr.Zero, IntPtr.Zero))
             throw new InvalidOperationException("Could not close the verified test PictView window");
     }

@@ -44,6 +44,7 @@ Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -63,6 +64,8 @@ public static class PictViewHostWindows
     private static extern bool EnumChildWindows(IntPtr parent, WindowCallback callback, IntPtr arg);
     [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetWindowTextW")]
     private static extern int GetWindowText(IntPtr hwnd, StringBuilder value, int length);
+    [DllImport("user32.dll", ExactSpelling = true, EntryPoint = "GetWindowTextLengthW")]
+    private static extern int GetWindowTextLength(IntPtr hwnd);
     [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetClassNameW")]
     private static extern int GetClassName(IntPtr hwnd, StringBuilder value, int length);
     [DllImport("user32.dll")]
@@ -75,9 +78,23 @@ public static class PictViewHostWindows
     // Main title can change after WaitForInputIdle returns.
     public static string GetWindowCaption(IntPtr hwnd)
     {
-        var title = new StringBuilder(512);
+        int length = GetWindowTextLength(hwnd);
+        if (length <= 0 || length > 65535)
+            return String.Empty;
+        var title = new StringBuilder(length + 1);
         GetWindowText(hwnd, title, title.Capacity);
         return title.ToString();
+    }
+
+    public static bool HasSingleFrameCaption(string caption, string path, int width, int height)
+    {
+        if (String.IsNullOrEmpty(caption) || String.IsNullOrEmpty(path) || width <= 0 || height <= 0)
+            return false;
+        // IDS_TITLE starts with the display path, followed by raster metadata.
+        // The WIC viewer removes the extended path prefix for presentation.
+        string prefix = String.Format(CultureInfo.InvariantCulture, "{0} ({1} x {2} x ",
+                                      path, width, height);
+        return caption.Length > prefix.Length && caption.StartsWith(prefix, StringComparison.Ordinal);
     }
 
     [DllImport("user32.dll")]
@@ -488,6 +505,8 @@ if ($UnicodeLongPath) {
         [char]::ConvertFromUtf32(0x1f600) + '.png'
 }
 $fixture = Join-Path $fixtureDirectory $fixtureName
+$bitmapWidth = 2
+$bitmapHeight = 1
 $process = $null
 $viewerHandle = [IntPtr]::Zero
 try {
@@ -513,7 +532,7 @@ try {
             'Gif'  { [Drawing.Imaging.ImageFormat]::Gif }
             'Tiff' { [Drawing.Imaging.ImageFormat]::Tiff }
         }
-        $bitmap = [Drawing.Bitmap]::new(2, 1)
+        $bitmap = [Drawing.Bitmap]::new($bitmapWidth, $bitmapHeight)
         try {
             $bitmap.SetPixel(0, 0, [Drawing.Color]::Red)
             $bitmap.SetPixel(1, 0, [Drawing.Color]::Lime)
@@ -822,13 +841,16 @@ try {
         throw "WIC viewer exists but expected SPL module is not loaded: $expectedPlugin"
     }
     if ($UnicodeLongPath) {
-        # The real native viewer uses the opened W path as its window title.
-        # A different name, DOS short alias, lossy ACP or truncated path
-        # must not count as successful Unicode SDK integration.
+        # The original IDS_TITLE includes image metadata after the full
+        # display path. Keep ordinal equality on its complete path field.
         $actualTitle = [PictViewHostWindows]::GetWindowCaption($viewerHandle)
-        $expectedExtended = '\\?\' + $fixture
-        if ($actualTitle -cne $fixture -and $actualTitle -cne $expectedExtended) {
-            throw "WIC viewer did not preserve the exact long UTF-16 path. Expected '$fixture'; actual '$actualTitle'."
+        if (-not [PictViewHostWindows]::HasSingleFrameCaption(
+                $actualTitle, $fixture, $bitmapWidth, $bitmapHeight)) {
+            if ([PictViewHostWindows]::HasSingleFrameCaption(
+                    $actualTitle, $fixtureName, $bitmapWidth, $bitmapHeight)) {
+                throw 'The PictView ShowPathInTitle option must be enabled to verify the exact long UTF-16 path.'
+            }
+            throw "Unexpected WIC viewer caption. Expected the exact UTF-16 path '$fixture' and ${bitmapWidth}x${bitmapHeight} pixels; actual '$actualTitle'."
         }
     }
     $actualHash = [Convert]::ToHexString(
