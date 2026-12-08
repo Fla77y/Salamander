@@ -29,6 +29,7 @@ constexpr int kZoomStep = 1259;
 constexpr int kMinimumZoom = 50;
 constexpr int kMaximumZoom = 16 * kZoomScale;
 enum class ZoomLayout { Fit, Width, Percent };
+enum class ViewerTool { Hand, Select, Zoom };
 
 struct WindowState
 {
@@ -65,6 +66,12 @@ struct WindowState
     bool draggingImage = false;
     bool fileDialogActive = false;
     POINT dragPosition{};
+    ViewerTool tool = ViewerTool::Hand;
+    RECT selection{}; // half-open, in original image pixels
+    bool regionDragging = false;
+    bool regionMoved = false;
+    POINT regionPress{}, regionAnchor{}, regionCursor{}, regionLast{};
+    UINT_PTR regionTimer = 0;
     HANDLE closedEvent = nullptr; // caller owns this handle
     void (*onClose)(HWND) = nullptr;
     bool registeredWithHost = false;
@@ -154,6 +161,8 @@ bool LoadFrame(WindowState& state, UINT index)
     if (FAILED(PrepareOpaqueBgra(next, opaque,
             ImageBackground(state.colors, state.fullScreen, delay))))
         return false;
+    if (state.image.width != next.width || state.image.height != next.height)
+        state.selection = {};
     state.image = std::move(next);
     state.opaque = std::move(opaque);
     state.frame = index;
@@ -222,6 +231,33 @@ bool TransformFrame(WindowState& state, ImageTransform operation) noexcept
         if (FAILED(PrepareOpaqueBgra(transformed, opaque,
                 ImageBackground(state.colors, state.fullScreen, state.frameDelayMs))))
             return false;
+        // Preserve the selected original pixels under the same half-open
+        // coordinate transformation as the decoded bitmap.
+        if (!IsRectEmpty(&state.selection))
+        {
+            const RECT r = state.selection;
+            const LONG width = static_cast<LONG>(state.image.width);
+            const LONG height = static_cast<LONG>(state.image.height);
+            switch (operation)
+            {
+            case ImageTransform::RotateClockwise:
+                state.selection = {height - r.bottom, r.left, height - r.top, r.right};
+                break;
+            case ImageTransform::RotateCounterclockwise:
+                state.selection = {r.top, width - r.right, r.bottom, width - r.left};
+                break;
+            case ImageTransform::FlipHorizontal:
+                state.selection = {width - r.right, r.top, width - r.left, r.bottom};
+                break;
+            case ImageTransform::FlipVertical:
+                state.selection = {r.left, height - r.bottom, r.right, height - r.top};
+                break;
+            case ImageTransform::Rotate180:
+                state.selection = {width - r.right, height - r.bottom,
+                                   width - r.left, height - r.top};
+                break;
+            }
+        }
         state.image = std::move(transformed);
         state.opaque = std::move(opaque);
         return true;
@@ -230,6 +266,41 @@ bool TransformFrame(WindowState& state, ImageTransform operation) noexcept
     {
         return false;
     }
+}
+
+// The original Crop command is an in-memory operation, not a file write.
+bool CropSelectedRegion(WindowState& state) noexcept
+{
+    if (IsRectEmpty(&state.selection) || (state.frameDelayMs && state.frameCount > 1))
+        return false;
+    DecodedImage cropped;
+    if (FAILED(CopyImageRegion(state.image, state.selection, cropped)))
+        return false;
+    std::vector<std::uint8_t> opaque;
+    if (FAILED(PrepareOpaqueBgra(cropped, opaque,
+            ImageBackground(state.colors, state.fullScreen, state.frameDelayMs))))
+        return false;
+    state.image = std::move(cropped);
+    state.opaque = std::move(opaque);
+    state.selection = {};
+    return true;
+}
+
+void CopySelectedRegion(HWND hwnd, const WindowState& state) noexcept
+{
+    DecodedImage cropped;
+    const DecodedImage* image = &state.image;
+    HRESULT hr = S_OK;
+    if (!IsRectEmpty(&state.selection))
+    {
+        hr = CopyImageRegion(state.image, state.selection, cropped);
+        image = &cropped;
+    }
+    if (SUCCEEDED(hr))
+        hr = CopyImageToClipboard(hwnd, *image);
+    if (FAILED(hr))
+        MessageBoxW(hwnd, L"Could not copy image to clipboard.",
+                    L"PictView", MB_OK | MB_ICONERROR);
 }
 
 bool PrepareDialogPath(std::wstring& path);
@@ -571,39 +642,96 @@ void ZoomAtPoint(HWND hwnd, WindowState& state, POINT point, bool increase) noex
         y * state.drawHeight / oldHeight - state.pageHeight / 2);
 }
 
-// The original plugin supplies its open/closed hand and modifier cursors.
+// Map client coordinates into original pixels, with an explicit clamping
+// mode for captured drags that extend beyond the visible image.
+bool ImagePoint(const WindowState& state, POINT client, POINT& source,
+                bool clampOutside) noexcept
+{
+    if (state.drawWidth <= 0 || state.drawHeight <= 0 ||
+        !state.image.width || !state.image.height)
+        return false;
+    const int originX = state.drawWidth <= state.pageWidth
+        ? (state.pageWidth - state.drawWidth) / 2 : -state.scrollX;
+    const int originY = state.drawHeight <= state.pageHeight
+        ? (state.pageHeight - state.drawHeight) / 2 : -state.scrollY;
+    auto x = static_cast<std::int64_t>(client.x) - originX;
+    auto y = static_cast<std::int64_t>(client.y) - originY;
+    if (!clampOutside && (x < 0 || y < 0 || x >= state.drawWidth || y >= state.drawHeight))
+        return false;
+    x = std::clamp(x, std::int64_t{0}, static_cast<std::int64_t>(state.drawWidth - 1));
+    y = std::clamp(y, std::int64_t{0}, static_cast<std::int64_t>(state.drawHeight - 1));
+    source = {static_cast<LONG>(x * state.image.width / state.drawWidth),
+              static_cast<LONG>(y * state.image.height / state.drawHeight)};
+    return true;
+}
+
+RECT WorkingRegion(const WindowState& state) noexcept
+{
+    if (!state.regionDragging || !state.regionMoved)
+        return {};
+    return {(std::min)(state.regionAnchor.x, state.regionCursor.x),
+            (std::min)(state.regionAnchor.y, state.regionCursor.y),
+            (std::max)(state.regionAnchor.x, state.regionCursor.x) + 1,
+            (std::max)(state.regionAnchor.y, state.regionCursor.y) + 1};
+}
+
+// The original plugin supplies its tool and modifier cursors.
 // Standalone callers and missing resource modules have a system fallback.
-void RefreshHandCursor(const WindowState& state) noexcept
+void RefreshViewerCursor(HWND hwnd, const WindowState& state) noexcept
 {
     const bool control = GetKeyState(VK_CONTROL) < 0;
     const bool shift = GetKeyState(VK_SHIFT) < 0;
     const bool alt = GetKeyState(VK_MENU) < 0;
     HCURSOR cursor = nullptr;
+    POINT client{}, source{};
+    const bool inImage = state.regionDragging ||
+        (GetCursorPos(&client) && ScreenToClient(hwnd, &client) &&
+         ImagePoint(state, client, source, false));
     if (state.readInputPolicy)
     {
         const auto policy = state.readInputPolicy();
-        const UINT id = state.draggingImage ? policy.dragCursor :
-            !alt && control != shift ? (control ? policy.zoomInCursor : policy.zoomOutCursor) :
-            policy.handCursor;
+        UINT id = 0;
+        switch (state.tool)
+        {
+        case ViewerTool::Hand:
+            id = state.draggingImage ? policy.dragCursor :
+                !alt && control != shift ? (control ? policy.zoomInCursor : policy.zoomOutCursor) :
+                policy.handCursor;
+            break;
+        case ViewerTool::Select:
+            id = inImage ? policy.selectionCursor : 0;
+            break;
+        case ViewerTool::Zoom:
+            id = shift && !control && !alt && !state.regionDragging
+                ? policy.zoomOutCursor : policy.zoomInCursor;
+            break;
+        }
         if (policy.resourceModule && id)
             cursor = LoadCursorW(policy.resourceModule, MAKEINTRESOURCEW(id));
     }
     if (!cursor)
-        cursor = LoadCursor(nullptr, state.draggingImage ||
-            state.drawWidth > state.pageWidth || state.drawHeight > state.pageHeight
-            ? IDC_HAND : IDC_ARROW);
+    {
+        if (state.tool == ViewerTool::Zoom || (state.tool == ViewerTool::Select && inImage))
+            cursor = LoadCursor(nullptr, IDC_CROSS);
+        else if (state.tool == ViewerTool::Hand &&
+                 (state.draggingImage || state.drawWidth > state.pageWidth ||
+                  state.drawHeight > state.pageHeight))
+            cursor = LoadCursor(nullptr, IDC_HAND);
+        else
+            cursor = LoadCursor(nullptr, IDC_ARROW);
+    }
     SetCursor(cursor);
 }
 
-void RefreshHandCursorUnderMouse(HWND hwnd, const WindowState& state) noexcept
+void RefreshViewerCursorUnderMouse(HWND hwnd, const WindowState& state) noexcept
 {
     POINT point{};
     RECT client{};
-    if (state.draggingImage ||
+    if (state.draggingImage || state.regionDragging ||
         (GetCursorPos(&point) && WindowFromPoint(point) == hwnd &&
          ScreenToClient(hwnd, &point) && GetClientRect(hwnd, &client) &&
          PtInRect(&client, point)))
-        RefreshHandCursor(state);
+        RefreshViewerCursor(hwnd, state);
 }
 
 void EndImageDrag(HWND hwnd, WindowState& state) noexcept
@@ -611,7 +739,7 @@ void EndImageDrag(HWND hwnd, WindowState& state) noexcept
     state.draggingImage = false;
     if (GetCapture() == hwnd)
         ReleaseCapture();
-    RefreshHandCursorUnderMouse(hwnd, state);
+    RefreshViewerCursorUnderMouse(hwnd, state);
 }
 
 void ScrollImage(HWND hwnd, WindowState& state, bool horizontal, UINT command) noexcept
@@ -652,6 +780,148 @@ void ScrollImage(HWND hwnd, WindowState& state, bool horizontal, UINT command) n
     SetImageScroll(hwnd, state, horizontal, next);
 }
 
+// Stop a region operation without committing an unfinished selection.
+// Capture can already belong to another window (WM_CAPTURECHANGED).
+void CancelRegionDrag(HWND hwnd, WindowState& state, bool releaseCapture = true) noexcept
+{
+    if (!state.regionDragging)
+        return;
+    state.regionDragging = false;
+    state.regionMoved = false;
+    if (state.regionTimer)
+    {
+        KillTimer(hwnd, state.regionTimer);
+        state.regionTimer = 0;
+    }
+    if (releaseCapture && GetCapture() == hwnd)
+        ReleaseCapture();
+    InvalidateRect(hwnd, nullptr, FALSE);
+    RefreshViewerCursorUnderMouse(hwnd, state);
+}
+
+void SetViewerTool(HWND hwnd, WindowState& state, ViewerTool tool) noexcept
+{
+    if (state.regionDragging)
+        CancelRegionDrag(hwnd, state);
+    if (state.draggingImage)
+        EndImageDrag(hwnd, state);
+    state.tool = tool;
+    RefreshViewerCursorUnderMouse(hwnd, state);
+}
+
+void StartRegionDrag(HWND hwnd, WindowState& state, POINT point) noexcept
+{
+    POINT source{};
+    if (!ImagePoint(state, point, source, state.tool == ViewerTool::Zoom))
+        return;
+    if (state.tool == ViewerTool::Select)
+        state.selection = {};
+    state.regionPress = point;
+    state.regionAnchor = state.regionCursor = state.regionLast = source;
+    state.regionMoved = false;
+    SetCapture(hwnd);
+    state.regionDragging = GetCapture() == hwnd;
+    if (state.regionDragging)
+    {
+        // Share the monotonic timer ID sequence with animation, so queued
+        // messages from a cancelled drag cannot affect a new drag.
+        if (++state.nextTimerId == 0)
+            ++state.nextTimerId;
+        state.regionTimer = SetTimer(hwnd, state.nextTimerId, 25, nullptr);
+    }
+    InvalidateRect(hwnd, nullptr, FALSE);
+}
+
+void UpdateRegionDrag(HWND hwnd, WindowState& state, POINT point, bool shift, bool move) noexcept
+{
+    POINT source{};
+    if (!state.regionDragging || !ImagePoint(state, point, source, true))
+        return;
+    if (!state.regionMoved)
+    {
+        const auto dx = static_cast<std::int64_t>(point.x) - state.regionPress.x;
+        const auto dy = static_cast<std::int64_t>(point.y) - state.regionPress.y;
+        const int dragX = GetSystemMetrics(SM_CXDRAG), dragY = GetSystemMetrics(SM_CYDRAG);
+        if (dx >= -dragX && dx <= dragX && dy >= -dragY && dy <= dragY)
+            return;
+        state.regionMoved = true;
+    }
+
+    const LONG maxX = static_cast<LONG>(state.image.width - 1);
+    const LONG maxY = static_cast<LONG>(state.image.height - 1);
+    if (move)
+    {
+        // SPACE moves the whole working cage without changing its size.
+        const LONG dx = std::clamp(source.x - state.regionLast.x,
+            -(std::min)(state.regionAnchor.x, state.regionCursor.x),
+            maxX - (std::max)(state.regionAnchor.x, state.regionCursor.x));
+        const LONG dy = std::clamp(source.y - state.regionLast.y,
+            -(std::min)(state.regionAnchor.y, state.regionCursor.y),
+            maxY - (std::max)(state.regionAnchor.y, state.regionCursor.y));
+        state.regionAnchor.x += dx;
+        state.regionAnchor.y += dy;
+        state.regionCursor.x += dx;
+        state.regionCursor.y += dy;
+    }
+    else
+    {
+        state.regionCursor = source;
+        if (shift && state.tool == ViewerTool::Select)
+        {
+            const LONG dx = source.x - state.regionAnchor.x;
+            const LONG dy = source.y - state.regionAnchor.y;
+            const LONG ax = dx < 0 ? -dx : dx;
+            const LONG ay = dy < 0 ? -dy : dy;
+            const LONG limitX = dx < 0 ? state.regionAnchor.x : maxX - state.regionAnchor.x;
+            const LONG limitY = dy < 0 ? state.regionAnchor.y : maxY - state.regionAnchor.y;
+            const LONG size = (std::min)((std::max)(ax, ay), (std::min)(limitX, limitY));
+            state.regionCursor = {state.regionAnchor.x + (dx < 0 ? -size : size),
+                                  state.regionAnchor.y + (dy < 0 ? -size : size)};
+        }
+    }
+    state.regionLast = source;
+    InvalidateRect(hwnd, nullptr, FALSE);
+}
+
+void FinishRegionDrag(HWND hwnd, WindowState& state, POINT point) noexcept
+{
+    if (!state.regionDragging)
+        return;
+    UpdateRegionDrag(hwnd, state, point, GetKeyState(VK_SHIFT) < 0, GetKeyState(VK_SPACE) < 0);
+    const RECT region = WorkingRegion(state);
+    CancelRegionDrag(hwnd, state);
+    if (state.tool == ViewerTool::Select)
+    {
+        state.selection = region;
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return;
+    }
+    if (IsRectEmpty(&region))
+    {
+        ZoomAtPoint(hwnd, state, point, true);
+        return;
+    }
+    if (state.pageWidth <= 0 || state.pageHeight <= 0)
+        return;
+
+    // Fit the selected region, using original-pixel coordinates, then
+    // center the region in the actual post-scrollbar viewport.
+    const std::int64_t zoomX = static_cast<std::int64_t>(state.pageWidth) * kZoomScale /
+                               (region.right - region.left);
+    const std::int64_t zoomY = static_cast<std::int64_t>(state.pageHeight) * kZoomScale /
+                               (region.bottom - region.top);
+    state.layout = ZoomLayout::Percent;
+    state.zoom = static_cast<int>(std::clamp((std::min)(zoomX, zoomY),
+        static_cast<std::int64_t>(kMinimumZoom), static_cast<std::int64_t>(kMaximumZoom)));
+    RefreshLayout(hwnd, state);
+    const std::int64_t centerX = static_cast<std::int64_t>(region.left) + region.right;
+    const std::int64_t centerY = static_cast<std::int64_t>(region.top) + region.bottom;
+    SetImageScroll(hwnd, state, true,
+        centerX * state.drawWidth / (2LL * state.image.width) - state.pageWidth / 2);
+    SetImageScroll(hwnd, state, false,
+        centerY * state.drawHeight / (2LL * state.image.height) - state.pageHeight / 2);
+}
+
 // The candidate is complete before replacing displayed pixels. Reload keeps
 // the old cache lock; switching files releases it only after the old
 // decoder has been disposed of.
@@ -667,6 +937,7 @@ void CommitSource(HWND hwnd, WindowState& state, WindowState& candidate,
     state.hasFileSource = true;
     state.image = std::move(candidate.image);
     state.opaque = std::move(candidate.opaque);
+    state.selection = {};
     state.frame = candidate.frame;
     state.frameCount = candidate.frameCount;
     state.frameDelayMs = candidate.frameDelayMs;
@@ -898,6 +1169,7 @@ void PasteClipboard(HWND hwnd, WindowState& state) noexcept
                 state.navigation.sourceUID = -1;
                 state.image = std::move(image);
                 state.opaque = std::move(opaque);
+                state.selection = {};
                 state.frame = 0;
                 state.frameCount = 1;
                 state.layout = ZoomLayout::Fit;
@@ -956,7 +1228,10 @@ void NavigateFrame(HWND hwnd, WindowState& state, bool previous, bool endpoint)
                       previous ? (state.frame > 0 ? state.frame - 1 : 0) :
                       (state.frame < state.frameCount - 1 ? state.frame + 1 : state.frame);
     if (next != state.frame && LoadFrame(state, next))
+    {
+        state.selection = {};
         RefreshLayout(hwnd, state);
+    }
 }
 
 // Draws a decoded image without retaining any GDI resources between paints.
@@ -990,6 +1265,28 @@ void DrawImage(WindowState& state, HWND hwnd, HDC dc)
 
     PaintOpaqueBgraAt(dc, destination, state.image.width,
                       state.image.height, state.image.stride, state.opaque);
+    // Keep cages in source coordinates so paint, print-client, zoom and
+    // scrollbar movement agree. Draw from scratch rather than XORing stale
+    // pixels in a window DC across asynchronous repaints.
+    const auto drawCage = [&](const RECT& region)
+    {
+        if (IsRectEmpty(&region))
+            return;
+        const auto width = static_cast<std::int64_t>(destination.right) - destination.left;
+        const auto height = static_cast<std::int64_t>(destination.bottom) - destination.top;
+        RECT cage{
+            static_cast<LONG>(destination.left + region.left * width / state.image.width),
+            static_cast<LONG>(destination.top + region.top * height / state.image.height),
+            static_cast<LONG>(destination.left +
+                (region.right * width + state.image.width - 1) / state.image.width),
+            static_cast<LONG>(destination.top +
+                (region.bottom * height + state.image.height - 1) / state.image.height)};
+        DrawFocusRect(dc, &cage);
+    };
+    drawCage(state.selection);
+    const RECT working = WorkingRegion(state);
+    if (!EqualRect(&working, &state.selection))
+        drawCage(working);
 }
 
 void Paint(WindowState& state, HWND hwnd)
@@ -1154,6 +1451,25 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
         }
         break;
     case WM_TIMER:
+        if (state && state->regionTimer && wParam == state->regionTimer)
+        {
+            POINT point{};
+            if (state->regionDragging && GetCapture() == hwnd &&
+                GetCursorPos(&point) && ScreenToClient(hwnd, &point))
+            {
+                if (point.x < 0)
+                    ScrollImage(hwnd, *state, true, SB_LINEUP);
+                else if (point.x >= state->pageWidth)
+                    ScrollImage(hwnd, *state, true, SB_LINEDOWN);
+                if (point.y < 0)
+                    ScrollImage(hwnd, *state, false, SB_LINEUP);
+                else if (point.y >= state->pageHeight)
+                    ScrollImage(hwnd, *state, false, SB_LINEDOWN);
+                UpdateRegionDrag(hwnd, *state, point, GetKeyState(VK_SHIFT) < 0,
+                                 GetKeyState(VK_SPACE) < 0);
+            }
+            return 0;
+        }
         if (state && state->animationTimer && wParam == state->animationTimer)
         {
             DisarmAnimation(hwnd, *state);
@@ -1191,6 +1507,15 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                         static_cast<short>(HIWORD(lParam))};
             const bool control = (wParam & MK_CONTROL) != 0;
             const bool shift = (wParam & MK_SHIFT) != 0;
+            if (state->tool != ViewerTool::Hand)
+            {
+                if (state->tool == ViewerTool::Zoom && GetKeyState(VK_MENU) >= 0 &&
+                    control != shift)
+                    StepZoom(hwnd, *state, control);
+                else
+                    StartRegionDrag(hwnd, *state, point);
+                return 0;
+            }
             if (GetKeyState(VK_MENU) >= 0 && control != shift)
                 ZoomAtPoint(hwnd, *state, point, control);
             else if ((state->drawWidth > state->pageWidth ||
@@ -1201,12 +1526,22 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                 SetCapture(hwnd);
                 state->draggingImage = GetCapture() == hwnd;
                 if (state->draggingImage)
-                    RefreshHandCursor(*state);
+                    RefreshViewerCursor(hwnd, *state);
             }
             return 0;
         }
         break;
     case WM_MOUSEMOVE:
+        if (state && state->regionDragging && GetCapture() == hwnd)
+        {
+            if (!(wParam & MK_LBUTTON))
+                CancelRegionDrag(hwnd, *state);
+            else
+                UpdateRegionDrag(hwnd, *state,
+                    POINT{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))},
+                    (wParam & MK_SHIFT) != 0, GetKeyState(VK_SPACE) < 0);
+            return 0;
+        }
         if (state && state->draggingImage && GetCapture() == hwnd)
         {
             if (!(wParam & MK_LBUTTON))
@@ -1229,6 +1564,15 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
         break;
     case WM_LBUTTONUP:
     case WM_CANCELMODE:
+        if (state && state->regionDragging)
+        {
+            if (message == WM_LBUTTONUP)
+                FinishRegionDrag(hwnd, *state,
+                    POINT{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))});
+            else
+                CancelRegionDrag(hwnd, *state);
+            return 0;
+        }
         if (state && state->draggingImage)
         {
             EndImageDrag(hwnd, *state);
@@ -1238,14 +1582,15 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
     case WM_CAPTURECHANGED:
         if (state)
         {
+            CancelRegionDrag(hwnd, *state, false);
             state->draggingImage = false;
-            RefreshHandCursorUnderMouse(hwnd, *state);
+            RefreshViewerCursorUnderMouse(hwnd, *state);
         }
         break;
     case WM_SETCURSOR:
         if (state && LOWORD(lParam) == HTCLIENT)
         {
-            RefreshHandCursor(*state);
+            RefreshViewerCursor(hwnd, *state);
             return TRUE;
         }
         break;
@@ -1253,9 +1598,11 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
     case WM_SYSKEYUP:
     case WM_SYSKEYDOWN:
         if (state && (wParam == VK_CONTROL || wParam == VK_SHIFT || wParam == VK_MENU))
-            RefreshHandCursorUnderMouse(hwnd, *state);
+            RefreshViewerCursorUnderMouse(hwnd, *state);
         break;
     case WM_LBUTTONDBLCLK:
+        if (state && state->tool != ViewerTool::Hand)
+            return SendMessageW(hwnd, WM_LBUTTONDOWN, wParam, lParam);
         if (state && !(wParam & (MK_CONTROL | MK_SHIFT)))
         {
             ToggleFullScreen(hwnd, *state);
@@ -1265,6 +1612,8 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
     case WM_MOUSEWHEEL:
         if (state)
         {
+            if (state->regionDragging)
+                return 0;
             const int delta = GET_WHEEL_DELTA_WPARAM(wParam);
             if (!delta)
                 return 0;
@@ -1289,6 +1638,8 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
     case WM_MOUSEHWHEEL:
         if (state && state->readInputPolicy)
         {
+            if (state->regionDragging)
+                return 0;
             ScrollWheel(hwnd, *state, true, -GET_WHEEL_DELTA_WPARAM(wParam),
                         state->readInputPolicy().wheelChars);
             return 0;
@@ -1298,11 +1649,17 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
         if (state)
         {
             if (wParam == VK_CONTROL || wParam == VK_SHIFT || wParam == VK_MENU)
-                RefreshHandCursorUnderMouse(hwnd, *state);
+                RefreshViewerCursorUnderMouse(hwnd, *state);
+            // During a captured cage, only Escape cancels. SHIFT and SPACE
+            // are read by mouse/timer updates, not file navigation.
+            if (state->regionDragging && wParam != VK_ESCAPE)
+                return 0;
             switch (wParam)
             {
             case VK_ESCAPE:
-                if (state->draggingImage)
+                if (state->regionDragging)
+                    CancelRegionDrag(hwnd, *state);
+                else if (state->draggingImage)
                     EndImageDrag(hwnd, *state);
                 else
                     DestroyWindow(hwnd);
@@ -1372,9 +1729,7 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                 }
                 if (GetKeyState(VK_CONTROL) < 0 && !(GetKeyState(VK_SHIFT) < 0))
                 {
-                    if (FAILED(CopyImageToClipboard(hwnd, state->image)))
-                        MessageBoxW(hwnd, L"Could not copy image to clipboard.",
-                                    L"PictView", MB_OK | MB_ICONERROR);
+                    CopySelectedRegion(hwnd, *state);
                     return 0;
                 }
                 break;
@@ -1416,15 +1771,43 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                     RefreshLayout(hwnd, *state);
                 }
                 return 0;
-            case 'C':
+            case 'A':
                 if (GetKeyState(VK_CONTROL) < 0)
                 {
-                    if (FAILED(CopyImageToClipboard(hwnd, state->image)))
-                        MessageBoxW(hwnd, L"Could not copy image to clipboard.",
-                                    L"PictView", MB_OK | MB_ICONERROR);
+                    state->selection = {0, 0, static_cast<LONG>(state->image.width),
+                                             static_cast<LONG>(state->image.height)};
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                }
+                else
+                    SetViewerTool(hwnd, *state, ViewerTool::Hand);
+                return 0;
+            case 'D':
+                if (GetKeyState(VK_CONTROL) < 0)
+                {
+                    state->selection = {};
+                    InvalidateRect(hwnd, nullptr, FALSE);
                     return 0;
                 }
                 break;
+            case 'Z':
+                if (GetKeyState(VK_CONTROL) >= 0)
+                {
+                    SetViewerTool(hwnd, *state, ViewerTool::Zoom);
+                    return 0;
+                }
+                break;
+            case 'C':
+                if (GetKeyState(VK_CONTROL) < 0)
+                    CopySelectedRegion(hwnd, *state);
+                else if (CropSelectedRegion(*state))
+                {
+                    StopAnimation(hwnd, *state);
+                    RefreshLayout(hwnd, *state);
+                }
+                else
+                    MessageBoxW(hwnd, L"Select a region of a still image to crop.",
+                                L"PictView", MB_OK | MB_ICONWARNING);
+                return 0;
             case 'O':
                 if (GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_SHIFT) >= 0)
                 {
@@ -1447,7 +1830,8 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                         ArmAnimation(hwnd, *state);
                     return 0;
                 }
-                break;
+                SetViewerTool(hwnd, *state, ViewerTool::Select);
+                return 0;
             case 'R':
                 if (GetKeyState(VK_CONTROL) < 0)
                 {
@@ -1473,6 +1857,8 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                 }
                 return 0;
             case 'H':
+                if (GetKeyState(VK_CONTROL) < 0)
+                    break; // Ctrl+H belongs to Histogram, not mirror.
                 if (TransformFrame(*state, ImageTransform::FlipHorizontal))
                 {
                     StopAnimation(hwnd, *state);
@@ -1491,7 +1877,10 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
         return 0;
     case WM_DESTROY:
         if (state)
+        {
+            CancelRegionDrag(hwnd, *state);
             StopAnimation(hwnd, *state);
+        }
         PostQuitMessage(0);
         return 0;
     case WM_NCDESTROY:
