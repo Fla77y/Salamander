@@ -325,8 +325,57 @@ static bool SavedUnicodeCopyRequiresWorker()
 {
     const CCriteriaData* criteria = CopyMoveOptions.Get();
     return criteria != NULL &&
-        (criteria->CopyAttrs || criteria->IgnoreADS || criteria->StartOnIdle ||
+        (criteria->CopyAttrs || criteria->CopySecurity || criteria->IgnoreADS || criteria->StartOnIdle ||
          (criteria->UseSpeedLimit && criteria->SpeedLimit != 0));
+}
+
+// Keep the original confirmation for a destination without persistent
+// ACLs. A failed volume query is not proof that ACLs are supported.
+static bool ConfirmUnicodeCopySecurity(HWND window, const std::wstring& directory,
+                                       bool& copySecurity)
+{
+    const CCriteriaData* criteria = CopyMoveOptions.Get();
+    copySecurity = criteria != NULL && criteria->CopySecurity;
+    if (!copySecurity)
+        return true;
+
+    HANDLE handle = CreateFileW(directory.c_str(), 0,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+        OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    if (handle == INVALID_HANDLE_VALUE)
+    {
+        const DWORD error = GetLastError();
+        MessageBoxW(window, GetErrorTextW(error), L"Unicode copy", MB_OK | MB_ICONWARNING);
+        return false;
+    }
+
+    BY_HANDLE_FILE_INFORMATION information{};
+    DWORD flags = 0;
+    DWORD error = ERROR_SUCCESS;
+    if (!GetFileInformationByHandle(handle, &information))
+        error = GetLastError();
+    else if ((information.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0 ||
+             (information.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+        error = ERROR_REPARSE_TAG_INVALID;
+    else if (!GetVolumeInformationByHandleW(handle, NULL, 0, NULL, NULL, &flags, NULL, 0))
+        error = GetLastError();
+    CloseHandle(handle);
+    if (error != ERROR_SUCCESS)
+    {
+        MessageBoxW(window, GetErrorTextW(error), L"Unicode copy", MB_OK | MB_ICONWARNING);
+        return false;
+    }
+
+    if ((flags & FS_PERSISTENT_ACLS) == 0)
+    {
+        const int result = SalMessageBox(window, LoadStr(IDS_ACLNOTSUPPORTEDONTGTPATH),
+            LoadStr(IDS_QUESTION), MB_YESNO | MB_ICONQUESTION | MSGBOXEX_ESCAPEENABLED);
+        if (result != IDYES)
+            return false;
+        // The user explicitly accepted copying without persistent ACLs.
+        copySecurity = false;
+    }
+    return true;
 }
 
 // Handles a small, explicitly selected set of regular files without ever
@@ -475,6 +524,9 @@ BOOL CFilesWindow::TryUnicodeMultiFileTransfer(CActionType type, CFilesWindow* t
     if (type == atCopy && RefuseUnicodeFileCopyWithSavedFilters(HWindow, L"Unicode batch transfer"))
         return TRUE;
 
+    bool copySecurity = false;
+    if (type == atCopy && !ConfirmUnicodeCopySecurity(HWindow, targetDirectoryExtended, copySecurity))
+        return TRUE;
     const bool copyOptionsNeedWorker = type == atCopy && SavedUnicodeCopyRequiresWorker();
     const bool protectCopyTarget = copyOptionsNeedWorker && !useWorker;
     useWorker = useWorker || copyOptionsNeedWorker;
@@ -603,7 +655,7 @@ BOOL CFilesWindow::TryUnicodeMultiFileTransfer(CActionType type, CFilesWindow* t
             if (script == NULL)
                 throw std::bad_alloc();
             script->CopyAttrs = criteria.CopyAttrs;
-            script->CopySecurity = criteria.CopySecurity;
+            script->CopySecurity = type == atCopy ? copySecurity : criteria.CopySecurity;
             script->OverwriteOlder = FALSE; // preflight rejects all existing targets
             script->StartOnIdle = criteria.StartOnIdle;
             if (criteria.UseSpeedLimit && criteria.SpeedLimit != 0)
@@ -833,6 +885,9 @@ BOOL CFilesWindow::TryUnicodeSingleFileTransfer(CActionType type, CFilesWindow* 
 
     if (type == atCopy && RefuseUnicodeFileCopyWithSavedFilters(HWindow, L"Unicode copy"))
         return TRUE;
+    bool copySecurity = false;
+    if (type == atCopy && !ConfirmUnicodeCopySecurity(HWindow, wideTargetDirectory, copySecurity))
+        return TRUE;
 
     const std::wstring prompt = std::wstring(
         type == atCopy ? L"Copy the Unicode file to the other panel?\n\n" :
@@ -920,7 +975,7 @@ BOOL CFilesWindow::TryUnicodeSingleFileTransfer(CActionType type, CFilesWindow* 
             if (script == NULL)
                 throw std::bad_alloc();
             script->CopyAttrs = criteria.CopyAttrs;
-            script->CopySecurity = criteria.CopySecurity;
+            script->CopySecurity = type == atCopy ? copySecurity : criteria.CopySecurity;
             script->OverwriteOlder = !protectCopyTarget && criteria.OverwriteOlder;
             script->StartOnIdle = criteria.StartOnIdle;
             if (criteria.UseSpeedLimit && criteria.SpeedLimit != 0)

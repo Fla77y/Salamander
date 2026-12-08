@@ -9132,6 +9132,15 @@ BOOL PrepareUnicodeFileCopy(COperations* script, const Salamander::Utf16DiskPath
         error = ERROR_NOT_ENOUGH_MEMORY;
         return FALSE;
     }
+    // A changed target volume must not silently discard a requested ACL.
+    // The F5 panel permits the legacy explicit opt-out before preparing
+    // this script; moves retain their existing volume policy.
+    if (!moveAfterCopy && script->CopySecurity &&
+        (targetFlags & FS_PERSISTENT_ACLS) == 0)
+    {
+        error = ERROR_NOT_SUPPORTED;
+        return FALSE;
+    }
     script->TargetPathSupADS = (targetFlags & FILE_NAMED_STREAMS) != 0;
     script->SourcePathIsNetwork = (opFlags & OPFL_SRCPATH_IS_NET) != 0;
     CQuadWord adsSize(0, 0);

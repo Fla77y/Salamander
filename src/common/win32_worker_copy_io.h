@@ -277,14 +277,76 @@ inline BOOL Decrypt(const char* name, DWORD flags)
     return path != nullptr && BeforeTargetMutation(name, path) && DecryptFileW(path, flags);
 }
 
+// Bind ACL inspection and mutation to an opened regular-file object.
+// In the W worker a path probe followed by SetNamedSecurityInfoW is not
+// sufficient: a replacement or hard link could appear between the calls.
+inline HANDLE OpenSecurityFile(const char* name, DWORD access, bool write, DWORD& error)
+{
+    const wchar_t* path = Current->Resolve(name);
+    if (path == nullptr)
+    {
+        error = GetLastError();
+        return INVALID_HANDLE_VALUE;
+    }
+    const bool source = Current->SourceToken == name;
+    if (write && (source || (Current->CaptureTargetIdentity && !Current->HasTargetIdentity)))
+    {
+        error = source ? ERROR_ACCESS_DENIED : ERROR_FILE_EXISTS;
+        return INVALID_HANDLE_VALUE;
+    }
+
+    // Do not request FILE_READ_ATTRIBUTES in addition to the actual ACL
+    // rights: the legacy owner-recovery path may have granted only
+    // READ_CONTROL, WRITE_DAC and WRITE_OWNER temporarily.
+    HANDLE handle = CreateFileW(path, access, FILE_SHARE_READ | FILE_SHARE_WRITE,
+        nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (handle == INVALID_HANDLE_VALUE)
+    {
+        error = GetLastError();
+        return INVALID_HANDLE_VALUE;
+    }
+    BY_HANDLE_FILE_INFORMATION information{};
+    error = ERROR_SUCCESS;
+    if (!GetFileInformationByHandle(handle, &information))
+        error = GetLastError();
+    else if ((information.dwFileAttributes &
+        (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) != 0)
+        error = ERROR_REPARSE_TAG_INVALID;
+    else if (source && Current->HasSourceIdentity &&
+        !SameIdentity(Current->SourceIdentity, information))
+        error = ERROR_FILE_INVALID;
+    else if (!source && Current->HasSourceIdentity &&
+        SameIdentity(Current->SourceIdentity, information))
+        error = ERROR_INVALID_PARAMETER;
+    else if (!source && Current->CaptureTargetIdentity &&
+        (!Current->HasTargetIdentity || !SameIdentity(Current->TargetIdentity, information)))
+        error = ERROR_FILE_INVALID;
+
+    if (error != ERROR_SUCCESS)
+    {
+        CloseHandle(handle);
+        return INVALID_HANDLE_VALUE;
+    }
+    return handle;
+}
+
 inline DWORD GetSecurity(char* name, SE_OBJECT_TYPE type, SECURITY_INFORMATION requested,
                          PSID* owner, PSID* group, PACL* dacl, PACL* sacl, PSECURITY_DESCRIPTOR* descriptor)
 {
     if (Current == nullptr)
         return GetNamedSecurityInfoA(name, type, requested, owner, group, dacl, sacl, descriptor);
-    const wchar_t* path = Current->Resolve(name);
-    return path == nullptr ? GetLastError() : GetNamedSecurityInfoW(const_cast<wchar_t*>(path),
-        type, requested, owner, group, dacl, sacl, descriptor);
+    if (type != SE_FILE_OBJECT)
+        return ERROR_INVALID_PARAMETER;
+    DWORD access = READ_CONTROL;
+    if ((requested & SACL_SECURITY_INFORMATION) != 0)
+        access |= ACCESS_SYSTEM_SECURITY;
+    DWORD error;
+    HANDLE handle = OpenSecurityFile(name, access, false, error);
+    if (handle == INVALID_HANDLE_VALUE)
+        return error;
+    error = GetSecurityInfo(handle, type, requested, owner, group, dacl, sacl, descriptor);
+    CloseHandle(handle);
+    return error;
 }
 
 inline DWORD SetSecurity(char* name, SE_OBJECT_TYPE type, SECURITY_INFORMATION requested,
@@ -292,9 +354,24 @@ inline DWORD SetSecurity(char* name, SE_OBJECT_TYPE type, SECURITY_INFORMATION r
 {
     if (Current == nullptr)
         return SetNamedSecurityInfoA(name, type, requested, owner, group, dacl, sacl);
-    const wchar_t* path = Current->Resolve(name);
-    return path == nullptr || !BeforeTargetMutation(name, path) ? GetLastError() : SetNamedSecurityInfoW(const_cast<wchar_t*>(path),
-        type, requested, owner, group, dacl, sacl);
+    if (type != SE_FILE_OBJECT)
+        return ERROR_INVALID_PARAMETER;
+    DWORD access = 0;
+    if ((requested & (DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION |
+                      UNPROTECTED_DACL_SECURITY_INFORMATION)) != 0)
+        access |= WRITE_DAC;
+    if ((requested & (OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION)) != 0)
+        access |= WRITE_OWNER;
+    if ((requested & (SACL_SECURITY_INFORMATION | PROTECTED_SACL_SECURITY_INFORMATION |
+                      UNPROTECTED_SACL_SECURITY_INFORMATION)) != 0)
+        access |= ACCESS_SYSTEM_SECURITY;
+    DWORD error;
+    HANDLE handle = OpenSecurityFile(name, access, true, error);
+    if (handle == INVALID_HANDLE_VALUE)
+        return error;
+    error = SetSecurityInfo(handle, type, requested, owner, group, dacl, sacl);
+    CloseHandle(handle);
+    return error;
 }
 } // namespace WorkerCopyIo
 } // namespace Salamander
