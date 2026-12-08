@@ -16,7 +16,8 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $verifier = Join-Path $PSScriptRoot 'Test-ReleaseChecksumManifest.ps1'
-$root = Join-Path ([IO.Path]::GetTempPath()) ('OpenSal-PublicArtifact-' + [Guid]::NewGuid().ToString('N'))
+$fixture = Join-Path ([IO.Path]::GetTempPath()) ('OpenSal-PublicArtifact-' + [Guid]::NewGuid().ToString('N'))
+$root = Join-Path $fixture 'payload'
 [void][IO.Directory]::CreateDirectory($root)
 
 function Assert-Rejected {
@@ -24,13 +25,14 @@ function Assert-Rejected {
     .SYNOPSIS
         Require verification to fail for a deliberately invalid public artifact.
     #>
-    param([Parameter(Mandatory)][string]$Reason)
+    param([Parameter(Mandatory)][string]$Reason, [string]$Path = $root, [string]$ExpectedMessage)
 
     $rejected = $false
     try {
-        & $verifier -DistributionDirectory $root -RequirePublicOnly *> $null
+        & $verifier -DistributionDirectory $Path -RequirePublicOnly *> $null
     }
     catch {
+        if ($ExpectedMessage -and $_.Exception.Message -cne $ExpectedMessage) { throw }
         $rejected = $true
     }
     if (-not $rejected) {
@@ -72,6 +74,17 @@ try {
 
     # Act / Assert: a valid artifact passes strict verification.
     & $verifier -DistributionDirectory $root -RequirePublicOnly
+
+    # The same three valid files must be rejected when reached through a link.
+    $aliasPath = Join-Path $fixture 'alias'
+    $linkType = if ($IsWindows) { 'Junction' } else { 'SymbolicLink' }
+    [void](New-Item -Path $fixture -Name 'alias' -ItemType $linkType -Target $root)
+    try {
+        Assert-Rejected 'linked distribution root' -Path $aliasPath `
+            -ExpectedMessage 'Release distribution root is a reparse point.'
+    }
+    finally { [IO.Directory]::Delete($aliasPath, $false) }
+
     if ($IsWindows) {
         Assert-InstallerDirectoryRejected -Path $root -ExpectedPath (Resolve-Path -LiteralPath $root).ProviderPath
     }
@@ -126,5 +139,5 @@ try {
 }
 finally {
     # Only the unique test-owned fixture is deleted.
-    Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $fixture -Recurse -Force -ErrorAction SilentlyContinue
 }

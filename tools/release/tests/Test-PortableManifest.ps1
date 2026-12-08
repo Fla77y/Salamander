@@ -24,6 +24,10 @@ $root = $rootPath.ProviderPath
 if (-not (Test-Path -LiteralPath $root -PathType Container)) {
     throw "Portable extraction directory does not exist: $root"
 }
+$rootItem = Get-Item -LiteralPath $ExtractedDirectory -Force
+if (($rootItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+    throw 'Portable extraction root is a reparse point.'
+}
 if ($RequireReleasePayload) {
     . (Join-Path $PSScriptRoot '..\Package-Helpers.ps1')
     Assert-ReleasePayload -Root $root -ManifestState Present

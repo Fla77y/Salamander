@@ -10,14 +10,18 @@ param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $validator = Join-Path $PSScriptRoot 'Test-PortableManifest.ps1'
-$root = Join-Path ([IO.Path]::GetTempPath()) ('OpenSal-PortableManifest-' + [Guid]::NewGuid().ToString('N'))
+$fixture = Join-Path ([IO.Path]::GetTempPath()) ('OpenSal-PortableManifest-' + [Guid]::NewGuid().ToString('N'))
+$root = Join-Path $fixture 'payload'
 [void][IO.Directory]::CreateDirectory($root)
 function Assert-InvalidPackage {
     <# .SYNOPSIS Require invalid test fixtures to be rejected. #>
-    param([string]$Description)
+    param([string]$Description, [string]$Path = $root, [string]$ExpectedMessage)
     $rejected = $false
-    try { & $validator -ExtractedDirectory $root *> $null }
-    catch { $rejected = $true }
+    try { & $validator -ExtractedDirectory $Path *> $null }
+    catch {
+        if ($ExpectedMessage -and $_.Exception.Message -cne $ExpectedMessage) { throw }
+        $rejected = $true
+    }
     if (-not $rejected) { throw "Accepted invalid portable fixture: $Description" }
 }
 try {
@@ -30,6 +34,16 @@ try {
 
     # Act / Assert
     & $validator -ExtractedDirectory $root
+
+    # The same valid payload must be rejected when reached through a link.
+    $aliasPath = Join-Path $fixture 'alias'
+    $linkType = if ($IsWindows) { 'Junction' } else { 'SymbolicLink' }
+    [void](New-Item -Path $fixture -Name 'alias' -ItemType $linkType -Target $root)
+    try {
+        Assert-InvalidPackage 'linked package root' -Path $aliasPath `
+            -ExpectedMessage 'Portable extraction root is a reparse point.'
+    }
+    finally { [IO.Directory]::Delete($aliasPath, $false) }
 
     # Reproduce the reported mismatch between the PowerShell location and
     # the process current directory without touching any external files.
@@ -62,4 +76,4 @@ try {
     Assert-InvalidPackage 'path traversal'
     Write-Host 'PASS: portable manifest detects byte changes, unlisted files, duplicates and traversal.'
 }
-finally { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
+finally { Remove-Item -LiteralPath $fixture -Recurse -Force -ErrorAction SilentlyContinue }

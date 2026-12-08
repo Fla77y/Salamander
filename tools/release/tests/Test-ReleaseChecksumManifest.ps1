@@ -24,6 +24,10 @@ if ($directoryPath.Provider.Name -ne 'FileSystem') {
     throw 'DistributionDirectory must designate a file-system path.'
 }
 $directory = $directoryPath.ProviderPath
+$directoryItem = Get-Item -LiteralPath $DistributionDirectory -Force
+if (($directoryItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+    throw 'Release distribution root is a reparse point.'
+}
 $manifest = Join-Path $directory 'SHA256SUMS-Release.txt'
 if (-not (Test-Path -LiteralPath $manifest -PathType Leaf)) {
     throw "Release checksums manifest is missing: $manifest"
