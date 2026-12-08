@@ -2359,6 +2359,8 @@ J-20261204-17 / AUD-FIND-0003: Besitzende Ignore-Snapshots je Suchwurzel und syn
 
 ### [ ] WIC-01 – Native Codec-/Negativmatrix (**P1**, VORBEREITET)
 
+**08.12.2026 – `a1052718`.** TIFF-IFD-Orientierung mit Ein/Aus-Option und unabhängigen Sollpixeln RED/GREEN x86/x64. Sieben Nicht-GUI-WIC-Programme pro Architektur PASS, Fensterprogramme kompiliert.
+
 **08.12.2026 – `9e4b36cd`.** Sieben native WIC-Programme pro Architektur x86/x64 PASS. Die JPEG-Fixtures prüfen Orientierungen 1–8, alte Abmessungen, einen unbekannten Wert, abgeschaltete Option und Stabilität der TIFF-Frames.
 
 **25.11.2026 – PictView Opt-in GREEN auf `1d278190`:** `--test-pictview-window` 16/16 native x86/x64 PASS, 13 WIC-Endungen, Fenster-/Lock-, Transformations-, Schreib-, Clipboardverträge, 63,756 s (`manage-20261125-140551-021-c13787.log`); `--test-pictview-host` 6/6 BMP/PNG/JPEG/GIF/TIFF/ICO F3 PASS, 10,433 s (`manage-20261125-140655-228-adfaba.log`). Kein Nachweis vollständiger historischer Codec-/Funktionsparität.
@@ -2453,6 +2455,8 @@ J-20261204-17 / AUD-FIND-0003: Besitzende Ignore-Snapshots je Suchwurzel und syn
   PR #14 erweitert native Exportfälle; GUI-Parität fehlt.
 
 ### [ ] WIC-06 – Historische PictView-Funktionen und Codec-Parität (**P0**, BLOCKIERT)
+
+**08.12.2026 – AUD-PLUGIN-PICTVIEW-0004 auf `a1052718`.** AutoRotate berücksichtigt auch die gespeicherte Orientierung von TIFF-Frames. Intakte TIFF-Navigation ohne Orientierungstag und die JPEG-Matrix wurden nativ erneut geprüft. Host-Konfigurationsgegenlauf, ICC und weitere Paritätspunkte offen.
 
 **08.12.2026 – AUD-PLUGIN-PICTVIEW-0004 auf `9e4b36cd`.** JPEG-AutoRotate wird im WIC-Viewer aus der bestehenden gespeicherten Option übernommen. Native Geometrie/Pixeldaten und vier Builds PASS. Host-Konfigurationsgegenlauf, TIFF-Orientierung, ICC und sonstige Paritätspunkte bleiben offen.
 
