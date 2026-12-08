@@ -1831,6 +1831,8 @@ UP-07 bleibt TEILBELEGT.
 
 ### [ ] BUILD-02 – CI-Gates und reproduzierbare Artefakte (**P1**, OFFEN)
 
+**08.12.2026 – AUD-PKG-0002/0003.** Drei synthetische Paket-Fixtures auf Teststand `49fcba1f` mit Herkunftsrecord, 242 Buildhashes, Negativfällen und vollständiger Bereinigung PASS. Reale Paketpipeline auf `91f2ca32` nach Debug-/Release-x64-Rebuild beim ZIP-SFX Win32 mit MSB4175 abgebrochen, auch mit 64-Bit-MSBuild. Reale Artefakt-Provenienz und öffentliche Herkunftsbindung ausstehend.
+
 **08.12.2026 – Realer SkipBuild auf 6c296a74 mit 242 Hashes PASS. Interne Artefakt-Provenienzbindung ergänzt; Windows-Gegenlauf und öffentliche Bindung offen.**
 
 **08.12.2026 – Synthetische SHA-/Hash-Wiederverwendung und realer Rebuild auf 6c296a74 PASS, Herkunftsrecord erstellt; tatsächliche Wiederverwendung und Artefakt-Provenienzbindung offen.**
@@ -2023,6 +2025,8 @@ Technische Maßnahmen: [AUD-TEST-0001](Code-Audit-und-Massnahmenkatalog-5.2.md#a
 
 ### [ ] PKG-01 – Vollständiges und byteidentisches Plugin-Paket (**P0**, TEILBELEGT)
 
+**08.12.2026 – Drei synthetische Paket-Fixtures auf `49fcba1f` einschließlich 33 SPL und Bereinigung PASS.** Der Paketlauf auf `91f2ca32` erreichte die Archive und Setups wegen MSB4175 im ZIP-SFX-Build nicht.
+
 **08.12.2026 – Beide realen Portable-Pakete auf 6c296a74 mit je 33 SPL und 40 Sidecars PASS; Installer-/VM-Gate offen.**
 
 **08.12.2026 – Hilfstest inklusive 33 SPL und Herkunftsrecord PASS auf 6c296a74; realer Build PASS, Paketgegenlauf mit SkipBuild steht aus.**
@@ -2074,6 +2078,8 @@ Technische Maßnahmen: [AUD-TEST-0001](Code-Audit-und-Massnahmenkatalog-5.2.md#a
   Verzeichnis-Fixture; echte Paketabnahme steht aus.
 
 ### [ ] PKG-02 – Allowlist, Abhängigkeiten, Lizenzdateien (**P0**, TEILBELEGT)
+
+**08.12.2026 – Synthetische Release-Positivliste, Ursprungsabgleich, internes und öffentliches Prüfsummenmanifest auf `49fcba1f` PASS.** Paketlauf auf `91f2ca32` vor Staging blockiert, Installer-/VM-Gate offen.
 
 **08.12.2026 – Reale Release-Positivliste, Ursprungsabgleich und extrahiertes Manifest auf 6c296a74 PASS; Installer-/VM-Gate offen.**
 
