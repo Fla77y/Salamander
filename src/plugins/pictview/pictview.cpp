@@ -219,6 +219,11 @@ pictview::wic::NativeViewerCommand MapWicCommand(UINT id) noexcept
     switch (id)
     {
     case CMD_OPEN: return Command::Open;
+    case CMD_ABOUT: return Command::About;
+    case CMD_HELP_CONTENTS: return Command::HelpContents;
+    case CMD_HELP_INDEX: return Command::HelpIndex;
+    case CMD_HELP_SEARCH: return Command::HelpSearch;
+    case CMD_CFG: return Command::Configuration;
     case CMD_RELOAD: return Command::Reload;
     case CMD_SAVEAS: return Command::SaveCopy;
     case CMD_IMG_PROP: return Command::Properties;
@@ -272,6 +277,34 @@ bool NotifyWicMenu(void* context, UINT message, WPARAM wParam, LPARAM lParam,
 bool ToggleWicToolbar(void* context) noexcept;
 void UpdateWicToolbar(void* context, const pictview::wic::NativeViewerMenuState& state) noexcept;
 void ReleaseWicMenuBar(void* context) noexcept;
+UINT TrackWicContextMenu(void* context, POINT screen, const pictview::wic::NativeViewerMenuState& state) noexcept;
+
+// The original plugin dialogs and documented any-thread HTML help SDK.
+void ShowWicAuxiliary(HWND owner, pictview::wic::NativeViewerCommand command) noexcept
+{
+    using Command = pictview::wic::NativeViewerCommand;
+    try
+    {
+        switch (command)
+        {
+        case Command::About: CAboutDialog(owner).Execute(); break;
+        case Command::Configuration: OnConfiguration(owner); break;
+        case Command::HelpContents:
+            SalamanderGeneral->OpenHtmlHelp(owner, HHCDisplayContext, IDH_INTRODUCTION, TRUE);
+            if (IsWindow(owner))
+                SalamanderGeneral->OpenHtmlHelp(owner, HHCDisplayTOC, 0, FALSE);
+            break;
+        case Command::HelpIndex:
+            SalamanderGeneral->OpenHtmlHelp(owner, HHCDisplayIndex, 0, FALSE);
+            break;
+        case Command::HelpSearch:
+            SalamanderGeneral->OpenHtmlHelp(owner, HHCDisplaySearch, 0, FALSE);
+            break;
+        default: break;
+        }
+    }
+    catch (...) {}
+}
 
 // Both mouse-wheel queries are documented as callable from viewer threads.
 pictview::wic::NativeViewerInputPolicy ReadWicInputPolicy() noexcept
@@ -294,7 +327,8 @@ pictview::wic::NativeViewerInputPolicy ReadWicInputPolicy() noexcept
             MapWicCommand, CreateWicMenuBar, LayoutWicMenuBar, ProcessWicMenuMessage,
             NotifyWicMenu, ReleaseWicMenuBar, WM_USER_INITMENUPOPUP,
             CMD_TOOLBAR, WM_USER_TBGETTOOLTIP, WM_USER_TBDROPDOWN, WM_USER_ZOOM,
-            ToggleWicToolbar, UpdateWicToolbar};
+            ToggleWicToolbar, UpdateWicToolbar, TrackWicContextMenu, ShowWicAuxiliary,
+            (options & kAutoRotate) != 0};
 }
 
 void PublishWicOptions() noexcept
@@ -713,6 +747,11 @@ bool WicMenuEnabled(DWORD id, const pictview::wic::NativeViewerMenuState& s) noe
     {
     case Command::None: return false;
     case Command::Open:
+    case Command::About:
+    case Command::Configuration:
+    case Command::HelpContents:
+    case Command::HelpIndex:
+    case Command::HelpSearch:
     case Command::Exit: return true;
     case Command::Reload: return s.file;
     case Command::Exif: return s.exif;
@@ -1048,6 +1087,8 @@ bool NotifyWicMenu(void* context, UINT message, WPARAM wParam, LPARAM lParam,
                     chrome->toolbar != nullptr : WicMenuEnabled(MenuTemplate[i].ID, state)) ? TRUE : FALSE;
         auto* popup = reinterpret_cast<CGUIMenuPopupAbstract*>(wParam);
         popup->UpdateItemsState();
+        if (HIWORD(lParam) == CML_CONTEXT)
+            popup->CheckItem(CMD_FULLSCREEN, FALSE, state.fullScreen);
         if (HIWORD(lParam) == CML_VIEW)
         {
             popup->CheckItem(CMD_TOOLBAR, FALSE, chrome->toolbarVisible);
@@ -1057,6 +1098,46 @@ bool NotifyWicMenu(void* context, UINT message, WPARAM wParam, LPARAM lParam,
         return true;
     }
     catch (...) { return false; }
+}
+
+// The original right-click menu is temporary; the copied template and its
+// per-command enablers outlive the SDK's nested Track call.
+UINT TrackWicContextMenu(void* context, POINT screen,
+                         const pictview::wic::NativeViewerMenuState& state) noexcept
+{
+    auto* chrome = static_cast<WicMenuChrome*>(context);
+    if (!chrome || !IsWindow(chrome->owner)) return 0;
+    try
+    {
+        constexpr size_t count = sizeof(PopupMenuTemplate) / sizeof(PopupMenuTemplate[0]);
+        MENU_TEMPLATE_ITEM rows[count];
+        DWORD enabled[count + 1]{};
+        memcpy(rows, PopupMenuTemplate, sizeof(rows));
+        for (size_t i = 0; i < count; ++i)
+        {
+            if (rows[i].RowType != MNTT_IT) continue;
+            rows[i].Enabler = reinterpret_cast<DWORD*>(static_cast<ULONG_PTR>(i + 1));
+            enabled[i + 1] = WicMenuEnabled(rows[i].ID, state) ? TRUE : FALSE;
+        }
+        auto* popup = SalamanderGUI->CreateMenuPopup();
+        if (!popup) return 0;
+        struct Guard
+        {
+            CGUIMenuPopupAbstract* popup;
+            ~Guard() { SalamanderGUI->DestroyMenuPopup(popup); }
+        } guard{popup};
+        if (!popup->LoadFromTemplate(HLanguage, rows, enabled, chrome->normal, chrome->hot))
+            return 0;
+        popup->UpdateItemsState();
+        popup->CheckItem(CMD_FULLSCREEN, FALSE, state.fullScreen);
+        const DWORD command = popup->Track(MENU_TRACK_RIGHTBUTTON | MENU_TRACK_RETURNCMD,
+                                            screen.x, screen.y, chrome->owner, nullptr);
+        for (size_t i = 0; i < count; ++i)
+            if (rows[i].RowType == MNTT_IT && rows[i].ID == command && enabled[i + 1])
+                return static_cast<UINT>(command);
+    }
+    catch (...) {}
+    return 0;
 }
 
 void ReleaseWicMenuBar(void* context) noexcept
@@ -1620,15 +1701,20 @@ void CPluginInterface::SaveConfiguration(HWND parent, HKEY regKey, CSalamanderRe
 
 void OnConfiguration(HWND hParent)
 {
-    static BOOL InConfiguration = FALSE;
-    if (InConfiguration)
+    static std::atomic<bool> inConfiguration{false};
+    bool expected = false;
+    if (!inConfiguration.compare_exchange_strong(expected, true, std::memory_order_acq_rel))
     {
         SalamanderGeneral->SalMessageBox(hParent,
                                          LoadStr(IDS_CFG_CONFLICT), LoadStr(IDS_PLUGINNAME),
                                          MB_ICONINFORMATION | MB_OK);
         return;
     }
-    InConfiguration = TRUE;
+    struct ResetConfiguration
+    {
+        std::atomic<bool>& active;
+        ~ResetConfiguration() { active.store(false, std::memory_order_release); }
+    } reset{inConfiguration};
 
     BOOL ignoreThumbnails = G.IgnoreThumbnails;
     DWORD maxThumbImgSize = G.MaxThumbImgSize;
@@ -1643,7 +1729,6 @@ void OnConfiguration(HWND hParent)
             SalamanderGeneral->PostMenuExtCommand(CMD_INTERNAL_REREADTHUMBS, TRUE);
         }
     }
-    InConfiguration = FALSE;
 }
 
 void CPluginInterface::Configuration(HWND parent)

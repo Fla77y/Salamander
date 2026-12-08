@@ -57,7 +57,8 @@ enum class NativeViewerCommand
     FlipHorizontal, FlipVertical, ZoomIn, ZoomOut, ZoomMax, ChooseZoom, Fit,
     Width, Original, FullScreen, PreviousPage, NextPage, FirstPage, LastPage,
     ChoosePage, Hand, ZoomTool, SelectTool, Pipette, PreviousFile, NextFile,
-    PreviousSelected, NextSelected, FirstFile, LastFile, ToggleSourceSelection
+    PreviousSelected, NextSelected, FirstFile, LastFile, ToggleSourceSelection,
+    About, HelpContents, HelpIndex, HelpSearch, Configuration
 };
 
 // Menu state is read on the owning viewer thread, never via mutable globals.
@@ -134,6 +135,9 @@ struct NativeViewerInputPolicy
     UINT toolbarZoomMessage = 0;
     bool (*toggleToolbar)(void* context) noexcept = nullptr;
     void (*updateToolbar)(void* context, const NativeViewerMenuState& state) noexcept = nullptr;
+    UINT (*contextMenu)(void* context, POINT screen, const NativeViewerMenuState& state) noexcept = nullptr;
+    void (*showAuxiliary)(HWND owner, NativeViewerCommand command) noexcept = nullptr;
+    bool autoRotate = false;
 };
 using ViewerInputPolicyProvider = NativeViewerInputPolicy (*)() noexcept;
 

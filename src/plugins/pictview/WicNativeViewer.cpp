@@ -2131,6 +2131,25 @@ bool ExecuteViewerCommand(HWND hwnd, WindowState& state,
     case Command::Exif: ShowExif(hwnd, state); return true;
     case Command::Histogram: ShowHistogram(hwnd, state); return true;
     case Command::Print: PrintCurrentImage(hwnd, state); return true;
+    case Command::About:
+    case Command::Configuration:
+    case Command::HelpContents:
+    case Command::HelpIndex:
+    case Command::HelpSearch:
+        if (state.readInputPolicy)
+        {
+            const auto policy = state.readInputPolicy();
+            if (policy.showAuxiliary)
+            {
+                state.fileDialogActive = true;
+                HidePipette(state);
+                DisarmAnimation(hwnd, state);
+                policy.showAuxiliary(hwnd, command);
+                state.fileDialogActive = false;
+                if (IsWindow(hwnd)) ArmAnimation(hwnd, state);
+            }
+        }
+        return true;
     case Command::Exit: DestroyWindow(hwnd); return true;
     case Command::Copy: CopySelectedRegion(hwnd, state); return true;
     case Command::Paste: PasteClipboard(hwnd, state); return true;
@@ -2227,6 +2246,29 @@ bool ExecuteViewerCommand(HWND hwnd, WindowState& state,
     return false;
 }
 
+// Defer the selected resource command until the original SDK popup has
+// unwound, so no command can destroy its active menu/decoder context.
+bool ShowViewerContextMenu(HWND hwnd, WindowState& state, POINT screen) noexcept
+{
+    if (!state.menuContext || !state.readInputPolicy) return false;
+    const auto policy = state.readInputPolicy();
+    if (!policy.contextMenu) return false;
+    if (state.fileDialogActive || state.regionDragging || state.draggingImage)
+        return true;
+    state.fileDialogActive = true;
+    HidePipette(state);
+    DisarmAnimation(hwnd, state);
+    const UINT command = policy.contextMenu(state.menuContext, screen, MenuState(state, policy));
+    state.fileDialogActive = false;
+    if (IsWindow(hwnd))
+    {
+        ArmAnimation(hwnd, state);
+        if (command)
+            PostMessageW(hwnd, WM_COMMAND, MAKEWPARAM(command, 0), 0);
+    }
+    return true;
+}
+
 // The HWND has a stack-owned state whose lifetime ends only after DestroyWindow.
 LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
 {
@@ -2283,6 +2325,8 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
 
     if (state && state->colorChangeMessage && message == state->colorChangeMessage)
     {
+        if (state->readInputPolicy && state->readInputPolicy().showAuxiliary)
+            state->autoRotate = state->readInputPolicy().autoRotate;
         RefreshColors(hwnd, *state);
         RefreshTitle(hwnd, *state);
         return 0;
@@ -2467,6 +2511,29 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
             UpdateStatusBar(hwnd, *state, true);
         }
         break;
+    case WM_RBUTTONDOWN:
+        if (state)
+        {
+            POINT screen{static_cast<short>(LOWORD(lParam)),
+                         static_cast<short>(HIWORD(lParam))};
+            if (ClientToScreen(hwnd, &screen) && ShowViewerContextMenu(hwnd, *state, screen))
+                return 0;
+        }
+        break;
+    case WM_CONTEXTMENU:
+        if (state && state->menuContext)
+        {
+            // Right-button down already handled mouse context menus.
+            // A keyboard-generated WM_CONTEXTMENU has the sentinel (-1,-1).
+            if (lParam == -1)
+            {
+                POINT screen{0, state->viewportTop};
+                if (ClientToScreen(hwnd, &screen))
+                    ShowViewerContextMenu(hwnd, *state, screen);
+            }
+            return 0;
+        }
+        break;
     case WM_LBUTTONDOWN:
         if (state)
         {
@@ -2640,6 +2707,33 @@ LRESULT CALLBACK ViewerProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                 return 0;
             switch (wParam)
             {
+            case VK_APPS:
+            case VK_F10:
+                if ((wParam == VK_APPS || GetKeyState(VK_SHIFT) < 0) &&
+                    (lParam & (1L << 30)) == 0)
+                {
+                    POINT screen{0, state->viewportTop};
+                    if (ClientToScreen(hwnd, &screen) && ShowViewerContextMenu(hwnd, *state, screen))
+                        return 0;
+                }
+                break;
+            case VK_F1:
+                if ((lParam & (1L << 30)) == 0 && state->readInputPolicy &&
+                    state->readInputPolicy().showAuxiliary)
+                {
+                    ExecuteViewerCommand(hwnd, *state, NativeViewerCommand::HelpContents);
+                    return 0;
+                }
+                break;
+            case VK_F9:
+                if (state->menuContext && state->readInputPolicy && (lParam & (1L << 30)) == 0)
+                {
+                    const auto policy = state->readInputPolicy();
+                    if (policy.toggleToolbar && policy.toggleToolbar(state->menuContext))
+                        RefreshLayout(hwnd, *state);
+                    return 0;
+                }
+                break;
             case VK_ESCAPE:
                 if (state->regionDragging)
                     CancelRegionDrag(hwnd, *state);
