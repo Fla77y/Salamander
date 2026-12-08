@@ -1089,6 +1089,8 @@ Technische Maßnahmen: [AUD-ARCH-0001](Code-Audit-und-Massnahmenkatalog-5.2.md#a
 
 ### [ ] UP-03 – Archive und externe/virtuelle Dateisysteme (**P0**, OFFEN)
 
+**08.12.2026 – AUD-ARCHIVER-0001 auf `d10b4161`.** Fünf Längenfehlerpfade für externe Archivierer übergeben die vollständige bestehende Kommandozeile. Nativer Diagnosevertrag x64/Win32 und vier Hostbuilds PASS, tatsächliche Fehleranzeige und externe Pack-/List-Operationen offen.
+
 **08.12.2026 – AUD-PLUGIN-ZIP-0001 und AUD-ARCHIVER-0001.** ZIP-Unicode-Listing mit real gebautem SPL auf `1c00ecb1` Debug/Release x64 PASS, Debug/Release Win32-Build PASS. Zusätzlich SalSpawn-Hilfe- und Argumentprobe auf `b24fab31` Debug/Release × Win32/x64 PASS. ZIP-Panelintegration und externe Pack-/List-Operationen offen.
 
 **05.12.2026 – AUD-ARCHIVER-0001.** SalSpawn-Übergabe auf `22502d0fc5a276cbee8481b162f870e6544f73a6` RED → GREEN, Debug/Release × x64/Win32. Die ursprüngliche UTF-16-Eingabe und Argumentgrenzen kommen im Prüfprozess an. Befehlserzeugung und echte externe Pack-/List-Aktionen weiter offen.
@@ -1593,6 +1595,8 @@ externen Editierens, Kopieren als UNC, Drag/Drop und
 der Shell-Properties steht noch aus.
 
 ### [ ] UP-06 – Shell, Zwischenablage, externe Programme, Dateiattribute (**P1**, OFFEN)
+
+**08.12.2026 – Diagnose bei abgewiesener externer Kommandozeile auf `d10b4161`.** Speichergrenze der aufrufenden Fehlerpfade und des Formatierers korrigiert, isoliert unter x64/Win32 geprüft. Die ANSI-Grenze im Aufrufer bleibt offen.
 
 **08.12.2026 – SalSpawn auf `b24fab31`.** Ausgabelänge des Hilfetexts korrigiert, tatsächlicher Hilfepfad und UTF-16-Argumentübergabe in vier Konfigurationen PASS. Die ANSI-Grenze der aufrufenden Archiviererpfade in `pack1.cpp` und `pack3.cpp` bleibt offen.
 
@@ -2501,6 +2505,8 @@ Technische Maßnahmen: [AUD-TEST-PICTVIEW-0001](Code-Audit-und-Massnahmenkatalog
 ## 10. Weitere übergreifende Nachweise
 
 ### [ ] QA-01 – Fehler-/Abbruch- und Sicherheitsmatrix (**P0**, OFFEN)
+
+**08.12.2026 – `d10b4161`.** Automatisierter nativer RED/GREEN-Vertrag für vollständigen Text bei einer langen Archiviererdiagnose und wörtliches Prozent im normalen Argument. Kein GUI-Fall. Registry, Manager-Plan und Session-Adapter geprüft.
 
 **06.12.2026 – Standardtest-Nachprüfung auf 551cde17.** Die 22 nativen Gruppen ab Planplatz 61 wurden separat aus der Manager-Registrierung mit den dortigen MSVC-Optionen x64 kompiliert und ausgeführt. 16 bestanden einschließlich des korrigierten ADS-Tests und des F6-Worker-I/O-Tests. Fünf ACL-/Owner-/Label-/SACL-Gruppen blieben in diesem Prozesskontext rot. Der 32.700-Zeichen-Test stoppte beim Fixture-Aufbau (Win32 998). Kein neuer integrierter Gesamtnachweis. Die offenen Windows-Nachweise und F5-Kopieroptionen bleiben getrennte Aufgaben.
 
