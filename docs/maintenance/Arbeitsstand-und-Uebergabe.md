@@ -26,7 +26,7 @@ A0–A12, AGENTS.md und Master-Prompt-C++.md unverändert und vollständig beach
 | --- | --- | --- |
 | Volltest `--build --test-all --setup` | `41ea5e749798d6dd43c1c0f0402d74a48041f942`, Rebuild Debug/Release, 564/17/0 von 581 (09.12.) | RED; 6 separate Gates; Setup-Abschluss nicht belegt; [Journal](Entwicklungsjournal.md#nachweis-2026-12-09-volltest-red) |
 | Standardregression `manage.cmd --test` | `600f71a11b777ef91b9c14b90123f61dca1c84f5`, 99/99 Planplätze GREEN (09.12.), Worker-I/O-DACL mit unverändertem Test GREEN; kein separat ausgegebener numerischer Manager-Exit | keine vollständige GUI-/Privilegien-/Dateisystemmatrix |
-| Delta-Build Debug/Release x64 und PictView-Gegenläufe | `b1b36e1fec689b911b2f2c2f03ce99cf640f0749`, beide Delta-Builds GREEN, 8/8 Debug-Managerplätze und isoliertes Find ViewPictView 1/1 GREEN | kein Full-/Clean-Build, kein neuer Release-GUI-/Paketnachweis; [Journal](Entwicklungsjournal.md#nachweis-2026-12-09-pictview-green) |
+| Delta-Build Debug/Release x64 | `eaaf048886a809a6f78aabb6f03395fbbad927f0`, sauberer Quellcheckout, beide Delta-Builds GREEN, letzter Renamer-RED GREEN | kein Full-/Clean-Build/Paketnachweis; [Journal](Entwicklungsjournal.md#nachweis-2026-12-09-renamer-export-green) |
 | GUI SavedUnicodeCopyAttributes und SavedUnicodeCopySecurity | `f833e1d3fa58ef88def895394b9e5e9c22adb920`, Release und Debug je 2/2 GREEN, Exit 0, kein FAIL/SKIP | kleine reguläre Dateien; nicht gesamte rekursive/privilegierte ACL-, Owner-Recovery- oder Dateisystemmatrix |
 | GUI-Filter Release/Debug | Volltest `41ea5e74` je 15/18 PASS; gezielte sechs Gegenläufe auf `0bb29fe51bb6a38d4bf8b9b3ea16f2d90df48bbf` 6/6 PASS, kumulativ je 18/18 | Kein integrierter Volltest; positive/gemischte reguläre F5-Selektion und vollständige Legacy-/Worker-Parität nicht nachgewiesen; [Journal](Entwicklungsjournal.md#nachweis-2026-12-09-filter-gegenlauf) |
 | Dokumentationskonsolidierung | `a4798ea362f93075b17659624661955aebecc5ad`: Kontinuität und Gap-Tracker PASS; [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-09-a12-directory-streams) | Strukturprüfung, keine Produktabnahme; keine separaten numerischen Exitcodes |
@@ -38,21 +38,25 @@ Vollständige Nachweise einschließlich Logs, Hashes, Varianten, Assertions und 
 
 ## 4. Aktive Fehler und nächste konkrete Arbeit
 
-**Vorrang (A11):** Sechs Filter-REDs isoliert GREEN (36/36 kumulativ), acht Debug-PictView-REDs und Find ViewPictView GREEN auf `b1b36e1f` ([Nachweis](Entwicklungsjournal.md#nachweis-2026-12-09-pictview-green)), beide Legacy-Find-Baselines GREEN auf `7c6af489decedaf189d803b1980b465819b201a3` ([Nachweis](Entwicklungsjournal.md#nachweis-2026-12-09-find-map-green)). 16/17 ursprüngliche Manager-REDs gezielt behoben; kein neuer integrierter Volltest. Letzter RED: Renamer Debug AdvancedClipboardExportOriginal, Timeout bei exaktem Text und neuer Clipboard-Sequenz.
+**Vorrang (A11):** Alle 17 ursprünglichen Manager-REDs gezielt GREEN: sechs Filter (36/36 kumulativ), acht Debug-PictView einschließlich separatem Find ViewPictView ([Nachweis](Entwicklungsjournal.md#nachweis-2026-12-09-pictview-green)), beide Find-Baselines ([Nachweis](Entwicklungsjournal.md#nachweis-2026-12-09-find-map-green)), Renamer Debug AdvancedClipboardExportOriginal auf `eaaf048886a809a6f78aabb6f03395fbbad927f0` ([Nachweis](Entwicklungsjournal.md#nachweis-2026-12-09-renamer-export-green)). Kein neuer integrierter Volltest; keine Gesamtfreigabe.
 
-**Nächster Schritt:** Renamer-Produktpfad CMD_STORELIST bislang WM_COPY ohne Erfolgskontrolle/Retry; Import besitzt bereits begrenzte Clipboard-Akquisition. Expliziter UTF-16-Export mit vorbereitetem HGLOBAL, fünf begrenzten OpenClipboard-Versuchen, geprüfter Publikation, Besitzübergabe und Fehleranzeige implementiert; keine Teständerung. Konkrete Ursache des sporadischen RED nicht direkt beobachtet; [Journal](Entwicklungsjournal.md#nachweis-2026-12-09-renamer-export-fix). Alle Salamander-Instanzen regulär schließen, nicht erhöhte Konsole:
+**Nächster Schritt:** Verwandte Renamer-Clipboard-Fälle Debug/Release mit bereits erfolgreich gebauten Binärdateien auf `eaaf0488`, Originalexport Debug bereits belegt (13 weitere Einzelfälle). Keine Wiederholungsserie, keine Teständerung. Alle Salamander-Instanzen regulär schließen, nicht erhöhte Konsole:
 
 ```powershell
 git pull --ff-only origin bugfix/v5.2
 if ($LASTEXITCODE -ne 0) { throw 'Fast-forward fehlgeschlagen' }
-.\manage.cmd --build-delta --debug
-if ($LASTEXITCODE -ne 0) { throw 'Build fehlgeschlagen' }
-$binary = (Resolve-Path -LiteralPath '.\.Build\salamander\Debug_x64\salamand.exe').Path
-pwsh -Sta -NoProfile -NonInteractive -File .\tools\release\tests\Test-SalamanderGui-LongPaths.ps1 -SalamanderExe $binary -RenamerHostCase AdvancedClipboardExportOriginal
-if ($LASTEXITCODE -ne 0) { throw 'Renamer Debug AdvancedClipboardExportOriginal fehlgeschlagen' }
+foreach ($config in 'Debug','Release') {
+    $binary = (Resolve-Path -LiteralPath ".\.Build\salamander\${config}_x64\salamand.exe").Path
+    $cases = @('AdvancedClipboardExportEdited','AdvancedClipboardImport','AdvancedClipboardRoundTrip','AdvancedClipboardUndo','AdvancedClipboardMalformed','AdvancedClipboardUnicode')
+    if ($config -eq 'Release') { $cases = @('AdvancedClipboardExportOriginal') + $cases }
+    foreach ($case in $cases) {
+        pwsh -Sta -NoProfile -NonInteractive -File .\tools\release\tests\Test-SalamanderGui-LongPaths.ps1 -SalamanderExe $binary -RenamerHostCase $case
+        if ($LASTEXITCODE -ne 0) { throw "$config $case fehlgeschlagen" }
+    }
+}
 ```
 
-Nur letzten RED gegenprüfen; kein Wiederholen bis Zufalls-PASS. Nach GREEN aller REDs unmittelbar verwandte Export-/Import-/RoundTrip-/Unicode-Clipboard- und Environment-Reload-Regression (einschließlich x86, regulärer Build) gemäß A11, danach integrierter Volltest und separate Release-Gates. Nutzerentscheidung 08.12. zu weiteren isolierten A/B-Serien bleibt bestehen. Session-Adapter --check PASS auf `921e3a24`; Filter/isolierte Find-Gruppe weiterhin BLOCKED im Session-Runner. Weitere Worker-/Kollisions-/Metadaten-/Clipboard-, rekursive/privilegierte ACL-/Owner-Recovery-/EFS-/Dateisystemmatrix, Legacy-Parität und sämtliche separaten Release-Gates bleiben offen. Release NO-GO.
+Danach Environment-Reload-Parität (regulär, x64/Win32, Unicode-Namen/Werte, Reload) gezielt prüfen: Registry enthält keinen direkten Reload-Test; Preflight ist kein Produkt-Reload-Nachweis. Noch nicht abgenommen. Anschließend integrierter Volltest und separate Release-Gates. Nutzerentscheidung 08.12. zu weiteren isolierten A/B-Serien bleibt bestehen. Session-Adapter --check PASS auf `921e3a24`; Filter/isolierte Find-Gruppe weiterhin BLOCKED im Session-Runner. Weitere Worker-/Kollisions-/Metadaten-/Clipboard-, rekursive/privilegierte ACL-/Owner-Recovery-/EFS-/Dateisystemmatrix, Legacy-Parität und sämtliche separaten Release-Gates bleiben offen. Release NO-GO.
 
 **Weitere offene Arbeitsbereiche:** [Abnahmeplan](Testluecken-und-Abnahmeplan-5.2.md) und [Auditindex](Code-Audit-und-Massnahmenkatalog-5.2.md) führen sämtliche verbleibenden Aufgaben und Restrisiken. Die neuen Arbeitsstandsblöcke der Einzelkarten trennen belegte Teilfälle, verbleibende Grenzen und nächsten Prüfauftrag.
 

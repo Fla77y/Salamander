@@ -164,3 +164,7 @@ Ausgangsbranch `bugfix/v5.2`, HEAD `9e842b122de6790b44aa2966f8be16acbdb6bd78`. V
 ## 09.12.2026 – Journalrotation nach Find-Gegenläufen
 
 Ausgangsbranch `bugfix/v5.2`, HEAD `7c6af489decedaf189d803b1980b465819b201a3`. Vollständiges byteidentisches [Journal vor Rotation](2026-12-09-7c6af489/Entwicklungsjournal.md), Originalpfad `docs/maintenance/Entwicklungsjournal.md`, Git-Blob `a2e173d620d145ffa1c3cc46ad926e822d9dc01e`, 29084 Zeichen (UTF-16); [fester Quellstand](https://github.com/Fla77y/Salamander/blob/7c6af489decedaf189d803b1980b465819b201a3/docs/maintenance/Entwicklungsjournal.md). Zwei abgeschlossene Find-Korrektureinträge auf Anker, Kurzbefunde und Originalverweise reduziert; alle anderen Einträge unverändert erhalten.
+
+## 09.12.2026 – Journalrotation nach letztem RED-Gegenlauf
+
+Ausgangsbranch `bugfix/v5.2`, HEAD `eaaf048886a809a6f78aabb6f03395fbbad927f0`. Vollständiges byteidentisches [Journal vor Rotation](2026-12-09-eaaf0488/Entwicklungsjournal.md), Originalpfad `docs/maintenance/Entwicklungsjournal.md`, Git-Blob `cf85508fe5d9ba531e08f483eed5db553319cbd1`, 28705 Zeichen (UTF-16); [fester Quellstand](https://github.com/Fla77y/Salamander/blob/eaaf048886a809a6f78aabb6f03395fbbad927f0/docs/maintenance/Entwicklungsjournal.md). Abgeschlossener Renamer-Korrektureintrag auf Anker, Kurzbefund und Originalverweis reduziert; alle anderen Einträge erhalten. Strukturprüfungen nach Rotation hier nicht ausführbar.

@@ -270,7 +270,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 
 ### [ ] QA-03 – Wiederholbarkeit, GUI-Flakiness und Ressourcen (**P1**, TEILBELEGT)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [QA-03](abnahme-details/QA-03.md#qa-03). 16/17 ursprüngliche REDs gezielt GREEN; Renamer Debug ExportOriginal noch offen.
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [QA-03](abnahme-details/QA-03.md#qa-03). 17/17 ursprüngliche REDs gezielt GREEN; verwandte Regressionen und integrierter Volltest offen.
 
 <a id="qa-04"></a>
 
