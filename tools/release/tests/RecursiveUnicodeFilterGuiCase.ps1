@@ -285,7 +285,7 @@ function Test-RecursiveUnicodeDirectoryStreamsGui {
             Assert-True ([Linq.Enumerable]::SequenceEqual[byte](
                 [IO.File]::ReadAllBytes($path + $stream), $case.Bytes)) "Exact directory ADS bytes: $path"
             Assert-True ([IO.File]::ReadAllBytes($path + $empty).Length -eq 0) "Empty directory ADS: $path"
-            $named = @(Get-Item -LiteralPath $path -Stream * | Where-Object { $_.Stream -ne ':$DATA' })
+            $named = @(Get-RecursiveIgnoreAdsStreamNames $path | Where-Object { $_ -ne '::$DATA' })
             Assert-True ($named.Count -eq 2) "Exact named directory stream count: $path"
         }
     }
@@ -293,7 +293,7 @@ function Test-RecursiveUnicodeDirectoryStreamsGui {
     foreach ($path in @($originalFile, $copiedFile)) {
         Assert-True ([Linq.Enumerable]::SequenceEqual[byte](
             [IO.File]::ReadAllBytes($path + $stream), $fileStream)) 'Regular file ADS retained'
-        Assert-True (@(Get-Item -LiteralPath $path -Stream *).Count -eq 2) 'Exact file stream inventory'
+        Assert-True (@(Get-RecursiveIgnoreAdsStreamNames $path).Count -eq 2) 'Exact file stream inventory'
     }
 }
 
