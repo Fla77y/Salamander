@@ -102,7 +102,13 @@ int main()
     if (!SetFileAttributesW(sourceFile.c_str(), fileFlags)) return 1;
     const auto hasFileFlags = [&](const std::wstring& path, DWORD flags) {
         const DWORD actual = GetFileAttributesW(Extended(path).c_str());
-        return actual != INVALID_FILE_ATTRIBUTES && (actual & mask) == flags;
+        const DWORD readError = actual == INVALID_FILE_ATTRIBUTES ? GetLastError() : ERROR_SUCCESS;
+        const bool matches = actual != INVALID_FILE_ATTRIBUTES && !(actual & FILE_ATTRIBUTE_DIRECTORY) &&
+            (actual & mask) == flags;
+        if (!matches)
+            std::printf("  expected file flags 0x%08lX; actual 0x%08lX; mask 0x%08lX (Win32 %lu)\n",
+                flags, actual, mask, readError);
+        return matches;
     };
     Utf16DiskPath s,p;
     if (!Own(source,s) || !Own(parent,p)) return 1;
@@ -119,11 +125,11 @@ int main()
     bool resolvedOk=Report("disabled optical policy on real source",!disabledResolved);
     if (drive == DRIVE_FIXED || drive == DRIVE_RAMDISK || drive == DRIVE_REMOVABLE)
         resolvedOk &= Report("writable local source does not clear read-only",!enabledResolved);
-    auto copy = [&](const wchar_t* name, const UnicodeTreeCopyPolicy* policy, bool& published)
+    auto copy = [&](const wchar_t* name, const UnicodeTreeCopyPolicy* policy, bool& published,
+                    ULONGLONG budget=4)
     {
         Utf16DiskPath target;
         if (!Own(parent+L"\\"+name,target)) return false;
-        ULONGLONG budget=4;
         return CopyUnicodeClipboardTree(s,p,target,budget,error,policy,nullptr,&published);
     };
     UnicodeTreeCopyPolicy policy{};
@@ -177,6 +183,24 @@ int main()
     for (std::size_t i=0; i<4; ++i)
         ok &= Report("source flags unchanged",HasFlags(source+relative[i],expected[i]));
     ok &= Report("source file flags and bytes unchanged",hasFileFlags(source+leaf,fileFlags) && Payload(source+leaf,false));
+
+    // An indexed-excluded destination must not impose its flag on an ordinary
+    // source file. Keep the original three copy cases independent of this fixture.
+    const std::wstring plain = two + L"\\plain.txt";
+    if (!Payload(source+plain,true) ||
+        !SetFileAttributesW(Extended(source+plain).c_str(),FILE_ATTRIBUTE_NORMAL) ||
+        !hasFileFlags(source+plain,0) || !SeedFlags(parent,FILE_ATTRIBUTE_NOT_CONTENT_INDEXED))
+        return Report("seed opposing file and destination indexing flags",false,GetLastError()) ? 0 : 1;
+    published=false;
+    const bool inherited=copy(L"inherited",nullptr,published,8);
+    ok &= Report("clipboard publishes into indexing-excluded parent",inherited && published,error);
+    ok &= Report("ordinary file does not inherit destination indexing exclusion",
+        hasFileFlags(parent+L"\\inherited"+plain,0) && Payload(parent+L"\\inherited"+plain,false));
+    ok &= Report("excluded source file retains both flags",
+        hasFileFlags(parent+L"\\inherited"+leaf,fileFlags) && Payload(parent+L"\\inherited"+leaf,false));
+    ok &= Report("both source files remain unchanged after inheritance case",
+        hasFileFlags(source+plain,0) && Payload(source+plain,false) &&
+        hasFileFlags(source+leaf,fileFlags) && Payload(source+leaf,false));
 
     std::error_code ec;
     for (fs::recursive_directory_iterator it(Extended(root.path), ec), end; !ec && it != end; it.increment(ec))

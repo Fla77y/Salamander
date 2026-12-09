@@ -887,9 +887,14 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
             // Apply ordinary flags to the verified staging handle before publication.
             constexpr DWORD ordinary = FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM |
                 FILE_ATTRIBUTE_ARCHIVE | FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_NOT_CONTENT_INDEXED;
-            const DWORD basicMask = policy && policy->copyBasicFileAttributes ? ordinary : 0;
+            // CopyFileExW can inherit indexing from the destination directory.
+            // Preserve these source flags even for clipboard/default tree copies;
+            // the resolved optical policy may still clear READONLY at publication.
+            constexpr DWORD retained = FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_NOT_CONTENT_INDEXED;
+            const bool copyBasicFileAttributes = policy && policy->copyBasicFileAttributes;
+            const DWORD basicMask = copyBasicFileAttributes ? ordinary : retained;
             DWORD desired = entry.info.dwFileAttributes & basicMask;
-            if (basicMask && !policy->preserveFileArchive)
+            if (copyBasicFileAttributes && !policy->preserveFileArchive)
                 desired |= FILE_ATTRIBUTE_ARCHIVE;
             if (copySecurity)
             {
