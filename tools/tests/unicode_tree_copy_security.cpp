@@ -79,11 +79,14 @@ void SetDacl(const std::wstring& path, const std::wstring& sddl, const char* fix
     BOOL present = FALSE, defaulted = FALSE;
     Require(GetSecurityDescriptorDacl(descriptor, &present, &acl, &defaulted) && present && acl,
         "fixture DACL");
-    auto file = Open(path, WRITE_DAC);
+    // SetSecurityInfo can inspect existing security and propagate inheritable
+    // ACEs on directories. Give the fixture setter read/list access as well
+    // as WRITE_DAC; do not change the DACL or the denied-handle test.
+    auto file = Open(path, GENERIC_READ | WRITE_DAC);
     if (file.value == INVALID_HANDLE_VALUE)
     {
         const DWORD error = GetLastError();
-        std::fprintf(stderr, "Fixture DACL: %s (%zu UTF-16 units), CreateFileW(WRITE_DAC) failed (Win32 %lu)\n",
+        std::fprintf(stderr, "Fixture DACL: %s (%zu UTF-16 units), CreateFileW(GENERIC_READ | WRITE_DAC) failed (Win32 %lu)\n",
             fixtureName, path.size(), error);
         Require(false, "open independent protected fixture DACL");
     }
