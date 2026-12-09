@@ -1,16 +1,27 @@
 # Abnahmedetail – PKG-03
 
+> A12/3: Verbindliche Kriterien aus dem bisherigen zentralen Plan unten; 3 historische Verweiszeilen wurden in die [unveränderte Originalkarte](../archiv/2026-12-09-18435806/abnahme-details/PKG-03.md) bzw. [deren festen Quellstand](https://github.com/Fla77y/Salamander/blob/1843580624d305e4bcacda886956630e282da6c6/docs/maintenance/abnahme-details/PKG-03.md) ausgelagert. Alle ursprünglichen Linkziele, Belege und Reihenfolgen sind dort erhalten. Bei Bezug gezielt lesen; keine Statusänderung.
+
 > Führender Status: [Abnahmeplan](../Testluecken-und-Abnahmeplan-5.2.md#pkg-03); [Gruppenindex](PKG.md#pkg-03); [Originalsektion](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/abnahme-details/PKG.md?plain=1#L233-L294), [byteidentisches Archiv](../archiv/2026-12-09-ea52c776/abnahme-details/PKG.md). Vor Bearbeitung relevante verlinkte historische Befunde/Restrisiken vollständig lesen und mit HEAD sowie jüngeren Nachweisen abgleichen. Historische Texte und Status nicht als aktuellen Testbeleg interpretieren.
 
 <a id="pkg-03"></a>
 
 ### [ ] PKG-03 – Saubere Windows-11-VM: portable Variante (**P0**, TEILBELEGT)
 
+#### Verbindlicher Abnahmevertrag (aus zentralem Plan, unverändert)
+
+- **Fälle:** Frischer Snapshot ohne VS, Windows SDK oder separat
+  installiertes VC++-Redist; heruntergeladenes finales 7z prüfen,
+  entpacken/starten, F1-Hilfe, Plugins, F3 für BMP/PNG/JPEG/TIFF,
+  Unicode/Langpfade, normal schließen, Event Viewer/DLL-Fehler prüfen.
+- **Abnahme:** Vollständiger protokollierter PASS auf **exakten finalen
+  Artefakthashes**. Eine CI-Runner-VM mit Entwicklerwerkzeugen zählt nicht.
+
+#### Technische Details und Nachweise
+
 > Vollständige ursprüngliche ID-Sektion: [Zeilen 2353–2388](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Testluecken-und-Abnahmeplan-5.2.md?plain=1#L2353-L2388). Historische Aussagen sind mit neueren Nachweisen und HEAD abzugleichen; "Dokumentkopf" verweist auf den archivierten Originalstand.
 
 **08.12.2026 – Portables Paketmanifest (AUD-PKG-0001; IMPLEMENTED_UNVERIFIED).** Auch im Aufruf ohne den zusätzlichen Release-Positivlistenmodus prüft der Validator die direkte Extraktionswurzel vor der Inventarisierung und dem Manifestlesen. Der automatisierte Negativfall verwendet das identische gültige Paket über einen Verzeichnisverweis und verlangt die konkrete Wurzelablehnung. Reale Portable-Abnahme ausstehend.
-
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1441](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1441).
 
 **02.12.2026 – RC2:** Nutzer bestätigt abschließend „Alles in Ordnung“; separate VM-Hash-/OS-/Upgrade-Nachweise fehlen; siehe J-20261202-06, keine Schließung.
 
@@ -20,11 +31,7 @@
 
 **02.12.2026 – Setup GREEN auf `e93553b7`:** 33 SPLs/40 Sidecars je Variante, Release 279 Payload-Hashes und vier Pakete PASS. Keine pauschale Schließung. Siehe J-20261202-03; vollständige Abnahmebedingungen bleiben bestehen.
 
-- [Historischer Eintrag: 25.11.2026 – Clean-VM-Funktionsabnahme PASS (Nutzerbericht): Nach dem dokumentierten Rebuild/Setup auf 1b803c7d87f1d786ee210f93213ecf41df62a02a meldet der …](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/abnahme-details/PKG.md?plain=1#L249) — vollständigen Wortlaut bei Bezug lesen.
-
 **25.11.2026 – Paket-Teilnachweis GREEN:** `manage.cmd --setup` auf `1b803c7d87f1d786ee210f93213ecf41df62a02a` erfolgreich; siehe PKG-02 und Journal J-20261125-34. Keine Schließung dieser ID; verbleibende Abnahmebedingungen unverändert.
-
-- [Historischer Eintrag: 25.11.2026 – echte Clean-VM-Abnahme RED (AUD-PKG-0001, P0; Nutzerbericht): Installationstest soweit erfolgreich, beim ersten Salamander-Start und der Plugi …](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/abnahme-details/PKG.md?plain=1#L253) — vollständigen Wortlaut bei Bezug lesen.
 
 Neue DLL-Paketierung und Erststartkorrektur siehe PKG-02. Clean-VM-Test mit korrigiertem Paket, RAR-Funktions- und Upgrade-/Rollback-Abnahme offen.
 

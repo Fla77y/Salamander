@@ -1,18 +1,32 @@
 # Abnahmedetail – WIC-01
 
+> A12/3: Verbindliche Kriterien aus dem bisherigen zentralen Plan unten; 1 historische Verweiszeilen wurden in die [unveränderte Originalkarte](../archiv/2026-12-09-18435806/abnahme-details/WIC-01.md) bzw. [deren festen Quellstand](https://github.com/Fla77y/Salamander/blob/1843580624d305e4bcacda886956630e282da6c6/docs/maintenance/abnahme-details/WIC-01.md) ausgelagert. Alle ursprünglichen Linkziele, Belege und Reihenfolgen sind dort erhalten. Bei Bezug gezielt lesen; keine Statusänderung.
+
 > Führender Status: [Abnahmeplan](../Testluecken-und-Abnahmeplan-5.2.md#wic-01); [Gruppenindex](WIC.md#wic-01); [Originalsektion](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/abnahme-details/WIC.md?plain=1#L7-L63), [byteidentisches Archiv](../archiv/2026-12-09-ea52c776/abnahme-details/WIC.md). Vor Bearbeitung relevante verlinkte historische Befunde/Restrisiken vollständig lesen und mit HEAD sowie jüngeren Nachweisen abgleichen. Historische Texte und Status nicht als aktuellen Testbeleg interpretieren.
 
 <a id="wic-01"></a>
 
 ### [ ] WIC-01 – Native Codec-/Negativmatrix (**P1**, VORBEREITET)
 
+#### Verbindlicher Abnahmevertrag (aus zentralem Plan, unverändert)
+
+- **Fälle:** Alle **13 derzeit registrierten Endungen**
+  `bmp,dib,png,jpg,jpeg,jpe,gif,tif,tiff,ico,jxr,wdp,hdp`
+  über echten WIC-Decoder; richtige BGRA-Pixel, Unicode-/Langpfad;
+  ungültige Frames/Null-/Leereingabe/kaputtes Bild; kein stale Output;
+  unveränderte Quellbytes.
+- **Abnahme:** MSVC x86/x64 PASS mit tatsächlichem Windows-Codec;
+  jeder beworbene Codec verfügbar oder Produktentscheidung/Registrierung
+  korrigiert. JPEG XR/WMP darf auf einem Rechner ohne Codec
+  **nicht** stillschweigend als bestanden gelten.
+
+#### Technische Details und Nachweise
+
 > Vollständige ursprüngliche ID-Sektion: [Zeilen 2566–2592](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Testluecken-und-Abnahmeplan-5.2.md?plain=1#L2566-L2592). Historische Aussagen sind mit neueren Nachweisen und HEAD abzugleichen; "Dokumentkopf" verweist auf den archivierten Originalstand.
 
 **08.12.2026 – `a1052718`.** TIFF-IFD-Orientierung mit Ein/Aus-Option und unabhängigen Sollpixeln RED/GREEN x86/x64. Sieben Nicht-GUI-WIC-Programme pro Architektur PASS, Fensterprogramme kompiliert.
 
 **08.12.2026 – `9e4b36cd`.** Sieben native WIC-Programme pro Architektur x86/x64 PASS. Die JPEG-Fixtures prüfen Orientierungen 1–8, alte Abmessungen, einen unbekannten Wert, abgeschaltete Option und Stabilität der TIFF-Frames.
-
-- [Historischer Eintrag: 25.11.2026 – PictView Opt-in GREEN auf 1d278190: --test-pictview-window 16/16 native x86/x64 PASS, 13 WIC-Endungen, Fenster-/Lock-, Transformations-, Schre …](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/abnahme-details/WIC.md?plain=1#L15) — vollständigen Wortlaut bei Bezug lesen.
 
 **25.11.2026, `51683c3`, Vollregression 110 PASS/0 FAIL/35 SKIP:** Native WIC-Codec-/Negativmatrix 13 Endungen, x86/x64 PASS; weitere Umgebungen offen. Siehe J-20261125-06. Keine pauschale Schließung.
 

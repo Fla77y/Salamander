@@ -1,5 +1,7 @@
 # Auditdetail – AUD-FIND-0003
 
+> A12/3: 2 historische Verweiszeilen und 0 wortgleiche Mehrfachnachweise zusammengefasst. Vollständige ursprüngliche Reihenfolge und Linkziele: [Originalkarte](../archiv/2026-12-09-18435806/audit-details/AUD-FIND-0003.md) · [fester Quellstand](https://github.com/Fla77y/Salamander/blob/1843580624d305e4bcacda886956630e282da6c6/docs/maintenance/audit-details/AUD-FIND-0003.md). Aktuelle Verträge, Restrisiken und eigenständige Nachweise bleiben verbindlich; Archiv gezielt bei Bezug lesen. Keine Statusänderung.
+
 > Führender Status: [Auditindex](../Code-Audit-und-Massnahmenkatalog-5.2.md#aud-find-0003); [Gruppenindex](FIND.md#aud-find-0003); [Originalsektion](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/audit-details/FIND.md?plain=1#L48-L106), [byteidentisches Archiv](../archiv/2026-12-09-ea52c776/audit-details/FIND.md). Vor Bearbeitung relevante verlinkte historische Befunde/Restrisiken vollständig lesen und mit HEAD sowie jüngeren Nachweisen abgleichen. Historische Texte und Status nicht als aktuellen Testbeleg interpretieren.
 
 <a id="aud-find-0003"></a>
@@ -19,10 +21,6 @@
 **08.12.2026 – Angrenzender Worker-Befund bei FIND-05, IMPLEMENTED_UNVERIFIED.** Auf `2951c28df3d43c4dabffc867fc7cb4a4b88e06a7` liest der Worker `CGrepData::StopSearch` während der Ausführung, während `CFindDialog::StopSearch` den gewöhnlichen BOOL-Wert schreibt. Der Flagzugriff ist nun atomar und verwendet Relaxed-Semantik für das eigenständige Signal. Die Fertigmeldung und der Join des Workerthreads bleiben für den Ergebniszustand maßgeblich. Quellvertrag und wiederholter Stop-/Neustartfall im Originaldialog sind ergänzt. Parallelfenster, Fehleraufbereitung im Worker und Unterbrechung innerhalb einer laufenden Dateioperation bleiben offene Nachweise.
 
 **08.12.2026 – `65f222a0`.** Der direkte native Test der vollständigen Regel-Snapshots und der Legacy-Find-Quellvertrag bestanden erneut auf x86/x64 beziehungsweise in PowerShell. Tests paralleler Originaldialoge und der Fehleraufbereitung im aktiven Worker bleiben offen.
-
-- [Historischer Eintrag: 05.12.2026 – Statusabgleich auf 5295096829b2cca1af02d5cc1c6aed0020fd4ae3. Der bisherige Status READY im Index stammt vom ursprünglichen Befund. Besitz und …](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/audit-details/FIND.md?plain=1#L64) — vollständigen Wortlaut bei Bezug lesen.
-
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1651](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1651).
 
 | Merkmal | Wert |
 |---|---|

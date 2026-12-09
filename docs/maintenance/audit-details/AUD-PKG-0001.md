@@ -1,5 +1,7 @@
 # Auditdetail – AUD-PKG-0001
 
+> A12/3: 21 historische Verweiszeilen und 0 wortgleiche Mehrfachnachweise zusammengefasst. Vollständige ursprüngliche Reihenfolge und Linkziele: [Originalkarte](../archiv/2026-12-09-18435806/audit-details/AUD-PKG-0001.md) · [fester Quellstand](https://github.com/Fla77y/Salamander/blob/1843580624d305e4bcacda886956630e282da6c6/docs/maintenance/audit-details/AUD-PKG-0001.md). Aktuelle Verträge, Restrisiken und eigenständige Nachweise bleiben verbindlich; Archiv gezielt bei Bezug lesen. Keine Statusänderung.
+
 > Führender Status: [Auditindex](../Code-Audit-und-Massnahmenkatalog-5.2.md#aud-pkg-0001); [Gruppenindex](PKG.md#aud-pkg-0001); [Originalsektion](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/audit-details/PKG.md?plain=1#L7-L144), [byteidentisches Archiv](../archiv/2026-12-09-ea52c776/audit-details/PKG.md). Vor Bearbeitung relevante verlinkte historische Befunde/Restrisiken vollständig lesen und mit HEAD sowie jüngeren Nachweisen abgleichen. Historische Texte und Status nicht als aktuellen Testbeleg interpretieren.
 
 <a id="aud-pkg-0001"></a>
@@ -18,52 +20,11 @@
 
 **08.12.2026 – Vollständiges Dateiinventar nach der Deinstallation (PKG-04; IMPLEMENTED_UNVERIFIED).** `Test-ReleaseInstaller.ps1` prüfte auf `fa930298613085e26300f4cdb4f18bafc59c4449` nur das Fehlen von `salamand.exe`. Der bestehende automatisierte Smoke vergleicht nun nach dem Deinstallieren alle verbleibenden Einträge im eigenen Installationsordner und verlangt den unveränderten Hash der zuvor angelegten Testdatei. Synthetische Standardregression für zurückgebliebene Paketdateien und geänderte oder fehlende Nutzerdaten ergänzt. Keine Installation ausgeführt. Startmenü-/Upgrade-/Rollback- und Clean-VM-Nachweise weiterhin offen.
 
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1611](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1611).
-
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1485](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1485).
-
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1481](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1481).
-
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1477](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1477).
-
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1473](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1473).
-
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1469](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1469).
-
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1465](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1465).
-
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1461](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1461).
-
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1457](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1457).
-
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1449](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1449).
-
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1445](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1445).
-
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1441](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1441).
-
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1243](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1243).
-
 > Historischer identischer Nachweis: [Originaljournal, Zeile 1245](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1245).
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1246](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1246).
-
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1248](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1248).
-
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1239](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1239).
-
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1235](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1235).
-
-- [Historischer Eintrag: 25.11.2026 – Clean-VM-Funktionsabnahme PASS (Nutzerbericht): Nach dem dokumentierten Rebuild/Setup auf 1b803c7d87f1d786ee210f93213ecf41df62a02a meldet der …](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/audit-details/PKG.md?plain=1#L56) — vollständigen Wortlaut bei Bezug lesen.
-
-- [Historischer Eintrag: 25.11.2026 – Rebuild und Paketierung GREEN (PKG-01/02/03/04, BUILD-01, AUD-PKG-0001): manage.cmd --setup, 19:05:23–19:09:45 CET, sauberer getrackter HEAD 1 …](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/audit-details/PKG.md?plain=1#L58) — vollständigen Wortlaut bei Bezug lesen.
 
 **25.11.2026 – Teilnachweis GREEN:** Pakethelfer und echter Plugin-Manager Test All in Debug/Release auf `bf51d3a696bb3e6641ff9df5ded8053ef10bf836` PASS, 33 SPLs je Variante und UnRAR-DLL/Lizenz nachgewiesen. Die neuen tatsächlichen Release-Artefakte und der Clean-VM-Erststart sind noch nicht belegt. AUD-PKG-0001 bleibt IMPLEMENTED_UNVERIFIED; siehe Vollregression am Dokumentanfang.
 
 **Aktuell IMPLEMENTED_UNVERIFIED.** Die unabhängige Positivliste umfasst 280 Pfade. Die untenstehende ursprüngliche Fehlerbeschreibung und die Schritte zur Einführung sind historisch. Offen sind insbesondere die Paketabnahme nach dem UnRAR-Fix und die vollständige Funktion auf sauberer Windows-11-VM. Siehe die ergänzende Paketprüfung auf bf51d3a6.
-
-- [Historischer Eintrag: 25.11.2026 – manueller UnRAR-Funktionstest PASS (Nutzerbericht; UP-03/PKG-02/AUD-PKG-0001): Sämtliche bereitgestellten RAR4- und RAR5-Testarchive konnten i …](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/audit-details/PKG.md?plain=1#L64) — vollständigen Wortlaut bei Bezug lesen.
-
-- [Historischer Eintrag: 25.11.2026 – echte Clean-VM-Abnahme RED (AUD-PKG-0001, P0; Nutzerbericht): Installationstest soweit erfolgreich, beim ersten Salamander-Start und der Plugi …](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/audit-details/PKG.md?plain=1#L66) — vollständigen Wortlaut bei Bezug lesen.
 
 **Korrekturkandidat, Basis `51c938b4`:** automatische Bereitstellung aus offiziellem RARLAB-Quellarchiv `unrarsrc-7.2.7.tar.gz`, SHA-256 `01d903a7dcf413cb2925696d7796e48e38d471f79bfe7ef3ad2aebf6c12dbefd` (übereinstimmende [FreeBSD ports](https://cgit.freebsd.org/ports/tree/archivers/unrar/distinfo) und [Buildroot-Patch](https://lists.busybox.net/pipermail/buildroot/2026-July/806112.html)), Original-Lizenz `license.txt` SHA-256 `6ecc1687808b7d66b24f874755abfed7464d9751ed0001cd4e8e5d9bf397ff8a` laut Buildroot. Der offizielle Binärdownload war aus der Bearbeitungsumgebung nicht abrufbar; kein ungeprüftes Binary und kein Download-SFX wird ausgeführt. Versioniertes Quellarchiv wird per HTTPS bezogen (MacPorts-Transportfallback nur mit identischem Digest), bei jedem Aufruf verifiziert, frisch extrahiert und mit dem mitgelieferten `UnRARDll.vcxproj`, VS2026/v143, Windows SDK 10.0, Release x64 separat gebaut; identische DLL und unveränderte Lizenz in beide Hostvarianten. `Assert-UnrarRuntime` prüft AMD64 PE32+, DLL-Flag, Lizenzhash und Stage-Herkunftsidentität. Manager-Build und Setup-Build integriert, `-SkipBuild` fordert vorhandene korrekte Runtime; alte Build-Ausgaben allein belegen nicht ihre Provenienz. Beide Paketvarianten verlangen DLL, Lizenz, SPL und SLG vor Manifest; Release-Sollmenge jetzt 280 Dateien inkl. Hashmanifest (279 nichtgeneriert), neue exakte Negativfälle für fehlende DLL/Lizenz. Echter Opt-in-Test All fordert sämtliche laut Sollvertrag ausgelieferten SPLs (derzeit 33), die exakte UnRAR-DLL im Childprozess und den tatsächlichen englischen Erfolgstext `All plugins seem to work correctly.` aus `IDS_PLUGINTESTALLOK`, statt frühzeitig bei vier geladenen Modulen zu passieren. Bisherige Zielmodule, PID/HWND, Quellintegrität und PictView-Voraussetzung bleiben erhalten. Statischer Quellcheck, kein Windows-/MSBuild-/PowerShell-Lauf im Bearbeitungscontainer. Der komplette systematische Review dynamischer Imports bleibt offen: GitHub-Code-Suche lieferte keine verwendbaren Treffer, eine vollständige lokale `git grep`-Liste ist einzuholen (inkl. LoadLibrary/LoadLibraryEx/LdrLoadDll/GetProcAddress, Delay-Load und Prozessstarts). Die aktuelle stabile 7.2.7-Quelle ist nicht als frei von Sicherheitslücken belegt; RARLAB nennt in 7.30 beta 2 zusätzlich eine Korrektur übermäßiger Rekursion in unrar.dll; Aktualisierungs-/Lizenz- und GPL-Kompatibilitätsfreigabe bleiben erforderlich. Nächster Schritt `pwsh -NoProfile -File tools/release/tests/Test-Package-Helpers.ps1`, dann `manage.cmd --setup`, `manage.cmd --test-plugin-load --debug/--release`, `manage.cmd --test-all`, anschließend Clean-VM-Erststart und RAR4/5-Lesen/Entpacken separat. Keine Freigabe aus rein statischer Prüfung ableiten.
 

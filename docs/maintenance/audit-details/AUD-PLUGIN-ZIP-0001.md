@@ -1,5 +1,7 @@
 # Auditdetail – AUD-PLUGIN-ZIP-0001
 
+> A12/3: 6 historische Verweiszeilen und 0 wortgleiche Mehrfachnachweise zusammengefasst. Vollständige ursprüngliche Reihenfolge und Linkziele: [Originalkarte](../archiv/2026-12-09-18435806/audit-details/AUD-PLUGIN-ZIP-0001.md) · [fester Quellstand](https://github.com/Fla77y/Salamander/blob/1843580624d305e4bcacda886956630e282da6c6/docs/maintenance/audit-details/AUD-PLUGIN-ZIP-0001.md). Aktuelle Verträge, Restrisiken und eigenständige Nachweise bleiben verbindlich; Archiv gezielt bei Bezug lesen. Keine Statusänderung.
+
 > Führender Status: [Auditindex](../Code-Audit-und-Massnahmenkatalog-5.2.md#aud-plugin-zip-0001); [Gruppenindex](PLUGIN-ZIP.md#aud-plugin-zip-0001); [Originalsektion](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/audit-details/PLUGIN-ZIP.md?plain=1#L7-L55), [byteidentisches Archiv](../archiv/2026-12-09-ea52c776/audit-details/PLUGIN-ZIP.md). Vor Bearbeitung relevante verlinkte historische Befunde/Restrisiken vollständig lesen und mit HEAD sowie jüngeren Nachweisen abgleichen. Historische Texte und Status nicht als aktuellen Testbeleg interpretieren.
 
 <a id="aud-plugin-zip-0001"></a>
@@ -11,18 +13,6 @@
 **08.12.2026 – Zusätzliche automatische SPL-Exportfälle (UP-03; TEST_IMPLEMENTED_UNVERIFIED).** Auf `6f0c856f4ea770eebaba114825fd6c5dbcbddd62` blieben inkonsistente Zählwerte des ZIP-Endverzeichnisses und das Einlesen eines gültigen Präfixes im direkten W-Listingtest ohne Gegenprobe. Der registrierte Runner prüft drei Zählfehler bei unveränderten tatsächlichen Einträgen, den Fehlercode und unveränderte Quellbytes. Separat verlangt er bei gültigem Präfix dieselben UTF-16-Pfade in derselben Indexreihenfolge. Produktcode und frühere Assertions sind unverändert. Laufzeit-, Hostpanel- und W-Mutationsnachweise bleiben offen.
 
 **08.12.2026 – `1c00ecb1`.** Nativer Gegenlauf des registrierten ZIP-Exports, Debug/Release x64 auf Windows NT 10.0.26300 je Exit 0. Exakte UTF-16-Mitglieder und Metadaten bei langem Archivpfad, gültiges Unicode-Pfadfeld, Abbruchcode, Unterscheidung leer/fehlend und unveränderte Quellbytes bestätigt. Debug/Release Win32-Build zusätzlich Exit 0. Win32-Laufzeit, Panelintegration und W-Mutationen separat offen.
-
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1669](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1669).
-
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1643](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1643).
-
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1631](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1631).
-
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1615](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1615).
-
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1593](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1593).
-
-- [Historischer Eintrag: 02.12.2026 – J-20261202-30. Explizit markiertes UTF-8 wird streng nach UTF-16 dekodiert. Der ANSI-Pfad lässt nur eine exakte Rückkonvertierung zu und brich …](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/audit-details/PLUGIN-ZIP.md?plain=1#L25) — vollständigen Wortlaut bei Bezug lesen.
 
 **CONFIRMED_STATIC · BLOCKED · P1 · hohes Identitätsrisiko · ADVANCED · A1/A2/A8 · UP-02, UP-03.** Schätzung 3–7 Tage für Decoder, Listing und dessen Tests nach Verfügbarkeit des kompatiblen W-Archivvertrags. Voraussetzung ist ein freigegebener W-Listingpfad zwischen Host und Plugin. Die reale ASCII-Charakterisierung ist vorhanden. Für dieses Listing kommt ein eigener W-Identitätsfall hinzu. Der Name der ZIP-Sammeloption ist keine technische Vorbedingung. Packen, Aktualisieren und Schreiben des Ziels sind zusätzliche Abnahmestufen.
 

@@ -1,10 +1,20 @@
 # Abnahmedetail – FIND-04
 
+> A12/3: Verbindliche Kriterien aus dem bisherigen zentralen Plan unten; 12 historische Verweiszeilen wurden in die [unveränderte Originalkarte](../archiv/2026-12-09-18435806/abnahme-details/FIND-04.md) bzw. [deren festen Quellstand](https://github.com/Fla77y/Salamander/blob/1843580624d305e4bcacda886956630e282da6c6/docs/maintenance/abnahme-details/FIND-04.md) ausgelagert. Alle ursprünglichen Linkziele, Belege und Reihenfolgen sind dort erhalten. Bei Bezug gezielt lesen; keine Statusänderung.
+
 > Führender Status: [Abnahmeplan](../Testluecken-und-Abnahmeplan-5.2.md#find-04); [Gruppenindex](FIND.md#find-04); [Originalsektion](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/abnahme-details/FIND.md?plain=1#L70-L198), [byteidentisches Archiv](../archiv/2026-12-09-ea52c776/abnahme-details/FIND.md). Vor Bearbeitung relevante verlinkte historische Befunde/Restrisiken vollständig lesen und mit HEAD sowie jüngeren Nachweisen abgleichen. Historische Texte und Status nicht als aktuellen Testbeleg interpretieren.
 
 <a id="find-04"></a>
 
 ### [ ] FIND-04 – Erweiterte Funktionen und Ergebnisaktionen (**P1**, TEILBELEGT)
+
+#### Verbindlicher Abnahmevertrag (aus zentralem Plan, unverändert)
+
+- **Abnahme:** Relevante Legacy-Verhaltensmatrix mit positiven,
+  negativen und kombinierten Fällen; GUI/A11y-Ergebnistext,
+  Fokus und Shortcut-Treue; kein Ersatzdialog.
+
+#### Technische Details und Nachweise
 
 > Vollständige ursprüngliche ID-Sektion: [Zeilen 2473–2540](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Testluecken-und-Abnahmeplan-5.2.md?plain=1#L2473-L2540). Historische Aussagen sind mit neueren Nachweisen und HEAD abzugleichen; "Dokumentkopf" verweist auf den archivierten Originalstand.
 
@@ -12,35 +22,11 @@
 
 **05.12.2026 – AUD-FIND-0004.** Statischer Neuabgleich auf `5295096829b2cca1af02d5cc1c6aed0020fd4ae3` belegt die ANSI-Verzeichnisgrenze des Originalbefehls Focus File. Unterlagen zum notwendigen GUI-Fall mit Unicode-Elternverzeichnis sind im Audit verlinkt.
 
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1627](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1627).
-
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1607](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1607).
-
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1605](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1605).
-
 **25.11.2026 – neuer Teilnachweis:** Vollregression `bf51d3a696bb3e6641ff9df5ded8053ef10bf836` 132/0/33; siehe QA-03 und Entwicklungsjournal J-20261125-33. Kein Abschluss dieser ID; bisherige offene Abnahmebedingungen bleiben bestehen.
-
-- [Historischer Eintrag: 25.11.2026 – Vollregression GREEN auf 8c136b618abe727e92243bd215941afb40bbdbb2: sauberer Quellstand; isolierter ShellClipboard Debug 50/50 und Release 50/5 …](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/abnahme-details/FIND.md?plain=1#L86) — vollständigen Wortlaut bei Bezug lesen.
 
 **25.11.2026 – Recycle-Restore Opt-in GREEN auf `1d278190`:** `--test-recycle-restore --debug/--release` je vier Fälle PASS (kurze Unicode-Datei, lange Unicode-Datei/-Verzeichnis, Legacy Find RecycleRestore), 411 UTF-16-Einheiten, 17,874/16,747 s (`manage-20261125-140706-101-2d215e.log`, `manage-20261125-140724-414-85c282.log`).
 
 Technische Maßnahmen: [AUD-FIND-0001](../Code-Audit-und-Massnahmenkatalog-5.2.md#aud-find-0001), [AUD-FIND-0002](../Code-Audit-und-Massnahmenkatalog-5.2.md#aud-find-0002), [AUD-FIND-0003](../Code-Audit-und-Massnahmenkatalog-5.2.md#aud-find-0003).
-
-- [Historischer Eintrag: 25.11.2026, verbleibender ShellClipboard-RED nach direkter IDataObject-Publikation (22279c58bd24a2af626d191fb0b22680a37b58dc): sauberer Windows-Checkout, m …](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/abnahme-details/FIND.md?plain=1#L92) — vollständigen Wortlaut bei Bezug lesen.
-
-- [Historischer Eintrag: 25.11.2026, erneuter Debug-ShellClipboard-RED auf produktgleichem Stand e4a1413be17caccde7535daeb92fac10c9f83b3f: uninstrumentiert 1 PASS/1 FAIL/8 nicht au …](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/abnahme-details/FIND.md?plain=1#L94) — vollständigen Wortlaut bei Bezug lesen.
-
-- [Historischer Eintrag: 25.11.2026, 02:52:46–03:09:42 CET: instrumentierte Vollregression RED 129 PASS / 1 FAIL / 35 SKIP; neuer F8-Fehler. Originaltranskript manage-20261125-0252 …](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/abnahme-details/FIND.md?plain=1#L96) — vollständigen Wortlaut bei Bezug lesen.
-
-- [Historischer Eintrag: 25.11.2026, instrumentierter Debug-ShellClipboard-Wiederholungslauf GREEN (10/10 PASS). Benutzerprotokoll: Fast-forward 625abf6→97a2750fa2ac5a6b4e09f3d6a62 …](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/abnahme-details/FIND.md?plain=1#L98) — vollständigen Wortlaut bei Bezug lesen.
-
-- [Historischer Eintrag: 25.11.2026, instrumentierter Debug-ShellClipboard-Lauf RED (0 PASS / 1 FAIL / 9 nicht ausgeführt). Fast-forward d1ab20b→625abf62e69043306ff4faa4c21164fe88a …](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/abnahme-details/FIND.md?plain=1#L100) — vollständigen Wortlaut bei Bezug lesen.
-
-- [Historischer Eintrag: 25.11.2026, Debug-ShellClipboard-Wiederholung RED (1 PASS / 1 FAIL / 8 nicht ausgeführt). Benutzerprotokoll: Fast-forward 33a7b97→d1ab20bc623c6a12f86e30dc0 …](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/abnahme-details/FIND.md?plain=1#L102) — vollständigen Wortlaut bei Bezug lesen.
-
-- [Historischer Eintrag: 25.11.2026, isolierter Debug-ShellClipboard-Gegenlauf GREEN (1/1). Benutzerprotokoll: Fast-forward 85d81c1→33a7b974b2bfc9fcd0925d985c1e62b4f2509f81 (kein s …](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/abnahme-details/FIND.md?plain=1#L104) — vollständigen Wortlaut bei Bezug lesen.
-
-- [Historischer Eintrag: 25.11.2026, 02:21:43–02:38:01 CET: Vollregression RED, 129 PASS / 1 FAIL / 35 SKIP. Sauberer HEAD 85d81c1c7fb21de2962668af718f6fa83cd4c989, manage.cmd --te …](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/abnahme-details/FIND.md?plain=1#L106) — vollständigen Wortlaut bei Bezug lesen.
 
 **25.11.2026, `51683c3`, Vollregression 110 PASS/0 FAIL/35 SKIP:** Legacy Find 74/74 inklusive UnicodeFindShortcut, ViewUnicode 10/10, keine überlebenden Prozesse; EFS/NearLimit/Restore-Opt-ins SKIP. Siehe J-20261125-06. Keine pauschale Schließung.
 

@@ -1,5 +1,7 @@
 # Auditdetail – AUD-FIND-0001
 
+> A12/3: 2 historische Verweiszeilen und 0 wortgleiche Mehrfachnachweise zusammengefasst. Vollständige ursprüngliche Reihenfolge und Linkziele: [Originalkarte](../archiv/2026-12-09-18435806/audit-details/AUD-FIND-0001.md) · [fester Quellstand](https://github.com/Fla77y/Salamander/blob/1843580624d305e4bcacda886956630e282da6c6/docs/maintenance/audit-details/AUD-FIND-0001.md). Aktuelle Verträge, Restrisiken und eigenständige Nachweise bleiben verbindlich; Archiv gezielt bei Bezug lesen. Keine Statusänderung.
+
 > Führender Status: [Auditindex](../Code-Audit-und-Massnahmenkatalog-5.2.md#aud-find-0001); [Gruppenindex](FIND.md#aud-find-0001); [Originalsektion](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/audit-details/FIND.md?plain=1#L7-L47), [byteidentisches Archiv](../archiv/2026-12-09-ea52c776/audit-details/FIND.md). Vor Bearbeitung relevante verlinkte historische Befunde/Restrisiken vollständig lesen und mit HEAD sowie jüngeren Nachweisen abgleichen. Historische Texte und Status nicht als aktuellen Testbeleg interpretieren.
 
 <a id="aud-find-0001"></a>
@@ -7,10 +9,6 @@
 ## AUD-FIND-0001 · Explizite Suchwurzel verliert ein abschließendes Leerzeichen
 
 > Vollständige ursprüngliche Karte: [Zeilen 448–474](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Code-Audit-und-Massnahmenkatalog-5.2.md?plain=1#L448-L474). Historische Zustände/Verifikationsgrenzen mit den jüngeren Fundstellen und HEAD abgleichen.
-
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1607](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1607).
-
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1605](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1605).
 
 | Merkmal | Wert |
 |---|---|

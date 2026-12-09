@@ -1,10 +1,23 @@
 # Abnahmedetail – MGMT-01
 
+> A12/3: Verbindliche Kriterien aus dem bisherigen zentralen Plan unten; 2 historische Verweiszeilen wurden in die [unveränderte Originalkarte](../archiv/2026-12-09-18435806/abnahme-details/MGMT-01.md) bzw. [deren festen Quellstand](https://github.com/Fla77y/Salamander/blob/1843580624d305e4bcacda886956630e282da6c6/docs/maintenance/abnahme-details/MGMT-01.md) ausgelagert. Alle ursprünglichen Linkziele, Belege und Reihenfolgen sind dort erhalten. Bei Bezug gezielt lesen; keine Statusänderung.
+
 > Führender Status: [Abnahmeplan](../Testluecken-und-Abnahmeplan-5.2.md#mgmt-01); [Gruppenindex](MGMT.md#mgmt-01); [Originalsektion](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/abnahme-details/MGMT.md?plain=1#L7-L48), [byteidentisches Archiv](../archiv/2026-12-09-ea52c776/abnahme-details/MGMT.md). Vor Bearbeitung relevante verlinkte historische Befunde/Restrisiken vollständig lesen und mit HEAD sowie jüngeren Nachweisen abgleichen. Historische Texte und Status nicht als aktuellen Testbeleg interpretieren.
 
 <a id="mgmt-01"></a>
 
 ### [ ] MGMT-01 – Gesamter Update-/Build-/Test-/Setup-Ablauf (**P1**, OFFEN)
+
+#### Verbindlicher Abnahmevertrag (aus zentralem Plan, unverändert)
+
+- **Fälle:** Autorisiert auf sauberem Test-Checkout
+  `manage.cmd --update --build --test-all --setup`; zusätzlich
+  `--build-clean`, Delta/Normal-Build und deren wiederholte Aufrufe.
+- **Abnahme:** Eindeutiger Commit vor/nach Update, korrekte Reihenfolge,
+  alle Outputs und Fehlercodes, keine nicht autorisierten Änderungen.
+  `--update` nur nach ausdrücklicher Zustimmung.
+
+#### Technische Details und Nachweise
 
 > Vollständige ursprüngliche ID-Sektion: [Zeilen 2043–2070](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Testluecken-und-Abnahmeplan-5.2.md?plain=1#L2043-L2070). Historische Aussagen sind mit neueren Nachweisen und HEAD abzugleichen; "Dokumentkopf" verweist auf den archivierten Originalstand.
 
@@ -13,10 +26,6 @@
 **25.11.2026, `ca11354`:** Build/Test/Setup GREEN; 24 Win32-SFX-Builds, elf Pakete je Modus, 33 SPLs und 39 Sidecars je Modus, exakte SFX-Allowlist und SHA-256, vier Distributionsartefakte PASS. Funktions-/VM-Abnahme und kompletter Win32-Solution-Build offen; siehe J-20261125-10. Keine pauschale Schließung.
 
 **25.11.2026, `eb41dcf`:** isolierter englischer Win32-SFX-Buildprobe GREEN, reguläre elfsprachige Build-/Paketintegration im Folgecommit vorbereitet, Windows-GREEN und Funktionsbaseline offen. Siehe J-20261125-09.
-
-- [Historischer Eintrag: 25.11.2026, lokaler Bestandsgegenlauf nach 1eb28c5 (kein separater HEAD-/Statusausdruck): git pull --ff-only origin bugfix/v5.2 meldet Already up to date; …](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/abnahme-details/MGMT.md?plain=1#L17) — vollständigen Wortlaut bei Bezug lesen.
-
-- [Historischer Eintrag: 25.11.2026, 01:22:46–01:25:50 CET, sauberer Windows-HEAD 5fb5196de4797d1b8404b3a9800d04b330690c9e: --build-delta --test --setup PASS, 00:03:03.891. Log man …](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/abnahme-details/MGMT.md?plain=1#L19) — vollständigen Wortlaut bei Bezug lesen.
 
 **25.11.2026, `51683c3`, Vollregression 110 PASS/0 FAIL/35 SKIP:** Vollregression 110/0/35 PASS; aktueller Build-/Setup-Paketgegenlauf noch offen. Siehe J-20261125-06. Keine pauschale Schließung.
 

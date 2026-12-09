@@ -1,16 +1,27 @@
 # Abnahmedetail – MGMT-02
 
+> A12/3: Verbindliche Kriterien aus dem bisherigen zentralen Plan unten; 1 historische Verweiszeilen wurden in die [unveränderte Originalkarte](../archiv/2026-12-09-18435806/abnahme-details/MGMT-02.md) bzw. [deren festen Quellstand](https://github.com/Fla77y/Salamander/blob/1843580624d305e4bcacda886956630e282da6c6/docs/maintenance/abnahme-details/MGMT-02.md) ausgelagert. Alle ursprünglichen Linkziele, Belege und Reihenfolgen sind dort erhalten. Bei Bezug gezielt lesen; keine Statusänderung.
+
 > Führender Status: [Abnahmeplan](../Testluecken-und-Abnahmeplan-5.2.md#mgmt-02); [Gruppenindex](MGMT.md#mgmt-02); [Originalsektion](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/abnahme-details/MGMT.md?plain=1#L49-L90), [byteidentisches Archiv](../archiv/2026-12-09-ea52c776/abnahme-details/MGMT.md). Vor Bearbeitung relevante verlinkte historische Befunde/Restrisiken vollständig lesen und mit HEAD sowie jüngeren Nachweisen abgleichen. Historische Texte und Status nicht als aktuellen Testbeleg interpretieren.
 
 <a id="mgmt-02"></a>
 
 ### [ ] MGMT-02 – Fehler- und Isolationsverhalten (**P1**, TEILBELEGT)
 
+#### Verbindlicher Abnahmevertrag (aus zentralem Plan, unverändert)
+
+- **Fälle:** Vorhandene Salamander-Instanz, gesperrter Desktop, fehlendes
+  MSVC/SDK, ungültige Parameter, fehlgeschlagener Worker, Unterbrechung,
+  abweichender SHA, verlorenes Plugin; Clipboard/Temp/Registry-Snapshot.
+- **Abnahme:** Nonzero-Exit, verständliche Diagnose, keine fremden Prozesse
+  beendet, keine unbeabsichtigte Löschung, kontrolliertes Cleanup und
+  keine gefälschten PASS-Meldungen.
+
+#### Technische Details und Nachweise
+
 > Vollständige ursprüngliche ID-Sektion: [Zeilen 2071–2095](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Testluecken-und-Abnahmeplan-5.2.md?plain=1#L2071-L2095). Historische Aussagen sind mit neueren Nachweisen und HEAD abzugleichen; "Dokumentkopf" verweist auf den archivierten Originalstand.
 
 **05.12.2026 – `72d870e5afce16b5d774a7bd57a9796711e7cdd1`.** Shared Win32-Volume-GUID statt administrativer Storage-CIM-Abfrage im Cross-Volume-Preflight und der isolierten GUI-Fixture. Vertrag RED → GREEN, regulärer rekursiver Preflight PASS, Session-Plan unverändert. Standard-TEMP-Startblockaden bleiben offen.
-
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1601](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1601).
 
 Technische Maßnahmen: [AUD-MGMT-0001](../Code-Audit-und-Massnahmenkatalog-5.2.md#aud-mgmt-0001).
 

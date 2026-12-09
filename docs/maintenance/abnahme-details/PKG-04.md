@@ -1,10 +1,23 @@
 # Abnahmedetail – PKG-04
 
+> A12/3: Verbindliche Kriterien aus dem bisherigen zentralen Plan unten; 1 historische Verweiszeilen wurden in die [unveränderte Originalkarte](../archiv/2026-12-09-18435806/abnahme-details/PKG-04.md) bzw. [deren festen Quellstand](https://github.com/Fla77y/Salamander/blob/1843580624d305e4bcacda886956630e282da6c6/docs/maintenance/abnahme-details/PKG-04.md) ausgelagert. Alle ursprünglichen Linkziele, Belege und Reihenfolgen sind dort erhalten. Bei Bezug gezielt lesen; keine Statusänderung.
+
 > Führender Status: [Abnahmeplan](../Testluecken-und-Abnahmeplan-5.2.md#pkg-04); [Gruppenindex](PKG.md#pkg-04); [Originalsektion](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/abnahme-details/PKG.md?plain=1#L295-L387), [byteidentisches Archiv](../archiv/2026-12-09-ea52c776/abnahme-details/PKG.md). Vor Bearbeitung relevante verlinkte historische Befunde/Restrisiken vollständig lesen und mit HEAD sowie jüngeren Nachweisen abgleichen. Historische Texte und Status nicht als aktuellen Testbeleg interpretieren.
 
 <a id="pkg-04"></a>
 
 ### [ ] PKG-04 – Saubere VM: Installer, Deinstallation, Upgrade (**P0**, TEILBELEGT)
+
+#### Verbindlicher Abnahmevertrag (aus zentralem Plan, unverändert)
+
+- **Fälle:** Separater frischer Snapshot; interaktive Installation,
+  Verknüpfungen, Start/F1/F3/Plugins, vollständige Deinstallation;
+  separater 5.0→5.2-Upgrade-/Rollback-Snapshot.
+- **Abnahme:** Programmdateien/Shortcuts bereinigt; Benutzerdaten und
+  fremde Installationen unberührt; alter Registry-Stand erhalten;
+  Protokoll, Screenshots, OS-Build, Datum, SHA, Hashes.
+
+#### Technische Details und Nachweise
 
 > Vollständige ursprüngliche ID-Sektion: [Zeilen 2389–2426](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Testluecken-und-Abnahmeplan-5.2.md?plain=1#L2389-L2426). Historische Aussagen sind mit neueren Nachweisen und HEAD abzugleichen; "Dokumentkopf" verweist auf den archivierten Originalstand.
 
@@ -25,8 +38,6 @@
 **25.11.2026 – Clean-VM-Funktionsabnahme PASS laut Nutzer:** korrigierter Paketstand im unmittelbar vorangegangenen Prüfschritt erfolgreich; siehe PKG-03/04 und J-20261125-35. Kein unabhängiger finaler Artefaktnachweis und keine pauschale Schließung.
 
 **25.11.2026 – Paket-Teilnachweis GREEN:** `manage.cmd --setup` auf `1b803c7d87f1d786ee210f93213ecf41df62a02a` erfolgreich; siehe PKG-02 und Journal J-20261125-34. Keine Schließung dieser ID; verbleibende Abnahmebedingungen unverändert.
-
-- [Historischer Eintrag: 25.11.2026 – echte Clean-VM-Abnahme RED (AUD-PKG-0001, P0; Nutzerbericht): Installationstest soweit erfolgreich, beim ersten Salamander-Start und der Plugi …](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/abnahme-details/PKG.md?plain=1#L317) — vollständigen Wortlaut bei Bezug lesen.
 
 Neue DLL-Paketierung und Erststartkorrektur siehe PKG-02. Clean-VM-Test mit korrigiertem Paket, RAR-Funktions- und Upgrade-/Rollback-Abnahme offen.
 

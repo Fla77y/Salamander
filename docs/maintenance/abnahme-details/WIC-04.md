@@ -1,19 +1,27 @@
 # Abnahmedetail – WIC-04
 
+> A12/3: Verbindliche Kriterien aus dem bisherigen zentralen Plan unten; 2 historische Verweiszeilen wurden in die [unveränderte Originalkarte](../archiv/2026-12-09-18435806/abnahme-details/WIC-04.md) bzw. [deren festen Quellstand](https://github.com/Fla77y/Salamander/blob/1843580624d305e4bcacda886956630e282da6c6/docs/maintenance/abnahme-details/WIC-04.md) ausgelagert. Alle ursprünglichen Linkziele, Belege und Reihenfolgen sind dort erhalten. Bei Bezug gezielt lesen; keine Statusänderung.
+
 > Führender Status: [Abnahmeplan](../Testluecken-und-Abnahmeplan-5.2.md#wic-04); [Gruppenindex](WIC.md#wic-04); [Originalsektion](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/abnahme-details/WIC.md?plain=1#L185-L220), [byteidentisches Archiv](../archiv/2026-12-09-ea52c776/abnahme-details/WIC.md). Vor Bearbeitung relevante verlinkte historische Befunde/Restrisiken vollständig lesen und mit HEAD sowie jüngeren Nachweisen abgleichen. Historische Texte und Status nicht als aktuellen Testbeleg interpretieren.
 
 <a id="wic-04"></a>
 
 ### [ ] WIC-04 – Mehrbilddateien und Animation (**P1**, VORBEREITET/BLOCKIERT)
 
+#### Verbindlicher Abnahmevertrag (aus zentralem Plan, unverändert)
+
+- **Fälle:** Animierte GIFs mit mehreren Frames/Farben/Delays und
+  Disposal, mehrseitige TIFFs, Navigation, invalid Frame, Quelle
+  unverändert, Anzeige im echten Viewer.
+- **Abnahme:** Erst konkreten Legacy-Verhaltensvertrag festhalten,
+  Funktion implementieren, dann echte GUI-Animation inkl.
+  Timing/Abbruch/Close testen. A0/A7-Konflikt nicht stillschweigend ausklammern.
+
+#### Technische Details und Nachweise
+
 > Vollständige ursprüngliche ID-Sektion: [Zeilen 2642–2661](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Testluecken-und-Abnahmeplan-5.2.md?plain=1#L2642-L2661). Historische Aussagen sind mit neueren Nachweisen und HEAD abzugleichen; "Dokumentkopf" verweist auf den archivierten Originalstand.
 
 **08.12.2026 – Unabhängige GIF-Messposition (AUD-PLUGIN-PICTVIEW-0007; IMPLEMENTED_UNVERIFIED).** Der vorhandene Fensterfall tastet bei der unveränderten automatischen Rot/Grün/Rot-Abfolge die Mitte des tatsächlich ein Pixel großen Bildrechtecks ab. Die Positionskorrektur deckt gerade und ungerade Fenstermaße ab. Native HWND-Ausführung ausstehend.
-
-> Historischer identischer Nachweis: [Originaljournal, Zeile 2528](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L2528).
-
-
-> Historischer identischer Nachweis: [Originaljournal, Zeile 2524](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L2524).
 
 - **Fälle:** Animierte GIFs mit mehreren Frames/Farben/Delays und
   Disposal, mehrseitige TIFFs, Navigation, invalid Frame, Quelle

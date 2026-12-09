@@ -1,10 +1,23 @@
 # Abnahmedetail – BUILD-01
 
+> A12/3: Verbindliche Kriterien aus dem bisherigen zentralen Plan unten; 4 historische Verweiszeilen wurden in die [unveränderte Originalkarte](../archiv/2026-12-09-18435806/abnahme-details/BUILD-01.md) bzw. [deren festen Quellstand](https://github.com/Fla77y/Salamander/blob/1843580624d305e4bcacda886956630e282da6c6/docs/maintenance/abnahme-details/BUILD-01.md) ausgelagert. Alle ursprünglichen Linkziele, Belege und Reihenfolgen sind dort erhalten. Bei Bezug gezielt lesen; keine Statusänderung.
+
 > Führender Status: [Abnahmeplan](../Testluecken-und-Abnahmeplan-5.2.md#build-01); [Gruppenindex](BUILD.md#build-01); [Originalsektion](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/abnahme-details/BUILD.md?plain=1#L7-L74), [byteidentisches Archiv](../archiv/2026-12-09-ea52c776/abnahme-details/BUILD.md). Vor Bearbeitung relevante verlinkte historische Befunde/Restrisiken vollständig lesen und mit HEAD sowie jüngeren Nachweisen abgleichen. Historische Texte und Status nicht als aktuellen Testbeleg interpretieren.
 
 <a id="build-01"></a>
 
 ### [ ] BUILD-01 – Komplette Vierfach-Buildmatrix (**P0**, TEILBELEGT)
+
+#### Verbindlicher Abnahmevertrag (aus zentralem Plan, unverändert)
+
+- **Fälle:** Clean-Checkout/Solution mit Win32/x64 × Debug/Release; alle
+  zugehörigen Projekte/Plugins/Ressourcen/Help; Warnungen als Fehler,
+  exakte Toolset-/SDK- und CRT-Abhängigkeiten protokollieren.
+- **Abnahme:** Vier erfolgreiche Builds auf **demselben SHA** mit
+  Binärinventar und Buildlogs, kein ausgelassenes Projekt. PR #14
+  erweitert die CI-Matrix, ist aber nicht gemergt/auf Ziel-SHA verifiziert.
+
+#### Technische Details und Nachweise
 
 > Vollständige ursprüngliche ID-Sektion: [Zeilen 1976–2017](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Testluecken-und-Abnahmeplan-5.2.md?plain=1#L1976-L2017). Historische Aussagen sind mit neueren Nachweisen und HEAD abzugleichen; "Dokumentkopf" verweist auf den archivierten Originalstand.
 
@@ -16,19 +29,11 @@
 
 **25.11.2026, `eb41dcf`:** isolierter englischer Win32-SFX-Buildprobe GREEN, reguläre elfsprachige Build-/Paketintegration im Folgecommit vorbereitet, Windows-GREEN und Funktionsbaseline offen. Siehe J-20261125-09.
 
-- [Historischer Eintrag: 25.11.2026, lokaler Bestandsgegenlauf nach 1eb28c5 (kein separater HEAD-/Statusausdruck): git pull --ff-only origin bugfix/v5.2 meldet Already up to date; …](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/abnahme-details/BUILD.md?plain=1#L19) — vollständigen Wortlaut bei Bezug lesen.
-
 **25.11.2026, `5fb5196`, Build/Test/Setup PASS:** Delta-Solution x64 Debug/Release und 32 HTML-Hilfen PASS; keine vollständige Win32-Solution-Matrix. Zip2Sfx in Standardmodi ohne Build.0, siehe PKG-02. Siehe J-20261125-07. Keine pauschale Schließung.
 
 **25.11.2026, `51683c3`, Vollregression 110 PASS/0 FAIL/35 SKIP:** WER-Core 4/4 und x64-Plugin-PE-Prüfungen 66/66 PASS; kein vollständiger Win32-Solution-Build. Siehe J-20261125-06. Keine pauschale Schließung.
 
 **25.11.2026, `8b9a31b`:** Delta-Solution Debug/Release x64, WER-Core Debug/Release x86/x64 4/4 und 66/66 x64-Plugin-ABI-Prüfungen PASS; kein kompletter Win32-Solution-Build. Gesamtregression 108/2/35, siehe QA-03.
-
-- [Historischer Eintrag: 24.11.2026, 23:30:53–23:33:48 CET, sauberer Windows-HEAD 3e083068fc0b660dc490f833f415400f89fea6c7: --build-delta --test PASS (00:01:35.632, Log manage-2026 …](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/abnahme-details/BUILD.md?plain=1#L27) — vollständigen Wortlaut bei Bezug lesen.
-
-- [Historischer Eintrag: 24.11.2026, 22:55:14–22:57:35 CET, sauberer tracked Windows-HEAD b43a219150df78ec9845e910bd116bdf6dae5e77: manage.cmd --build-clean --test teilweise PASS, …](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/abnahme-details/BUILD.md?plain=1#L29) — vollständigen Wortlaut bei Bezug lesen.
-
-- [Historischer Eintrag: 24.11.2026 – ausdrücklicher Nutzerauftrag (A0-Ausnahme ausschließlich für DemoMenu/DemoPlug, A1/A2/A4, UP-01/02/03, WIC-07): stabilen Referenzbranch baseli …](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/abnahme-details/BUILD.md?plain=1#L31) — vollständigen Wortlaut bei Bezug lesen.
 
 **24.11.2026, `28c18a48`, `--build-clean --test --setup` PASS, Log `manage-20261124-215448-380-d3341c.log`:** Realer Clean-Solution-Build Debug/Release x64, MSBuild 18.12.3, 34 HTML-Help-Projekte PASS. Win32-Solution-Matrix weiterhin offen (WER-Core-Builds separat).
 

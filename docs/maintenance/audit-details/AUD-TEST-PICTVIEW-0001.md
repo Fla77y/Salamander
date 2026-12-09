@@ -1,5 +1,7 @@
 # Auditdetail – AUD-TEST-PICTVIEW-0001
 
+> A12/3: 27 historische Verweiszeilen und 0 wortgleiche Mehrfachnachweise zusammengefasst. Vollständige ursprüngliche Reihenfolge und Linkziele: [Originalkarte](../archiv/2026-12-09-18435806/audit-details/AUD-TEST-PICTVIEW-0001.md) · [fester Quellstand](https://github.com/Fla77y/Salamander/blob/1843580624d305e4bcacda886956630e282da6c6/docs/maintenance/audit-details/AUD-TEST-PICTVIEW-0001.md). Aktuelle Verträge, Restrisiken und eigenständige Nachweise bleiben verbindlich; Archiv gezielt bei Bezug lesen. Keine Statusänderung.
+
 > Führender Status: [Auditindex](../Code-Audit-und-Massnahmenkatalog-5.2.md#aud-test-pictview-0001); [Gruppenindex](PLUGIN-PICTVIEW.md#aud-test-pictview-0001); [Originalsektion](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/audit-details/PLUGIN-PICTVIEW.md?plain=1#L7-L106), [byteidentisches Archiv](../archiv/2026-12-09-ea52c776/audit-details/PLUGIN-PICTVIEW.md). Vor Bearbeitung relevante verlinkte historische Befunde/Restrisiken vollständig lesen und mit HEAD sowie jüngeren Nachweisen abgleichen. Historische Texte und Status nicht als aktuellen Testbeleg interpretieren.
 
 <a id="aud-test-pictview-0001"></a>
@@ -10,61 +12,7 @@
 
 **08.12.2026 – Panel-F3 und Find-Titelvertrag korrigiert (FIND-04, WIC-02/07; IMPLEMENTED_UNVERIFIED).** Quellabgleich auf `29c4e86aa5c2fdfe4d8051df8890fefef995aa42` mit `WicNativeViewer.cpp::ViewerTitle`, `DisplaySource` und dem wiederhergestellten `IDS_TITLE`. Die frühere Gleichheit der gesamten Caption mit dem Pfad ist nach Wiederherstellung der Originalanzeige veraltet. Die Tests vergleichen jetzt das vollständige Pfadfeld einschließlich der Grenze zur erwarteten Rastergröße ordinal. PID, Fensterklasse, geladenes SPL, Quellbytes und Schließen bleiben Teil der Hostprüfung. Der Find-Fall verweigert mehrdeutige Fenster und prüft beim veralteten Treffer, dass überhaupt kein WIC-Fenster geöffnet wird. Konkurrierende Viewer und x86-Host bleiben offen. Windows-Ausführung zurückgestellt.
 
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1627](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1627).
-
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1589](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1589).
-
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1585](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1585).
-
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1581](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1581).
-
 **04.12.2026 – GUI-Session --check nach Fensterdiagnostik-Erweiterung GREEN (MGMT-03 / QA-03; A4/A8/A10). Nutzerkonsole: git pull --ff-only origin bugfix/v5.2 Already up to date; Remote-HEAD 97c988fd48ec77854175080cf454b58cb1742c68 geprüft, Treiberblob 823c9542277612ba3da4548c1c11197c82cc3d00 entspricht Adapter-Pin. --check meldet PASS für Ergebnisreporting, JSON-Zähler und Prozessidentitäten (synthetische PASS/FAIL/BLOCKED-Fälle beabsichtigt), live stdout/stderr inklusive Schlusszeilen und ursprünglichem Worker-Exitcode, LF/CRLF sowie fehlende/mehrdeutige Adapteranker, Adapter-Parsing und Matrix Renamer=124, 7-Zip=18, ZIP mutations=4. Lokaler HEAD und Exitcode nicht separat ausgegeben; kein eigener Windows-Lauf. --check startet keinen Salamander und kompiliert/erprobt die neue native Fensterdiagnose nicht; Release-Gesamtlauf und Diagnose im Fehlerfall weiterhin ausstehend. Nächster Schritt .\manage-gui-session.ps1 --test-all --release; Ziel 167 PASS / 0 FAIL / 19 erwartete BLOCKED / 1 Start; bei Fehler vollständiges Fallprotokoll mit GUI diagnostics. Kein Rebuild, keine Produkt-/Test-/Runneränderung, keine Gap-ID geschlossen.**
-
-- [Historischer Eintrag: 04.12.2026 – GUI-Fehlerdiagnostik beider Runner erweitert (MGMT-03 / QA-03; A4/A8/A10). Nutzer-Screenshot des Release-DotfileExtension-Fehlers zeigt beide …](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/audit-details/PLUGIN-PICTVIEW.md?plain=1#L23) — vollständigen Wortlaut bei Bezug lesen.
-
-- [Historischer Eintrag: 04.12.2026 – Release-Session DotfileExtension: Einzelprotokolle grenzen Fehler auf vorbereitenden Panelreset ein (MGMT-03 / QA-03; A4/A8/A10). Nutzer überm …](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/audit-details/PLUGIN-PICTVIEW.md?plain=1#L25) — vollständigen Wortlaut bei Bezug lesen.
-
-- [Historischer Eintrag: 04.12.2026 – GUI-Session --test-all --release: Renamer DotfileExtension / Hostzustand RED (MGMT-03 / QA-03 / UP-03 / AUD-TEST-PLUGIN-0001; A4/A8/A10). Nutz …](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/audit-details/PLUGIN-PICTVIEW.md?plain=1#L27) — vollständigen Wortlaut bei Bezug lesen.
-
-- [Historischer Eintrag: 04.12.2026 – GUI-Session: Gesamtlaufzeit in der Konsolenausgabe (A4/A10, MGMT-03 / QA-03). Nutzerauftrag: am Ende von manage-gui-session.ps1 die Gesamtlauf …](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/audit-details/PLUGIN-PICTVIEW.md?plain=1#L29) — vollständigen Wortlaut bei Bezug lesen.
-
-- [Historischer Eintrag: 04.12.2026 – GUI-Session --test-all --debug: alle ausführbaren Planplätze GREEN (A4/A8/A10; MGMT-03 / QA-03 / UP-03 / AUD-TEST-PLUGIN-0001). Nutzer-JSON SH …](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/audit-details/PLUGIN-PICTVIEW.md?plain=1#L31) — vollständigen Wortlaut bei Bezug lesen.
-
-- [Historischer Eintrag: 04.12.2026 – GUI-Session: Debug und gemeinsame Release-Regression GREEN; verbindliche Synchronisationspflicht (A4/A8/A10, MGMT-03 / QA-03 / UP-03 / AUD-TES …](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/audit-details/PLUGIN-PICTVIEW.md?plain=1#L33) — vollständigen Wortlaut bei Bezug lesen.
-
-- [Historischer Eintrag: 04.12.2026 – 7z-Session-Negativdialog: Release-Gegenlauf GREEN (UP-03 / MGMT-03 / QA-03 / AUD-TEST-PLUGIN-0001; A8/A10). Nutzerprotokoll SHA-256 22fc089c54 …](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/audit-details/PLUGIN-PICTVIEW.md?plain=1#L35) — vollständigen Wortlaut bei Bezug lesen.
-
-- [Historischer Eintrag: 04.12.2026 – Unicode-Archivnavigation bestätigt; 7z-Session-Negativdialog (UP-03 / MGMT-03 / QA-03 / AUD-TEST-PLUGIN-0001; A8/A10). Nutzerprotokoll SHA-256 …](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/audit-details/PLUGIN-PICTVIEW.md?plain=1#L37) — vollständigen Wortlaut bei Bezug lesen.
-
-- [Historischer Eintrag: 04.12.2026 – Unicode-Archiv: Textpfadnavigation aus dem Archivpanel (UP-03 / MGMT-03 / QA-03 / AUD-TEST-PLUGIN-0001; A0/A1/A8/A10). Nutzerprotokoll SHA-256 …](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/audit-details/PLUGIN-PICTVIEW.md?plain=1#L39) — vollständigen Wortlaut bei Bezug lesen.
-
-- [Historischer Eintrag: 04.12.2026 – ZIP-Replace-Sharing: Debug-Gegenlauf GREEN (AUD-TEST-PLUGIN-0001 / AUD-PLUGIN-ZIP-0001 / UP-03 / MGMT-03 / QA-03; A8/A10). Nutzerprotokoll SHA …](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/audit-details/PLUGIN-PICTVIEW.md?plain=1#L41) — vollständigen Wortlaut bei Bezug lesen.
-
-- [Historischer Eintrag: 04.12.2026 – ZIP-Replace-Sharing: Windows-Gegenlauf GREEN (AUD-TEST-PLUGIN-0001 / AUD-PLUGIN-ZIP-0001 / UP-03 / MGMT-03 / QA-03; A8/A10). Nutzerprotokoll S …](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/audit-details/PLUGIN-PICTVIEW.md?plain=1#L43) — vollständigen Wortlaut bei Bezug lesen.
-
-- [Historischer Eintrag: 04.12.2026 – ZIP-Replace-Sharing und GUI-Sitzung (AUD-TEST-PLUGIN-0001 / AUD-PLUGIN-ZIP-0001 / UP-03 / MGMT-03 / QA-03; A0/A8/A10). Nutzergegenlauf nach Fa …](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/audit-details/PLUGIN-PICTVIEW.md?plain=1#L45) — vollständigen Wortlaut bei Bezug lesen.
-
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1577](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1577).
-
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1573](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1573).
-
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1569](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1569).
-
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1565](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1565).
-
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1561](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1561).
-
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1557](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1557).
-
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1553](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1553).
-
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1549](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1549).
-
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1545](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1545).
-
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1541](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1541).
-
-> Historischer identischer Nachweis: [Originaljournal, Zeile 1537](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1537).
 
 **P2 · TEST_GAP · READY · STANDARD · A0/A1/A2/A6/A7/A8 · UP-02, FIND-04, WIC-02, WIC-07.** Schätzung 1–3 Tage. Unabhängige RED-Vorbereitung. Die ursprüngliche Teilaufgabe Panel-F3 ist auf `cc0b8abf` belegt. Das offene Risiko liegt in der Übertragung dieses Nachweises auf weitere Eintrittspfade.
 
