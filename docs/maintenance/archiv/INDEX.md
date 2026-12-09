@@ -156,3 +156,7 @@ Quell-HEAD `1843580624d305e4bcacda886956630e282da6c6`. 60 Originaldateien per id
 ## 09.12.2026 – Journalrotation nach PictView-Gegenläufen
 
 Ausgangsbranch `bugfix/v5.2`, HEAD `8d00d2dbe67ccaa13a2818dad006ff02721c51f6`. Vollständiges byteidentisches [Journal vor Rotation](2026-12-09-8d00d2db/Entwicklungsjournal.md), Originalpfad `docs/maintenance/Entwicklungsjournal.md`, Git-Blob `df6154413c047e329b07c8a41ff44fed40488bac`, 29499 Zeichen (UTF-16); [fester Quellstand](https://github.com/Fla77y/Salamander/blob/8d00d2dbe67ccaa13a2818dad006ff02721c51f6/docs/maintenance/Entwicklungsjournal.md). Nur die beiden abgeschlossenen PictView-Nachweise im aktiven Journal auf Anker, Kurzbefunde und Originalverweise reduziert; alle anderen Einträge unverändert erhalten.
+
+## 09.12.2026 – Journalrotation nach Find-Ursachendiagnose
+
+Ausgangsbranch `bugfix/v5.2`, HEAD `9e842b122de6790b44aa2966f8be16acbdb6bd78`. Vollständiges byteidentisches [Journal vor Rotation](2026-12-09-9e842b12/Entwicklungsjournal.md), Originalpfad `docs/maintenance/Entwicklungsjournal.md`, Git-Blob `6417e2b21337206f826812a726c0a9a1a60d1f6b`, 29839 Zeichen (UTF-16); [fester Quellstand](https://github.com/Fla77y/Salamander/blob/9e842b122de6790b44aa2966f8be16acbdb6bd78/docs/maintenance/Entwicklungsjournal.md). Drei abgeschlossene Diagnoseeinträge auf Anker, Kurzbefunde und Originalverweise reduziert; alle anderen Einträge unverändert erhalten.

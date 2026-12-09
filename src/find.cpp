@@ -1607,8 +1607,10 @@ static BOOL TestFileContent(DWORD sizeLow, DWORD sizeHigh,
             // links have zero file size; size of the target file must be obtained separately
             if (!isLink || SalGetFileSize(hFile, totalSize, err))
             {
-                HANDLE mFile = HANDLES(CreateFileMapping(hFile, NULL, PAGE_READONLY,
-                                                         0, 0, NULL));
+                // Mapping errors are reported through the Find log, not a
+                // blocking debug handle dialog. Successful handles stay tracked.
+                HANDLE mFile = HANDLES_Q(CreateFileMapping(hFile, NULL, PAGE_READONLY,
+                                                           0, 0, NULL));
                 if (mFile != NULL)
                 {
                     CQuadWord allocGran(AllocationGranularity, 0);
@@ -1632,9 +1634,9 @@ static BOOL TestFileContent(DWORD sizeLow, DWORD sizeHigh,
                             viewSize = (DWORD)(totalSize - mapFileOffset).Value;
 
                         // map the file view
-                        char* txt = (char*)HANDLES(MapViewOfFile(mFile, viewAccess,
-                                                                 mapFileOffset.HiDWord, mapFileOffset.LoDWord,
-                                                                 viewSize));
+                        char* txt = (char*)HANDLES_Q(MapViewOfFile(mFile, viewAccess,
+                                                                   mapFileOffset.HiDWord, mapFileOffset.LoDWord,
+                                                                   viewSize));
                         if (txt == NULL)
                         {
                             err = GetLastError();
