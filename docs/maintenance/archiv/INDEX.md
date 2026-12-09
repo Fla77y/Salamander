@@ -184,3 +184,7 @@ Ausgangsbranch `bugfix/v5.2`, HEAD `ea74ab446e10d092036683c9bd11da6e0da55299`. [
 ## 09.12.2026 – Journalrotation nach Environment-GREEN
 
 Ausgangsbranch `bugfix/v5.2`, HEAD `74ccad74afab14f0fd896b9320ed51b0d2087dcd`. [Byteidentisches Journal vor Rotation](2026-12-09-74ccad74/Entwicklungsjournal.md), Originalpfad `docs/maintenance/Entwicklungsjournal.md`, Git-Blob `04e75b6ac0199114a3a762fff34df119579ddbf8`, 29740 Zeichen (UTF-16); [Quellstand](https://github.com/Fla77y/Salamander/blob/74ccad74afab14f0fd896b9320ed51b0d2087dcd/docs/maintenance/Entwicklungsjournal.md). Abgeschlossenen RED-Eintrag auf Anker, Kurzbefund und Originalverweis reduziert; alle anderen Einträge erhalten.
+
+## 09.12.2026 – Journalrotation nach Struktur-GREEN
+
+Ausgangsbranch `bugfix/v5.2`, HEAD `3395b18e0b393688b3c96fceb5c753392511106d`. [Byteidentisches Journal vor Rotation](2026-12-09-3395b18e/Entwicklungsjournal.md), Originalpfad `docs/maintenance/Entwicklungsjournal.md`, Git-Blob `0014ecd06238eba405e4d9c5e5c62b041fee9490`, 29815 Zeichen (UTF-16); [Quellstand](https://github.com/Fla77y/Salamander/blob/3395b18e0b393688b3c96fceb5c753392511106d/docs/maintenance/Entwicklungsjournal.md). Abgeschlossenen Environment-GREEN-Nachweis auf Anker, Kurzbefund und Originalverweis reduziert; alle anderen Einträge erhalten.

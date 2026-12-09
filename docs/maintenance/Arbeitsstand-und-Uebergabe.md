@@ -29,7 +29,7 @@ A0–A12, AGENTS.md und Master-Prompt-C++.md unverändert und vollständig beach
 | Delta-Build Debug/Release x64 | `eaaf048886a809a6f78aabb6f03395fbbad927f0`, sauberer Quellcheckout, beide Delta-Builds GREEN, letzter Renamer-RED GREEN | kein Full-/Clean-Build/Paketnachweis; [Journal](Entwicklungsjournal.md#nachweis-2026-12-09-renamer-export-green) |
 | GUI SavedUnicodeCopyAttributes und SavedUnicodeCopySecurity | `f833e1d3fa58ef88def895394b9e5e9c22adb920`, Release und Debug je 2/2 GREEN, Exit 0, kein FAIL/SKIP | kleine reguläre Dateien; nicht gesamte rekursive/privilegierte ACL-, Owner-Recovery- oder Dateisystemmatrix |
 | GUI-Filter Release/Debug | Volltest `41ea5e74` je 15/18 PASS; gezielte sechs Gegenläufe auf `0bb29fe51bb6a38d4bf8b9b3ea16f2d90df48bbf` 6/6 PASS, kumulativ je 18/18 | Kein integrierter Volltest; positive/gemischte reguläre F5-Selektion und vollständige Legacy-/Worker-Parität nicht nachgewiesen; [Journal](Entwicklungsjournal.md#nachweis-2026-12-09-filter-gegenlauf) |
-| Dokumentationskonsolidierung | `a4798ea362f93075b17659624661955aebecc5ad`: Kontinuität und Gap-Tracker PASS; [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-09-a12-directory-streams) | Strukturprüfung, keine Produktabnahme; keine separaten numerischen Exitcodes |
+| Strukturprüfungen A10/A12 | `3395b18e0b393688b3c96fceb5c753392511106d`: Registry 163 Quellen, Kontinuität, 35 Gap-IDs, Session --check/--list PASS; [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-09-strukturpruefungen-green) | Environment-Session-Fälle erwartungsgemäß BLOCKED; keine GUI-Ausführung oder Produktabnahme |
 | Historische Vollregression | 07./08.12.2026, zweimal 528/0/0 (`7b201fba`, `199eb9d2`), je 494 nicht erhöhte GUI-Starts; [Nachweise](Entwicklungsjournal.md#nachweis-2026-12-08-volltest-ab) | frühere Produktstände, kein neuer Volltest; äußerer Exitcode nicht separat belegt |
 | Privilegiertes Archiv-Gate | 08.12., `424c2a9a`, 3/0/0 auf produkt-/testgleichem Stand zu `199eb9d2`; [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-08-volltest-ab) | kein Audit-SACL-Erhalt ohne zugewiesenes Privileg belegt; erneute Abnahme auf integriertem Stand offen |
 | GUI-Zuverlässigkeit A/B | Release `ce999990` RED (AfterPrelude 2 FAIL, Abbruch); danach Debug `0238a1a8` 6/6 PASS; [Nachweise und Entscheidung](Entwicklungsjournal.md#nachweis-2026-12-08-volltest-ab) | Release-Gegenlauf/Sentinel-Ursache offen; Nutzer hat Sonderdiagnose zurückgestellt |
@@ -40,28 +40,21 @@ Vollständige Nachweise einschließlich Logs, Hashes, Varianten, Assertions und 
 
 **Vorrang (A11):** Alle 17 ursprünglichen Manager-REDs gezielt GREEN: sechs Filter (36/36 kumulativ), acht Debug-PictView einschließlich separatem Find ViewPictView ([Nachweis](Entwicklungsjournal.md#nachweis-2026-12-09-pictview-green)), beide Find-Baselines ([Nachweis](Entwicklungsjournal.md#nachweis-2026-12-09-find-map-green)), Renamer Debug AdvancedClipboardExportOriginal auf `eaaf048886a809a6f78aabb6f03395fbbad927f0` ([Nachweis](Entwicklungsjournal.md#nachweis-2026-12-09-renamer-export-green)). Kein neuer integrierter Volltest; keine Gesamtfreigabe.
 
-**Nächster Schritt:** Environment-Reload Debug/Release x64 isoliert 2/2 GREEN auf `74ccad74afab14f0fd896b9320ed51b0d2087dcd` (ShellId-Testfehler korrigiert, beide Binärhashes unverändert, exakte Unicode-Namen/Werte vor/nach gezielter Environment-Nachricht, TEMP/TMP, PID-Ketten, Prozessende, Quellbytes und Clipboard PASS). [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-09-environment-green). Jetzt A10-/A12-Strukturprüfung, keine GUI-Wiederholung:
+**Nächster Schritt:** Environment-Reload Debug/Release x64 isoliert 2/2 GREEN auf `74ccad74` ([Nachweis](Entwicklungsjournal.md#nachweis-2026-12-09-environment-green)); Registry (163 Quellen), Kontinuität, Gap-Tracker (35 IDs), Session --check und Environment-Plan beider Varianten auf `3395b18e0b393688b3c96fceb5c753392511106d` PASS bzw. erwartungsgemäß BLOCKED. [Strukturnachweis](Entwicklungsjournal.md#nachweis-2026-12-09-strukturpruefungen-green). Kein aktiver RED aus den gezielten Gegenläufen. Jetzt integrierter Rebuild und Volltest einschließlich Paketierung wie beim ursprünglichen RED-Lauf. Alle Salamander-Instanzen zuvor regulär schließen, nicht erhöhte Konsole:
 
 ```powershell
 git pull --ff-only origin bugfix/v5.2
 if ($LASTEXITCODE -ne 0) { throw 'Fast-forward fehlgeschlagen' }
-foreach ($script in 'Test-TestRegistry.ps1','Test-DevelopmentContinuity.ps1','Test-TestGapTracker.ps1') {
-    pwsh -NoProfile -File (Join-Path '.\tools\release\tests' $script)
-    if ($LASTEXITCODE -ne 0) { throw "$script fehlgeschlagen" }
-}
-pwsh -NoProfile -File .\manage-gui-session.ps1 --check
-if ($LASTEXITCODE -ne 0) { throw 'Session-Adapterprüfung fehlgeschlagen' }
-pwsh -NoProfile -File .\manage-gui-session.ps1 --test-gui-environment-reload --debug --release --list
-if ($LASTEXITCODE -ne 0) { throw 'Session-Planprüfung fehlgeschlagen' }
+.\manage.cmd --build --test-all --setup
 ```
 
-Der Session-Plan muss den isolierten Fall je Variante als BLOCKED ausweisen. Danach integrierter Volltest (alle Salamander-Instanzen zuvor regulär schließen, nicht erhöhte Konsole) und separate Release-Gates. Reguläre Build-/Win32-/vollständige Reload-/Fehlerfallparität bleibt offen; Nachricht erfolgreich zugestellt und Verhalten vor/nach geprüft, kein separater interner Branch-Trace. Keine systemweite Änderung. Nutzerentscheidung 08.12. zu weiteren isolierten A/B-Serien bleibt bestehen. Weitere Worker-/Kollisions-/Metadaten-/Clipboard-, rekursive/privilegierte ACL-/Owner-Recovery-/EFS-/Dateisystemmatrix, Legacy-Parität und sämtliche separaten Release-Gates bleiben offen. Release NO-GO.
+Erwartet 583 Testplanplätze (vorher 581, zwei neue Environment-Fälle), tatsächlichen Plan und Ergebnisbericht prüfen. Bei RED gemäß A11 nur betroffene Fälle korrigieren/gegenprüfen. Die sechs separaten Gates bleiben verpflichtend; keine Freigabe aus Volltest/Setup allein. Reguläre Build-/Win32-/vollständige Reload-/Fehlerfallparität, weitere Worker-/Kollisions-/Metadaten-/Clipboard-, rekursive/privilegierte ACL-/Owner-Recovery-/EFS-/Dateisystemmatrix und Legacy-Parität offen. Nutzerentscheidung 08.12. zu isolierten A/B-Serien bleibt bestehen. Release NO-GO.
 
 **Weitere offene Arbeitsbereiche:** [Abnahmeplan](Testluecken-und-Abnahmeplan-5.2.md) und [Auditindex](Code-Audit-und-Massnahmenkatalog-5.2.md) führen sämtliche verbleibenden Aufgaben und Restrisiken. Die neuen Arbeitsstandsblöcke der Einzelkarten trennen belegte Teilfälle, verbleibende Grenzen und nächsten Prüfauftrag.
 
 - [UP-03](abnahme-details/UP-03.md): ZIP-/7z-Kollisionen nur im belegten x64-Umfang GREEN; offene W-Mutations-/Recovery-, fremde Dateisystem- und Sicherheitsgrenzen; insbesondere [7z-Restnachweise](audit-details/AUD-PLUGIN-7Z-0002.md) und [Renamer-Dateioperationen](audit-5.2/Renamer-Operationen.md).
 - Original-Find/SDK, PictView (13 registrierte Formate, echte Host-/WIC-, x86-/Legacy-Parität) und Renamer-Regeln/Undo gemäß zugehörigen Gap-/Auditkarten fortführen. Paketierung, Clean-Build, VM/Installer, Signing und abschließende Release-Gates bleiben offen. Nutzerentscheidung 03.12.: weitere VM-Versuche bis zur Produktkorrektur und Automatisierung zurückgestellt; keine Freigabe daraus ableiten.
-- **Nutzerentscheidung 08.12. (Clipboard):** sporadische Clipboard-Fehler bei regulären Folgetests beobachten statt weiterer isolierter Wiederholungsserien; produktive Arbeit fortsetzen. Release-A/B-RED und Sentinel-Ursache bleiben offen ([Originalentscheidung](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L2486)). Keine Wiederholungsserie ohne Ursachenanalyse; neuer konkreter Renamer-RED bleibt offen.
+- **Nutzerentscheidung 08.12. (Clipboard):** sporadische Clipboard-Fehler bei regulären Folgetests beobachten statt weiterer isolierter Wiederholungsserien; produktive Arbeit fortsetzen. Release-A/B-RED und Sentinel-Ursache bleiben offen ([Originalentscheidung](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L2486)). Keine Wiederholungsserie ohne Ursachenanalyse; konkreter Renamer-RED gezielt GREEN, weitere Stabilitätsnachweise offen.
 
 ## 5. Build, Tests, Sicherheitsvorkehrungen
 

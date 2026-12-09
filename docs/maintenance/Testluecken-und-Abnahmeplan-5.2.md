@@ -142,7 +142,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 
 ### [ ] MGMT-03 – Test-Registry gegen unbemerkte Auslassungen (**P2**, TEILBELEGT)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [MGMT-03](abnahme-details/MGMT-03.md#mgmt-03). Session-Adapterprüfung 09.12. PASS auf früherem Stand; neue Environment-Registrierung/Blob-Pin vorbereitet, --check/--list/Registry-Nachweis offen.
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [MGMT-03](abnahme-details/MGMT-03.md#mgmt-03). Registry (163 Quellen), Session --check und --list auf 3395b18e PASS; isolierter Environment-Fall je Variante erwartungsgemäß BLOCKED. Volltest/CI offen.
 
 ## 7. A5 – Release-7z/Setup/saubere VM
 
@@ -270,7 +270,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 
 ### [ ] QA-03 – Wiederholbarkeit, GUI-Flakiness und Ressourcen (**P1**, TEILBELEGT)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [QA-03](abnahme-details/QA-03.md#qa-03). 17/17 ursprüngliche REDs und 14/14 Renamer-Clipboard-Fälle kumulativ GREEN; Environment-Reload isoliert x64 Debug/Release 2/2 GREEN auf 74ccad74; reguläre Build-/Win32-Parität, Strukturprüfungen und integrierter Volltest offen.
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [QA-03](abnahme-details/QA-03.md#qa-03). 17/17 ursprüngliche REDs und 14/14 Renamer-Clipboard-Fälle kumulativ GREEN; Environment-Reload isoliert x64 Debug/Release 2/2 GREEN auf 74ccad74; Strukturprüfungen auf 3395b18e PASS; reguläre Build-/Win32-Parität und integrierter Volltest offen.
 
 <a id="qa-04"></a>
 

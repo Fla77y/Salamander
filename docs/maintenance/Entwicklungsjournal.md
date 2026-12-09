@@ -178,7 +178,11 @@ Wortgetreu aus dem rotierten Original wieder in den aktiven Nachweis aufgenommen
 
 <a id="nachweis-2026-12-09-environment-green"></a>
 
-**09.12.2026 – Environment-Reload GREEN (QA-03/MGMT-03).** Nutzertranskript, sauberer HEAD `74ccad74afab14f0fd896b9320ed51b0d2087dcd`, Log `manage-20261209-162758-552-2ef88b.log` / .results.json: 2 PASS, 0 FAIL, 0 SKIP, 16,820 s. Isolierte x64-Binärhashes identisch zum RED-Lauf (Release E89D091EFAF515A3A52D953BFD40B538C037EE1746F2E23A8F811ED55CD5F081, Debug A671199E5A3293A8E5154ACF954298A1555C276829AD57EAC2061A800E410CC1). Release PID 21004, Debug 11548, nicht erhöht; 2791/2830 ms GUI, je 6 Waits; Timing-IDs a193277f95734aa18c3bce54af803449 und cdb1a2241c954d6486659a28d93978a4. GUID-Profil/Reload-Option, frische Kindprozesse/PID-Ketten, ordinal exakte drei Namen/Werte vor/nach WM_SETTINGCHANGE, TEMP/TMP, Prozessende, Quellhash und Clipboard PASS. Fragezeichen Logdarstellung; kein interner Branch-Trace. 17/17 ursprüngliche REDs plus 2/2 Environment-Fälle gezielt GREEN. Nächste Strukturprüfungen/Session --check/--list: [Übergabe](Arbeitsstand-und-Uebergabe.md). Volltest, Win32/Regulärbuild-/Reload-Fehlerfallparität und Release-Gates offen. Keine Gap-Schließung, keine Code-/Teständerung, kein eigener Windows-/CI-Lauf. RED-Eintrag byteidentisch archiviert.
+**09.12.2026:** Environment-Reload Debug/Release x64 isoliert 2/2 GREEN auf 74ccad74; [Vollnachweis](archiv/2026-12-09-3395b18e/Entwicklungsjournal.md#nachweis-2026-12-09-environment-green).
+
+<a id="nachweis-2026-12-09-strukturpruefungen-green"></a>
+
+**09.12.2026 – Strukturprüfungen GREEN (MGMT-03/QA-03).** Nutzerprotokoll Fast-forward 74ccad74..3395b18e: Registry 163 Quellen/CLI/Drift/Ausschlüsse, Kontinuität, 35 stabile A0–A7 IDs/Negativprüfungen PASS. Session --check: Renamer-Helper, synthetische PASS/FAIL/BLOCKED-Berichte, JSON/PIDs, stdout/stderr/Exit, LF/CRLF-Anker, Renamer 124/7-Zip 25/ZIP 4 und Renamer-Planvarianten PASS. Environment --list Release/Debug zwei erwartete BLOCKED-Gruppen (isolierter Neustart), kein GUI-Lauf. Numerische Exits nicht separat ausgegeben; alle Prüfschritte erreicht. Kein Push-CI-Run sichtbar. Nächster Rebuild/Volltest/Setup: [Übergabe](Arbeitsstand-und-Uebergabe.md), erwartet 583 Planplätze, Bericht abwarten. Separate Gates/Win32 offen. Keine Gap-Schließung, keine Code-/Teständerung. Environment-Nachweis byteidentisch archiviert.
 
 ## Vorlage für zukünftige Einträge
 
