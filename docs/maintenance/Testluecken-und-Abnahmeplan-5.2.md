@@ -7,7 +7,7 @@
 
 ## 1. Zweck und Geltungsbereich
 
-Einzige maßgebliche Gap-Liste; alle 35 bestehenden IDs, Prioritäten und Checkboxen unverändert. Die nachstehende Liste enthält den übernommenen Status sowie die zentralen Abnahmebedingungen; vollständige fachliche Detailverträge, zusätzliche Fälle und Belege sind unter jeder ID verlinkt und verbindlich zu lesen, wenn die ID bearbeitet wird. Keine Abnahme aus einem Teilnachweis ableiten. A0–A12 in [Anforderungen.md](../../Anforderungen.md), [AGENTS.md](../../AGENTS.md) und [Release-Gates](../../tools/release/Release-5.2-Gates.md) gelten unverändert bzw. ergänzend.
+Einzige maßgebliche Gap-Liste; zweite A12-Konsolidierung: Jede Gap-ID hat eine direkt verlinkte Einzelkarte. Alte Themenpfade und ID-Anker bleiben als Gruppenindizes erreichbar. Historische Nachweislisten in den Originalen nur gezielt nachladen; neue Nachweise und Verträge in der betreffenden Einzelkarte pflegen, nicht im Gruppenindex. alle 35 bestehenden IDs, Prioritäten und Checkboxen unverändert. Die nachstehende Liste enthält den übernommenen Status sowie die zentralen Abnahmebedingungen; vollständige fachliche Detailverträge, zusätzliche Fälle und Belege sind unter jeder ID verlinkt und verbindlich zu lesen, wenn die ID bearbeitet wird. Keine Abnahme aus einem Teilnachweis ableiten. A0–A12 in [Anforderungen.md](../../Anforderungen.md), [AGENTS.md](../../AGENTS.md) und [Release-Gates](../../tools/release/Release-5.2-Gates.md) gelten unverändert bzw. ergänzend.
 
 Historische Ausgangsbasis, globale M0/M1-Arbeitsfortschritte und vollständige Nachweisketten: [Originalplan](archiv/2026-12-09-af4d0e1f/Testluecken-und-Abnahmeplan-5.2.md); [Journal](Entwicklungsjournal.md), [Übergabe](Arbeitsstand-und-Uebergabe.md), [Audit](Code-Audit-und-Massnahmenkatalog-5.2.md).
 
@@ -63,7 +63,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
   dokumentiert oder mit konkretem Defekt/Entscheidungsbedarf vermerkt.
   Beleg: Testfälle, Screenshots/Bedienprotokolle, Ausgangs- und Zielversion.
 
-**Verbindliche Details und Nachweise:** [A0-01](abnahme-details/A0.md#a0-01). Aktueller F5-/Worker-Gegenlauf siehe [Übergabe](Arbeitsstand-und-Uebergabe.md). Kein neuer Gap-Abschluss durch die Konsolidierung.
+**Verbindliche Details und Nachweise:** [A0-01](abnahme-details/A0-01.md#a0-01). Aktueller F5-/Worker-Gegenlauf siehe [Übergabe](Arbeitsstand-und-Uebergabe.md). Kein neuer Gap-Abschluss durch die Konsolidierung.
 
 ### [ ] A0-02 – Einstellungen, Upgrade und persistierte Daten (**P1**, TEILBELEGT)
 
@@ -73,7 +73,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 - **Abnahme:** Alle definierten Einstellungen identisch oder verlustfrei
   migriert, keine alte Registry überschrieben; VM-Nachweis je Scenario.
 
-**Verbindliche Details und Nachweise:** [A0-02](abnahme-details/A0.md#a0-02). Kein neuer Gap-Abschluss durch die Konsolidierung.
+**Verbindliche Details und Nachweise:** [A0-02](abnahme-details/A0-02.md#a0-02). Kein neuer Gap-Abschluss durch die Konsolidierung.
 
 ## 4. A1/A2 – Unicode und lange Pfade im gesamten Produkt
 
@@ -87,7 +87,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
   → SHA/Log`; jedes ausgelieferte Modul erscheint darin, nicht anwendbare
   Operationen begründet. Kein reiner Export-/ABI-Test als End-to-End-PASS.
 
-**Verbindliche Details und Nachweise:** [UP-01](abnahme-details/UP.md#up-01). Kein neuer Gap-Abschluss durch die Konsolidierung.
+**Verbindliche Details und Nachweise:** [UP-01](abnahme-details/UP-01.md#up-01). Kein neuer Gap-Abschluss durch die Konsolidierung.
 
 ### [ ] UP-02 – Unicode-Plugin-/SDK-Grenzen (**P0**, BLOCKIERT/TEILBELEGT)
 
@@ -99,7 +99,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
   für vollständige A1-Erfüllung ist eine kompatible Produktlösung plus
   positiver End-to-End-Test nötig. ABI- und Regressionstests ergänzen.
 
-**Verbindliche Details und Nachweise:** [UP-02](abnahme-details/UP.md#up-02). Kein neuer Gap-Abschluss durch die Konsolidierung.
+**Verbindliche Details und Nachweise:** [UP-02](abnahme-details/UP-02.md#up-02). Kein neuer Gap-Abschluss durch die Konsolidierung.
 
 ### [ ] UP-03 – Archive und externe/virtuelle Dateisysteme (**P0**, OFFEN)
 
@@ -111,7 +111,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
   keine Fehlzuordnung, keine ungefragte Zielüberschreibung; pro Plugin und
   Operation unabhängige reproduzierbare Protokolle. **Abhängig von:** UP-01.
 
-**Verbindliche Details und Nachweise:** [UP-03](abnahme-details/UP.md#up-03). Kein neuer Gap-Abschluss durch die Konsolidierung.
+**Verbindliche Details und Nachweise:** [UP-03](abnahme-details/UP-03.md#up-03). Kein neuer Gap-Abschluss durch die Konsolidierung.
 
 ### [ ] UP-04 – Kopieren/Bewegen über Volume- und Worker-Grenzen (**P0**, TEILBELEGT)
 
@@ -123,7 +123,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
   keine unfertigen Stagingdateien. Cross-Volume-Fall ist bis zum
   Produktnachweis **OFFEN**, nicht durch Same-Volume-F6 abgedeckt.
 
-**Verbindliche Details und Nachweise:** [UP-04](abnahme-details/UP.md#up-04). Aktueller F5-/Worker-Gegenlauf siehe [Übergabe](Arbeitsstand-und-Uebergabe.md). Kein neuer Gap-Abschluss durch die Konsolidierung.
+**Verbindliche Details und Nachweise:** [UP-04](abnahme-details/UP-04.md#up-04). Aktueller F5-/Worker-Gegenlauf siehe [Übergabe](Arbeitsstand-und-Uebergabe.md). Kein neuer Gap-Abschluss durch die Konsolidierung.
 
 ### [ ] UP-05 – UNC/SMB, Reparse Points und Pfadnormalisierung (**P1**, TEILBELEGT)
 
@@ -134,7 +134,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
   Wurzeln, bounded recursion, korrekte Fehlermeldungen/kein Hängen;
   echter SMB-Nachweis getrennt vom rein synthetischen UNC-Pfadtest.
 
-**Verbindliche Details und Nachweise:** [UP-05](abnahme-details/UP.md#up-05). Kein neuer Gap-Abschluss durch die Konsolidierung.
+**Verbindliche Details und Nachweise:** [UP-05](abnahme-details/UP-05.md#up-05). Kein neuer Gap-Abschluss durch die Konsolidierung.
 
 ### [ ] UP-06 – Shell, Zwischenablage, externe Programme, Dateiattribute (**P1**, OFFEN)
 
@@ -145,7 +145,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
   Shell/Editor ändert nie eine andere Datei; Originalbytes bei Fehlern
   unverändert. Vorhandene positive Einzeltests nicht doppelt zählen.
 
-**Verbindliche Details und Nachweise:** [UP-06](abnahme-details/UP.md#up-06). Aktueller F5-/Worker-Gegenlauf siehe [Übergabe](Arbeitsstand-und-Uebergabe.md). Kein neuer Gap-Abschluss durch die Konsolidierung.
+**Verbindliche Details und Nachweise:** [UP-06](abnahme-details/UP-06.md#up-06). Aktueller F5-/Worker-Gegenlauf siehe [Übergabe](Arbeitsstand-und-Uebergabe.md). Kein neuer Gap-Abschluss durch die Konsolidierung.
 
 ### [ ] UP-07 – Pfadgrenzwerte und Dateisystembedingungen (**P1**, TEILBELEGT)
 
@@ -156,7 +156,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
   Erwartung; bei unmöglicher Fixture dokumentierter Environment-Blocker.
   Der positive 32.700er-GUI-Navigationstest **ersetzt nicht** FIND-01.
 
-**Verbindliche Details und Nachweise:** [UP-07](abnahme-details/UP.md#up-07). Kein neuer Gap-Abschluss durch die Konsolidierung.
+**Verbindliche Details und Nachweise:** [UP-07](abnahme-details/UP-07.md#up-07). Kein neuer Gap-Abschluss durch die Konsolidierung.
 
 ## 5. A3 – Vollständiger Visual-Studio-2026-Build
 
@@ -169,7 +169,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
   Binärinventar und Buildlogs, kein ausgelassenes Projekt. PR #14
   erweitert die CI-Matrix, ist aber nicht gemergt/auf Ziel-SHA verifiziert.
 
-**Verbindliche Details und Nachweise:** [BUILD-01](abnahme-details/BUILD.md#build-01). Kein neuer Gap-Abschluss durch die Konsolidierung.
+**Verbindliche Details und Nachweise:** [BUILD-01](abnahme-details/BUILD-01.md#build-01). Kein neuer Gap-Abschluss durch die Konsolidierung.
 
 ### [ ] BUILD-02 – CI-Gates und reproduzierbare Artefakte (**P1**, OFFEN)
 
@@ -179,7 +179,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 - **Abnahme:** Vollständige Actions-Run-IDs/Logs zum identischen SHA;
   kein grüner Check von älterem Commit als Release-Freigabe ausgeben.
 
-**Verbindliche Details und Nachweise:** [BUILD-02](abnahme-details/BUILD.md#build-02). Kein neuer Gap-Abschluss durch die Konsolidierung.
+**Verbindliche Details und Nachweise:** [BUILD-02](abnahme-details/BUILD-02.md#build-02). Kein neuer Gap-Abschluss durch die Konsolidierung.
 
 ## 6. A4 – manage.cmd und Teststeuerung
 
@@ -192,7 +192,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
   alle Outputs und Fehlercodes, keine nicht autorisierten Änderungen.
   `--update` nur nach ausdrücklicher Zustimmung.
 
-**Verbindliche Details und Nachweise:** [MGMT-01](abnahme-details/MGMT.md#mgmt-01). Kein neuer Gap-Abschluss durch die Konsolidierung.
+**Verbindliche Details und Nachweise:** [MGMT-01](abnahme-details/MGMT-01.md#mgmt-01). Kein neuer Gap-Abschluss durch die Konsolidierung.
 
 ### [ ] MGMT-02 – Fehler- und Isolationsverhalten (**P1**, TEILBELEGT)
 
@@ -203,7 +203,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
   beendet, keine unbeabsichtigte Löschung, kontrolliertes Cleanup und
   keine gefälschten PASS-Meldungen.
 
-**Verbindliche Details und Nachweise:** [MGMT-02](abnahme-details/MGMT.md#mgmt-02). Kein neuer Gap-Abschluss durch die Konsolidierung.
+**Verbindliche Details und Nachweise:** [MGMT-02](abnahme-details/MGMT-02.md#mgmt-02). Kein neuer Gap-Abschluss durch die Konsolidierung.
 
 ### [ ] MGMT-03 – Test-Registry gegen unbemerkte Auslassungen (**P2**, TEILBELEGT)
 
@@ -214,7 +214,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
   fehlschlagen. Grundlage: `Expand-AutomatedTestActions` und
   `Invoke-IsolatedLegacyFind.ps1`.
 
-**Verbindliche Details und Nachweise:** [MGMT-03](abnahme-details/MGMT.md#mgmt-03). Aktueller F5-/Worker-Gegenlauf siehe [Übergabe](Arbeitsstand-und-Uebergabe.md). Kein neuer Gap-Abschluss durch die Konsolidierung.
+**Verbindliche Details und Nachweise:** [MGMT-03](abnahme-details/MGMT-03.md#mgmt-03). Aktueller F5-/Worker-Gegenlauf siehe [Übergabe](Arbeitsstand-und-Uebergabe.md). Kein neuer Gap-Abschluss durch die Konsolidierung.
 
 ## 7. A5 – Release-7z/Setup/saubere VM
 
@@ -229,7 +229,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
   scheiterte noch vor der Paketphase an einem synthetischen
   Verzeichnis-Fixture; echte Paketabnahme steht aus.
 
-**Verbindliche Details und Nachweise:** [PKG-01](abnahme-details/PKG.md#pkg-01). Kein neuer Gap-Abschluss durch die Konsolidierung.
+**Verbindliche Details und Nachweise:** [PKG-01](abnahme-details/PKG-01.md#pkg-01). Kein neuer Gap-Abschluss durch die Konsolidierung.
 
 ### [ ] PKG-02 – Allowlist, Abhängigkeiten, Lizenzdateien (**P0**, TEILBELEGT)
 
@@ -241,7 +241,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
   unabhängig geladenes GitHub-Release-Artefakt und SHA-256-Matching;
   kein Blindvertrauen in lokales `dist`.
 
-**Verbindliche Details und Nachweise:** [PKG-02](abnahme-details/PKG.md#pkg-02). Kein neuer Gap-Abschluss durch die Konsolidierung.
+**Verbindliche Details und Nachweise:** [PKG-02](abnahme-details/PKG-02.md#pkg-02). Kein neuer Gap-Abschluss durch die Konsolidierung.
 
 ### [ ] PKG-03 – Saubere Windows-11-VM: portable Variante (**P0**, TEILBELEGT)
 
@@ -252,7 +252,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 - **Abnahme:** Vollständiger protokollierter PASS auf **exakten finalen
   Artefakthashes**. Eine CI-Runner-VM mit Entwicklerwerkzeugen zählt nicht.
 
-**Verbindliche Details und Nachweise:** [PKG-03](abnahme-details/PKG.md#pkg-03). Kein neuer Gap-Abschluss durch die Konsolidierung.
+**Verbindliche Details und Nachweise:** [PKG-03](abnahme-details/PKG-03.md#pkg-03). Kein neuer Gap-Abschluss durch die Konsolidierung.
 
 ### [ ] PKG-04 – Saubere VM: Installer, Deinstallation, Upgrade (**P0**, TEILBELEGT)
 
@@ -263,7 +263,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
   fremde Installationen unberührt; alter Registry-Stand erhalten;
   Protokoll, Screenshots, OS-Build, Datum, SHA, Hashes.
 
-**Verbindliche Details und Nachweise:** [PKG-04](abnahme-details/PKG.md#pkg-04). Kein neuer Gap-Abschluss durch die Konsolidierung.
+**Verbindliche Details und Nachweise:** [PKG-04](abnahme-details/PKG-04.md#pkg-04). Kein neuer Gap-Abschluss durch die Konsolidierung.
 
 ### [ ] PKG-05 – Authenticode, rechtliche Freigabe, Public Artifact (**P0**, BLOCKIERT)
 
@@ -276,7 +276,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
   sauberes finales Release-Manifest. Produkt-/Rechtsentscheidung
   kann kein automatisierter Test ersetzen.
 
-**Verbindliche Details und Nachweise:** [PKG-05](abnahme-details/PKG.md#pkg-05). Kein neuer Gap-Abschluss durch die Konsolidierung.
+**Verbindliche Details und Nachweise:** [PKG-05](abnahme-details/PKG-05.md#pkg-05). Kein neuer Gap-Abschluss durch die Konsolidierung.
 
 ## 8. A6 – Originaler Strg+F-Suchdialog
 
@@ -288,7 +288,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
   findet exakt den Treffer; kein Ersatz durch reine Panel-Navigation;
   bei Umgebungsfehler dokumentierter BLOCKIERT-Status.
 
-**Verbindliche Details und Nachweise:** [FIND-01](abnahme-details/FIND.md#find-01). Kein neuer Gap-Abschluss durch die Konsolidierung.
+**Verbindliche Details und Nachweise:** [FIND-01](abnahme-details/FIND-01.md#find-01). Kein neuer Gap-Abschluss durch die Konsolidierung.
 
 ### [ ] FIND-02 – Positiver EFS-Fall (**P1**, TEILBELEGT)
 
@@ -298,7 +298,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 - **Abnahme:** Reale EFS-Fixture nachgewiesen, korrekte Suchtreffer und
   identische Bytes; fehlende EFS-Unterstützung nicht als PASS buchen.
 
-**Verbindliche Details und Nachweise:** [FIND-02](abnahme-details/FIND.md#find-02). Kein neuer Gap-Abschluss durch die Konsolidierung.
+**Verbindliche Details und Nachweise:** [FIND-02](abnahme-details/FIND-02.md#find-02). Kein neuer Gap-Abschluss durch die Konsolidierung.
 
 ### [ ] FIND-03 – Suche in Plugin-Dateisystemen (**P0**, OFFEN)
 
@@ -309,7 +309,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
   keine A1/A2-Verletzung und keine unbemerkte ANSI-Umdeutung.
   Plugin-Fähigkeiten je Modul vorher spezifizieren; **UP-01/UP-02**.
 
-**Verbindliche Details und Nachweise:** [FIND-03](abnahme-details/FIND.md#find-03). Kein neuer Gap-Abschluss durch die Konsolidierung.
+**Verbindliche Details und Nachweise:** [FIND-03](abnahme-details/FIND-03.md#find-03). Kein neuer Gap-Abschluss durch die Konsolidierung.
 
 ### [ ] FIND-04 – Erweiterte Funktionen und Ergebnisaktionen (**P1**, TEILBELEGT)
 
@@ -317,7 +317,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
   negativen und kombinierten Fällen; GUI/A11y-Ergebnistext,
   Fokus und Shortcut-Treue; kein Ersatzdialog.
 
-**Verbindliche Details und Nachweise:** [FIND-04](abnahme-details/FIND.md#find-04). Kein neuer Gap-Abschluss durch die Konsolidierung.
+**Verbindliche Details und Nachweise:** [FIND-04](abnahme-details/FIND-04.md#find-04). Kein neuer Gap-Abschluss durch die Konsolidierung.
 
 ### [ ] FIND-05 – Nebenläufigkeit und Fehlerpfade (**P2**, OFFEN)
 
@@ -327,7 +327,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 - **Abnahme:** Keine falsche Resultatszuordnung, kein Hänger,
   unbeschädigte Daten, aussagekräftiges Fehlerlog, sauberes Ende.
 
-**Verbindliche Details und Nachweise:** [FIND-05](abnahme-details/FIND.md#find-05). Kein neuer Gap-Abschluss durch die Konsolidierung.
+**Verbindliche Details und Nachweise:** [FIND-05](abnahme-details/FIND-05.md#find-05). Kein neuer Gap-Abschluss durch die Konsolidierung.
 
 ## 9. A7 – WIC-PictView-Plugin
 
@@ -343,7 +343,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
   korrigiert. JPEG XR/WMP darf auf einem Rechner ohne Codec
   **nicht** stillschweigend als bestanden gelten.
 
-**Verbindliche Details und Nachweise:** [WIC-01](abnahme-details/WIC.md#wic-01). Kein neuer Gap-Abschluss durch die Konsolidierung.
+**Verbindliche Details und Nachweise:** [WIC-01](abnahme-details/WIC-01.md#wic-01). Kein neuer Gap-Abschluss durch die Konsolidierung.
 
 ### [ ] WIC-02 – Echter F3-Host über mehrere Bildformate (**P0**, TEILBELEGT)
 
@@ -355,7 +355,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
   kein Modalfehler, keine fremden GUI-Prozesse beeinflusst.
   Opt-in, **nicht Bestandteil von `--test-all`**.
 
-**Verbindliche Details und Nachweise:** [WIC-02](abnahme-details/WIC.md#wic-02). Kein neuer Gap-Abschluss durch die Konsolidierung.
+**Verbindliche Details und Nachweise:** [WIC-02](abnahme-details/WIC-02.md#wic-02). Kein neuer Gap-Abschluss durch die Konsolidierung.
 
 ### [ ] WIC-03 – Thumbnail-Host und Lebenszyklus (**P1**, OFFEN)
 
@@ -367,7 +367,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
   Hänger, Leaks oder Änderung von Quelldateien.
   Native Decoder-Unit-Tests allein reichen nicht.
 
-**Verbindliche Details und Nachweise:** [WIC-03](abnahme-details/WIC.md#wic-03). Kein neuer Gap-Abschluss durch die Konsolidierung.
+**Verbindliche Details und Nachweise:** [WIC-03](abnahme-details/WIC-03.md#wic-03). Kein neuer Gap-Abschluss durch die Konsolidierung.
 
 ### [ ] WIC-04 – Mehrbilddateien und Animation (**P1**, VORBEREITET/BLOCKIERT)
 
@@ -378,7 +378,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
   Funktion implementieren, dann echte GUI-Animation inkl.
   Timing/Abbruch/Close testen. A0/A7-Konflikt nicht stillschweigend ausklammern.
 
-**Verbindliche Details und Nachweise:** [WIC-04](abnahme-details/WIC.md#wic-04). Kein neuer Gap-Abschluss durch die Konsolidierung.
+**Verbindliche Details und Nachweise:** [WIC-04](abnahme-details/WIC-04.md#wic-04). Kein neuer Gap-Abschluss durch die Konsolidierung.
 
 ### [ ] WIC-05 – Bildbearbeitung, Export, Zwischenablage (**P1**, TEILBELEGT)
 
@@ -390,7 +390,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
   reale Tastatur-/Menüaktionen zusätzlich zu nativen Tests.
   PR #14 erweitert native Exportfälle; GUI-Parität fehlt.
 
-**Verbindliche Details und Nachweise:** [WIC-05](abnahme-details/WIC.md#wic-05). Kein neuer Gap-Abschluss durch die Konsolidierung.
+**Verbindliche Details und Nachweise:** [WIC-05](abnahme-details/WIC-05.md#wic-05). Kein neuer Gap-Abschluss durch die Konsolidierung.
 
 ### [ ] WIC-06 – Historische PictView-Funktionen und Codec-Parität (**P0**, BLOCKIERT)
 
@@ -400,7 +400,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
   Funktionseinschränkungen; Veröffentlichung ohne Parität
   nicht mit „vollständig getestet“ gleichsetzen.
 
-**Verbindliche Details und Nachweise:** [WIC-06](abnahme-details/WIC.md#wic-06). Kein neuer Gap-Abschluss durch die Konsolidierung.
+**Verbindliche Details und Nachweise:** [WIC-06](abnahme-details/WIC-06.md#wic-06). Kein neuer Gap-Abschluss durch die Konsolidierung.
 
 ### [ ] WIC-07 – ANSI-Plugingrenze und Systemcodecs (**P0**, BLOCKIERT)
 
@@ -412,7 +412,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
   Ablehnung ist Datenintegrität, aber **keine** vollständige
   A1/A2-Unterstützung. System-Codec-Abhängigkeit dokumentiert.
 
-**Verbindliche Details und Nachweise:** [WIC-07](abnahme-details/WIC.md#wic-07). Kein neuer Gap-Abschluss durch die Konsolidierung.
+**Verbindliche Details und Nachweise:** [WIC-07](abnahme-details/WIC-07.md#wic-07). Kein neuer Gap-Abschluss durch die Konsolidierung.
 
 ## 10. Weitere übergreifende Nachweise
 
@@ -425,7 +425,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
   Änderungen, Stagingdateien bereinigt, genaue Fehlerursache
   und Regressionstest je entdecktem Defekt.
 
-**Verbindliche Details und Nachweise:** [QA-01](abnahme-details/QA.md#qa-01). Aktueller F5-/Worker-Gegenlauf siehe [Übergabe](Arbeitsstand-und-Uebergabe.md). Kein neuer Gap-Abschluss durch die Konsolidierung.
+**Verbindliche Details und Nachweise:** [QA-01](abnahme-details/QA-01.md#qa-01). Aktueller F5-/Worker-Gegenlauf siehe [Übergabe](Arbeitsstand-und-Uebergabe.md). Kein neuer Gap-Abschluss durch die Konsolidierung.
 
 ### [ ] QA-02 – Gemessene Branch-/Funktionsabdeckung (**P2**, OFFEN)
 
@@ -436,7 +436,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
   Pfaden, priorisierte kritische Zweige, dokumentierte
   Ausschlüsse (WinAPI-/GUI-Boundaries).
 
-**Verbindliche Details und Nachweise:** [QA-02](abnahme-details/QA.md#qa-02). Kein neuer Gap-Abschluss durch die Konsolidierung.
+**Verbindliche Details und Nachweise:** [QA-02](abnahme-details/QA-02.md#qa-02). Kein neuer Gap-Abschluss durch die Konsolidierung.
 
 ### [ ] QA-03 – Wiederholbarkeit, GUI-Flakiness und Ressourcen (**P1**, TEILBELEGT)
 
@@ -447,7 +447,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
   Timing-/Retry-Verhalten nicht allein durch längere Timeouts
   kaschieren. Fremde Prozesse nicht beenden.
 
-**Verbindliche Details und Nachweise:** [QA-03](abnahme-details/QA.md#qa-03). Aktueller F5-/Worker-Gegenlauf siehe [Übergabe](Arbeitsstand-und-Uebergabe.md). Kein neuer Gap-Abschluss durch die Konsolidierung.
+**Verbindliche Details und Nachweise:** [QA-03](abnahme-details/QA-03.md#qa-03). Aktueller F5-/Worker-Gegenlauf siehe [Übergabe](Arbeitsstand-und-Uebergabe.md). Kein neuer Gap-Abschluss durch die Konsolidierung.
 
 ### [ ] QA-04 – Umgebungs-/Locale-Matrix (**P1**, OFFEN)
 
@@ -457,7 +457,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 - **Abnahme:** Abweichende Ergebnisse je Umgebung erfasst;
   korrekte UI-Bedienung und Sicherheitsverträge.
 
-**Verbindliche Details und Nachweise:** [QA-04](abnahme-details/QA.md#qa-04). Kein neuer Gap-Abschluss durch die Konsolidierung.
+**Verbindliche Details und Nachweise:** [QA-04](abnahme-details/QA-04.md#qa-04). Kein neuer Gap-Abschluss durch die Konsolidierung.
 
 ## 11. Arbeitsreihenfolge und Meilensteine
 

@@ -27,12 +27,7 @@ This document records **work in progress**, not feature completion.
 
 ## First completed foundation
 
-- `src/common/legacy_find_utf16_identity.h`: validated, owned UTF-16 directory and result name without code-page conversion; rejects invalid components and overlong full paths.
-- `CFoundFilesData::UnicodeIdentity`: optional identity populated **only from a future Win32 W record**; legacy ANSI results do not gain an invented identity.
-- `tools/tests/legacy_find_utf16_identity.cpp`: stand-alone Unicode, long-path, invalid component and boundary cases.
-- `tools/release/tests/Test-LegacyFind-UiContract.ps1`: source-level preservation check for original controls and features; both tests are called from `manage.cmd --test-all`.
-
-**Not complete:** The original dialog is not yet the default Ctrl+F UI. The search worker, editable `Look in` field, result rendering and result actions are still ANSI-based. Reverting the Ctrl+F route at this stage would lose Unicode functionality, so it is deliberately postponed. The new result identity has no effect until the W enumerator and W result actions consume it.
+The early migration snapshot is preserved [verbatim](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/Legacy-Find-UTF16-Migration.md?plain=1#L28-L36), including the former ANSI-only limitations and the staged identity foundation. **Those statements are historical, not the current state.** Static source inspection at `ea52c776849d7b0ebe77faa4578ee34873badfc2`: `CFilesWindow::FindFile(bool unicodeDialog)` in [fileswn5.cpp](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/src/fileswn5.cpp) calls `OpenFindDialog(owner, wideRoot)` for the regular disk route when `unicodeDialog` is false; the separate Unicode dialog is not substituted for that route. `src/find.cpp` also contains W enumeration calls. This is a source observation, not new runtime acceptance or a claim that every search action is migrated.
 
 ## Required release-gating acceptance tests
 
@@ -47,4 +42,6 @@ Until every acceptance test passes, requirement 6 must remain **open**.
 
 ## Current follow-up and historical migration
 
-The complete original (including runtime characterization, all previous RED/GREEN observations, alias-safe identity details and remaining cases) is preserved [verbatim](archiv/2026-12-09-af4d0e1f/Legacy-Find-UTF16-Migration.md). For actual outstanding acceptance see [FIND details](abnahme-details/FIND.md), [UP details](abnahme-details/UP.md), and [Find audit](audit-details/FIND.md); reconcile with current HEAD before editing. Original UI, paths, advanced search and independent verification contracts are unchanged.
+The complete original (including runtime characterization, all previous RED/GREEN observations, alias-safe identity details and remaining cases) is preserved [verbatim](archiv/2026-12-09-af4d0e1f/Legacy-Find-UTF16-Migration.md). For actual outstanding acceptance see the [FIND card index](abnahme-details/FIND.md), [UP card index](abnahme-details/UP.md) and [Find audit card index](audit-details/FIND.md); open only the relevant ID cards and reconcile with current HEAD before editing. Original UI, paths, advanced search and independent verification contracts are unchanged.
+
+Stage-two source snapshot: [byte-identical archive](archiv/2026-12-09-ea52c776/Legacy-Find-UTF16-Migration.md).
