@@ -220,7 +220,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 
 ### [ ] WIC-02 – Echter F3-Host über mehrere Bildformate (**P0**, TEILBELEGT)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [WIC-02](abnahme-details/WIC-02.md#wic-02). Volltest a67c3589: 14 Host-/Plugin-REDs vor F3 wegen Fokus; gezielte Treiberkorrektur, Gegenlauf offen. Frühere RTC-Korrektur nicht widerlegt.
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [WIC-02](abnahme-details/WIC-02.md#wic-02). Volltest a67c3589: 14 Fokus-REDs, gezielt 14/14 GREEN auf 7c88f549; Ausgangsfokus Edit in allen Fällen bestätigt. Testisolation/integrierter GREEN offen.
 
 <a id="wic-03"></a>
 
@@ -270,7 +270,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 
 ### [ ] QA-03 – Wiederholbarkeit, GUI-Flakiness und Ressourcen (**P1**, TEILBELEGT)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [QA-03](abnahme-details/QA-03.md#qa-03). Volltest a67c3589 569/14/0; neue REDs gemeinsamer PictView-Fokuspfad vor F3. Testisolation/definierte GUI-Ausgangszustände gezielt prüfen; Ursache einer Inter-Test-Abhängigkeit noch unbewiesen. Environment/Find/Filter/Renamer im Volltest PASS.
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [QA-03](abnahme-details/QA-03.md#qa-03). Volltest a67c3589 569/14/0; 14/14 Fokus-REDs gezielt GREEN auf 7c88f549. Persistenter Command Line Focused als konkrete mögliche Zustandsquelle identifiziert; verursachender Schreibvorgang und vollständige Testisolation offen. Environment/Find/Filter/Renamer im Volltest PASS.
 
 <a id="qa-04"></a>
 

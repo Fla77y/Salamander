@@ -38,22 +38,30 @@ Vollständige Nachweise einschließlich Logs, Hashes, Varianten, Assertions und 
 
 ## 4. Aktive Fehler und nächste konkrete Arbeit
 
-**Vorrang (A11):** Volltest auf `a67c3589726a786dc885269a776dfb79ceed5720`: 569 PASS, 14 FAIL, 0 SKIP von 583. Alle früheren fachlichen REDs außer den jetzt vor F3 abgebrochenen Hostplätzen im integrierten Lauf GREEN, beide UnicodeLongPath-Hostfälle und Environment-Fälle PASS. Alle 14 neuen REDs identisch in Test-PictView-Host.ps1:774: nicht erwarteter Fokus, controlId=1001 im eigenen Prozess, kein F3 gesendet. Kein erneuter RTC-Fehler belegt. Testtreiber nutzt normale Konfiguration und erwartete unzutreffend, dass WM_ACTIVATE EditMode verlässt; Produkt erhält EditMode absichtlich. Exakte vorausgehende Zustandsursache noch nicht bewiesen. Fehlende abgesicherte Fokusnormalisierung analog vorhandenem LongPaths-Treiber ergänzt, fachliche Assertions/Produkt unverändert. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-09-volltest-fokus-red).
+**Vorrang (A11):** Volltest `a67c3589` 569/14/0 von 583; alle 14 Fokus-REDs gezielt GREEN auf `7c88f5494c1fea4ae5f34ca0ceb4a6a917ee79f2`. In jedem Hostlauf controlId=1001, Klasse Edit, abgesicherter einmaliger Escape, anschließend echter F3/Viewer/Quellbytes PASS; beide Plugin-Manager mit 33 SPL und UnRAR PASS. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-09-pictview-fokus-green). Kein integrierter GREEN.
 
-**Nächster Schritt:** Nur 14 betroffene Slots, auf frisch gebautem x64-Stand des Volltests; kein Rebuild nötig, keine erneute Volltestserie. Alle Salamander-Instanzen regulär schließen, nicht erhöhte Konsole:
+**Nächster Schritt:** Testisolation (QA-03) vor weiterem Volltest. Nachgewiesene Fokusnormalisierung ist kein Nachweis der Zustandsunabhängigkeit. `src/mainwnd2.cpp:384–385,2057–2058,3686–3687,3870–3873`: Produkt speichert Command Line Focused und stellt EditMode beim Start wieder her. Regulärer PictView-Host und PluginLoadSmokeOnly verwenden dasselbe persistente Profil. Konkrete frühere Schreibquelle noch unbewiesen. Zunächst lesender Snapshot ausschließlich der beiden Fokuswerte, anschließend gezielte Struktur-/Vertragsprüfungen, keine erneute GUI-Serie:
 
 ```powershell
 git pull --ff-only origin bugfix/v5.2
 if ($LASTEXITCODE -ne 0) { throw 'Fast-forward fehlgeschlagen' }
-foreach ($config in '--release','--debug') {
-    foreach ($action in '--test-plugin-load','--test-pictview-host') {
-        .\manage.cmd $action $config
-        if ($LASTEXITCODE -ne 0) { throw "$config $action fehlgeschlagen" }
-    }
+$key = 'HKCU:\Software\Open Salamander\5.2\Configuration'
+if (Test-Path -LiteralPath $key) {
+    Get-ItemProperty -LiteralPath $key |
+        Select-Object 'Command Line','Command Line Focused' |
+        Format-List
+} else { Write-Host '5.2 configuration key absent' }
+foreach ($script in 'Test-PictView-Management.ps1','Test-TestRegistry.ps1','Test-DevelopmentContinuity.ps1','Test-TestGapTracker.ps1') {
+    pwsh -NoProfile -File (Join-Path '.\tools\release\tests' $script)
+    if ($LASTEXITCODE -ne 0) { throw "$script fehlgeschlagen" }
 }
+pwsh -NoProfile -File .\manage-gui-session.ps1 --check
+if ($LASTEXITCODE -ne 0) { throw 'Session-Adapterprüfung fehlgeschlagen' }
+pwsh -NoProfile -File .\manage-gui-session.ps1 --test-plugin-load --test-pictview-host --debug --release --list
+if ($LASTEXITCODE -ne 0) { throw 'Session-Planprüfung fehlgeschlagen' }
 ```
 
-Danach gezielter PictView-Management-Vertrag, Registry, Session --check/--list und Strukturprüfungen; Session-Runner blockiert separate Hostgruppe weiterhin ausdrücklich. Bei GREEN gezielte Reihenfolge-/Ausgangszustandsdiagnose (QA-03): reproduzierbare unabhängige Fixtures/Profile, kontrollierte Fokusvarianten, Vor-/Nachzustand und Cleanup verifizieren, keine pauschalen Wiederholungen oder längeren Timeouts. Nutzerkritik an potenziellen Testabhängigkeiten ausdrücklich berücksichtigen; nicht als bewiesene konkrete Inter-Test-Kausalität darstellen. Volltest/Setup, sechs separate Gates, reguläre Build-/Win32-/Reload-Fehlerfallparität, weitere Worker-/Kollisions-/Metadaten-/Clipboard-, rekursive/privilegierte ACL-/Owner-Recovery-/EFS-/Dateisystemmatrix und Legacy-Parität offen. Release NO-GO.
+Danach gezielte Isolation untersuchen: produktive Profile weder überschreiben noch zurücksetzen; GUID-Testprofile für instrumentierte Läufe bzw. getrenntes Benutzerprofil/VM für unveränderte Produktionsbinärnachweise; definierter Startzustand, Vor-/Nachzustand, tatsächliches Prozessende und Cleanup als unabhängige Verträge. Identifizierte mögliche Lecks gezielt belegen, keine anderen Tests ohne RED ändern; A/B nur mit kontrolliertem Faktor, keine bloße Wiederholung. Session-Runner bleibt vertragsgemäß ein Host je Variante, separate Hostgruppen BLOCKED. Sechs separate Gates, Volltest/Setup, reguläre Build-/Win32-/Reload-Fehlerfallparität, weitere Worker-/Kollisions-/Metadaten-/Clipboard-, rekursive/privilegierte ACL-/Owner-Recovery-/EFS-/Dateisystemmatrix und Legacy-Parität offen. Nutzerentscheidung 08.12. zu Clipboard-Serien bleibt bestehen. Release NO-GO.
 
 **Weitere offene Arbeitsbereiche:** [Abnahmeplan](Testluecken-und-Abnahmeplan-5.2.md) und [Auditindex](Code-Audit-und-Massnahmenkatalog-5.2.md) führen sämtliche verbleibenden Aufgaben und Restrisiken. Die neuen Arbeitsstandsblöcke der Einzelkarten trennen belegte Teilfälle, verbleibende Grenzen und nächsten Prüfauftrag.
 

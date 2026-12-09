@@ -192,3 +192,7 @@ Ausgangsbranch `bugfix/v5.2`, HEAD `3395b18e0b393688b3c96fceb5c753392511106d`. [
 ## 09.12.2026 – Journalrotation nach erneutem Volltest-RED
 
 Ausgangsbranch `bugfix/v5.2`, HEAD `a67c3589726a786dc885269a776dfb79ceed5720`. [Byteidentisches Journal vor Rotation](2026-12-09-a67c3589/Entwicklungsjournal.md), Originalpfad `docs/maintenance/Entwicklungsjournal.md`, Git-Blob `73c39d629421347c71779facdc85194c08b272cb`, 29724 Zeichen (UTF-16); [Quellstand](https://github.com/Fla77y/Salamander/blob/a67c3589726a786dc885269a776dfb79ceed5720/docs/maintenance/Entwicklungsjournal.md). Früheren Volltest-RED und Struktur-GREEN auf Anker, Kurzbefund und Originalverweis reduziert; alle anderen Einträge erhalten.
+
+## 09.12.2026 – Journalrotation nach PictView-Fokus-GREEN
+
+Ausgangsbranch `bugfix/v5.2`, HEAD `7c88f5494c1fea4ae5f34ca0ceb4a6a917ee79f2`. [Byteidentisches Journal vor Rotation](2026-12-09-7c88f549/Entwicklungsjournal.md), Originalpfad `docs/maintenance/Entwicklungsjournal.md`, Git-Blob `3ba8516f959fbe55222766fe3567586bfe1984dc`, 29132 Zeichen (UTF-16); [Quellstand](https://github.com/Fla77y/Salamander/blob/7c88f5494c1fea4ae5f34ca0ceb4a6a917ee79f2/docs/maintenance/Entwicklungsjournal.md). Vorherigen Volltest-RED auf Anker, Kurzbefund und Originalverweis reduziert; alle anderen Einträge erhalten.
