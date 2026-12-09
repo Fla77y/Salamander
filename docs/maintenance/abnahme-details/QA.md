@@ -6,6 +6,8 @@
 
 ### [ ] QA-01 – Fehler-/Abbruch- und Sicherheitsmatrix (**P0**, OFFEN)
 
+> 09.12.2026: DirectoryStreams Release isoliert GREEN, 6/18 Filterfälle belegt; Status/Abnahmekriterien unverändert. [Journalnachweis](../Entwicklungsjournal.md#nachweis-2026-12-09-directory-streams-green).
+
 > Vollständige ursprüngliche ID-Sektion: [Zeilen 2754–2869](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Testluecken-und-Abnahmeplan-5.2.md?plain=1#L2754-L2869). Historische Aussagen sind mit neueren Nachweisen und HEAD abzugleichen; "Dokumentkopf" verweist auf den archivierten Originalstand.
 
 **08.12.2026 – F5-Teilmaßnahme Zielcontainment:** siehe Dokumentkopf, native und Realhost-Regression implementiert, nicht ausgeführt; Status bleibt offen/teilbelegt.
@@ -450,6 +452,8 @@ Technische Maßnahmen: [AUD-TEST-PLUGIN-0001](../Code-Audit-und-Massnahmenkatalo
 <a id="qa-03"></a>
 
 ### [ ] QA-03 – Wiederholbarkeit, GUI-Flakiness und Ressourcen (**P1**, TEILBELEGT)
+
+> 09.12.2026: DirectoryStreams Release isoliert GREEN, 6/18 Filterfälle belegt; Status/Abnahmekriterien unverändert. [Journalnachweis](../Entwicklungsjournal.md#nachweis-2026-12-09-directory-streams-green).
 
 > Vollständige ursprüngliche ID-Sektion: [Zeilen 2878–3142](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Testluecken-und-Abnahmeplan-5.2.md?plain=1#L2878-L3142). Historische Aussagen sind mit neueren Nachweisen und HEAD abzugleichen; "Dokumentkopf" verweist auf den archivierten Originalstand.
 

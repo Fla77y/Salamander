@@ -35,24 +35,41 @@
 | Standardregression `manage.cmd --test` | `600f71a11b777ef91b9c14b90123f61dca1c84f5`, 99/99 Planplätze GREEN (09.12.), Worker-I/O-DACL mit unverändertem Test GREEN; kein separat ausgegebener numerischer Manager-Exit | keine vollständige GUI-/Privilegien-/Dateisystemmatrix |
 | Delta-Build Debug/Release x64 | `ecf8be78f368df018f021a5c076b5ded71885fe4`, GREEN, später expliziter Exit 0 bestätigt | kein Full-/Clean-Build oder Paketnachweis |
 | GUI SavedUnicodeCopyAttributes und SavedUnicodeCopySecurity | `f833e1d3fa58ef88def895394b9e5e9c22adb920`, Release und Debug je 2/2 GREEN, Exit 0, kein FAIL/SKIP | kleine reguläre Dateien; nicht gesamte rekursive/privilegierte ACL-, Owner-Recovery- oder Dateisystemmatrix |
-| GUI-Filter Release | KeepEmpty, SkipEmpty, PreserveTime, Attributes PASS; IgnoreAds-Fixture RED→GREEN (isoliert); DirectoryStreams RED, Korrektur unverified | 5/18 vollständig belegt; DirectoryStreams scheitert an PowerShell-Streaminventarisierung, zwölf weitere Fälle nicht ausgeführt; kein Produktfehler nachgewiesen |
+| GUI-Filter Release | KeepEmpty, SkipEmpty, PreserveTime, Attributes, IgnoreAds und DirectoryStreams GREEN; beide ADS-Fixturefehler RED→GREEN | 6/18 vollständig belegt; zwölf weitere Fälle nicht ausgeführt; [Journalnachweis](Entwicklungsjournal.md#nachweis-2026-12-09-directory-streams-green) |
 | Historische Vollregression | 04.12.2026, 458/0/0 (historischer Quellstand) | keine Freigabe für heutige SHA |
 
 Vollständige Nachweise einschließlich Logs, Hashes, Varianten, Assertions und Restrisiken: [Journal](Entwicklungsjournal.md). Historische Zwischenstände: [Archivindex](archiv/INDEX.md).
 
 ## 4. Aktive Fehler und nächste konkrete Arbeit
 
-**Vorrang (A11):** AUD-WORKER-0003/0005 / A0-01 / UP-04 / UP-06 / QA-01 / QA-03 / MGMT-03. CopyAttrs, CopySecurity und Worker-I/O-DACL für ausgeführte Fixtures GREEN; Release-Filter fünf von 18 Fällen belegt. IgnoreAds-Fixture RED→GREEN (unabhängiger nativer W-Streamhelper). DirectoryStreams (Fall 006/018) RED auf `e44214ea`: F5-Baumkopie, Bytes, Quellintegrität und erste ADS-Prüfungen GREEN, unabhängige PowerShell-Streaminventarisierung am existierenden langen Zielverzeichnis scheitert. Korrektur `6b5449768c5a59d2a4db4b5d5ac4e14691e5d19d` verwendet im konkret fehlgeschlagenen Test den bereits verifizierten unabhängigen nativen W-Helper; unveränderte fachliche Assertions, kein Produktcode geändert, kein neuer Windows-GREEN. Vollständige Nachweise im [Journal](Entwicklungsjournal.md). Keine Gap-ID geschlossen.
+**Vorrang (A11):** AUD-WORKER-0003/0005 / A0-01 / UP-04 / UP-06 / QA-01 / QA-03 / MGMT-03. CopyAttrs, CopySecurity und Worker-I/O-DACL für ausgeführte Fixtures GREEN; Release-Filter 6/18 GREEN, beide ADS-Fixturefehler isoliert behoben und verifiziert. Keine Produktänderung, keine Gap-ID geschlossen. [Journalnachweis](Entwicklungsjournal.md#nachweis-2026-12-09-directory-streams-green).
 
-**Nächster Schritt:** Nur der isolierte Release-Gegenlauf (nicht erhöhte Konsole, alle Salamander-Instanzen regulär schließen):
+**Nächster Schritt:** Nur die zwölf noch nicht ausgeführten Release-Fälle (nicht erhöhte Konsole, alle Salamander-Instanzen regulär schließen); bei erstem FAIL stoppen:
 
 ```powershell
 git pull --ff-only origin bugfix/v5.2
-pwsh -NoProfile -File .\tools\release\tests\Invoke-IsolatedLongPaths.ps1 -Configuration Release -Scenario SavedUnicodeRecursiveDirectoryStreams
-$LASTEXITCODE
+$scenarios = @(
+    'SavedUnicodeRecursiveReadOnlyIndexing'
+    'SavedUnicodeRecursiveTargetIdentity'
+    'SavedUnicodeRecursiveSelfCopy'
+    'SavedUnicodeRecursiveFileAttributesDefault'
+    'SavedUnicodeRecursiveFileAttributesPreserve'
+    'SavedUnicodeRecursiveDirectoryCompressionDefault'
+    'SavedUnicodeRecursiveDirectoryCompressionPreserve'
+    'SavedUnicodeRecursiveFileCompressionDefault'
+    'SavedUnicodeRecursiveFileCompressionPreserve'
+    'SavedUnicodeRecursiveSecurityDefault'
+    'SavedUnicodeRecursiveSecurityPreserve'
+    'SavedUnicodeCopyFilter'
+)
+foreach ($scenario in $scenarios) {
+    Write-Host "`n=== $scenario ==="
+    pwsh -NoProfile -File .\tools\release\tests\Invoke-IsolatedLongPaths.ps1 -Configuration Release -Scenario $scenario
+    if ($LASTEXITCODE -ne 0) { break }
+}
 ```
 
-Erst nach GREEN zwölf verbleibende Release-Szenarien in ursprünglicher Manager-Reihenfolge (ReadOnlyIndexing, TargetIdentity, SelfCopy, FileAttributesDefault/Preserve, DirectoryCompressionDefault/Preserve, FileCompressionDefault/Preserve, SecurityDefault/Preserve, SavedUnicodeCopyFilter) über den isolierten Runner; bei erstem FAIL stoppen. Danach vollständige Debug-Filtergruppe (`manage.cmd --test-gui-saved-unicode-copy-filter --debug`), übrige gespeicherte Optionen (Ignore ADS, Speed, Start on Idle), große Worker-Kopie, Transfer/Kollision und Langpfad-Clipboard jeweils Debug/Release (`--test-gui-large-unicode-copy`, `--test-gui-unicode-transfer`, `--test-gui-long-clipboard` und übrige tatsächlich registrierte Selektoren). Anschließend vollständige Abnahme `--test-all` und separate Pflicht-Gates einschließlich `--test-privileged`; beide Test-Runner gemäß A10 berücksichtigen, Session-Runner blockiert Filtergruppe ausdrücklich. Weiterhin offen: rekursive/privilegierte ACL-/Owner-Recovery-/EFS-/Dateisystemmatrix, Zielidentität und restliche Worker-/Legacy-Parität. Exakte Grenzen in [Worker-Audit](audit-details/WORKER.md) und [UP-04](abnahme-details/UP.md#up-04). Release NO-GO.
+Danach vollständige Debug-Filtergruppe (`manage.cmd --test-gui-saved-unicode-copy-filter --debug`), übrige gespeicherte Optionen (Ignore ADS, Speed, Start on Idle), große Worker-Kopie, Transfer/Kollision und Langpfad-Clipboard jeweils Debug/Release (`--test-gui-large-unicode-copy`, `--test-gui-unicode-transfer`, `--test-gui-long-clipboard` und übrige tatsächlich registrierte Selektoren). Anschließend vollständige Abnahme `--test-all` und separate Pflicht-Gates einschließlich `--test-privileged`; beide Test-Runner gemäß A10 berücksichtigen, Session-Runner blockiert Filtergruppe ausdrücklich. Weiterhin offen: rekursive/privilegierte ACL-/Owner-Recovery-/EFS-/Dateisystemmatrix, Zielidentität und restliche Worker-/Legacy-Parität. Exakte Grenzen in [Worker-Audit](audit-details/WORKER.md) und [UP-04](abnahme-details/UP.md#up-04). Release NO-GO.
 
 **Weitere offene Arbeitsbereiche:**
 

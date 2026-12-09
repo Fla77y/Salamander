@@ -826,6 +826,8 @@ und das echte zweite Volume sind noch ausstehend.**
 
 ### [ ] UP-04 – Kopieren/Bewegen über Volume- und Worker-Grenzen (**P0**, TEILBELEGT)
 
+> 09.12.2026: DirectoryStreams Release isoliert GREEN, 6/18 Filterfälle belegt; Status/Abnahmekriterien unverändert. [Journalnachweis](../Entwicklungsjournal.md#nachweis-2026-12-09-directory-streams-green).
+
 > Vollständige ursprüngliche ID-Sektion: [Zeilen 1569–1698](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Testluecken-und-Abnahmeplan-5.2.md?plain=1#L1569-L1698). Historische Aussagen sind mit neueren Nachweisen und HEAD abzugleichen; "Dokumentkopf" verweist auf den archivierten Originalstand.
 
 **08.12.2026 – F5-Teilmaßnahme Zielcontainment:** siehe Dokumentkopf, native und Realhost-Regression implementiert, nicht ausgeführt; Status bleibt offen/teilbelegt.
@@ -1176,6 +1178,8 @@ der Shell-Properties steht noch aus.
 <a id="up-06"></a>
 
 ### [ ] UP-06 – Shell, Zwischenablage, externe Programme, Dateiattribute (**P1**, OFFEN)
+
+> 09.12.2026: DirectoryStreams Release isoliert GREEN, 6/18 Filterfälle belegt; Status/Abnahmekriterien unverändert. [Journalnachweis](../Entwicklungsjournal.md#nachweis-2026-12-09-directory-streams-green).
 
 > Vollständige ursprüngliche ID-Sektion: [Zeilen 1763–1926](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Testluecken-und-Abnahmeplan-5.2.md?plain=1#L1763-L1926). Historische Aussagen sind mit neueren Nachweisen und HEAD abzugleichen; "Dokumentkopf" verweist auf den archivierten Originalstand.
 

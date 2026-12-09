@@ -188,6 +188,8 @@
 
 ## AUD-WORKER-0003 – Synchrones Unicode-F5 berücksichtigt gespeicherte Filter und Kopieroptionen nicht
 
+> 09.12.2026: DirectoryStreams Release isoliert GREEN, 6/18 Filterfälle belegt; Status/Abnahmekriterien unverändert. [Journalnachweis](../Entwicklungsjournal.md#nachweis-2026-12-09-directory-streams-green).
+
 > Vollständige ursprüngliche Karte: [Zeilen 1494–1561](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Code-Audit-und-Massnahmenkatalog-5.2.md?plain=1#L1494-L1561). Historische Zustände/Verifikationsgrenzen mit den jüngeren Fundstellen und HEAD abgleichen.
 
 **09.12.2026 – CopyAttributes/CopySecurity GUI GREEN:** 4/4 auf `f833e1d3` (Produktstand `600f71a1`), Debug/Release x64, kleine Einzel-/Mehrfachdateikopien, ACL- und Kollisionsschutz bestätigt. Weitere Worker-/Filter-/Clipboard- und vollständige Abnahme ausstehend; siehe Dokumentkopf. OPEN.
@@ -379,6 +381,8 @@
 <a id="aud-worker-0005"></a>
 
 ## AUD-WORKER-0005 – Unicode-F6-Worker schützt belegte Ziele erst vollständig nach der ersten Zielöffnung
+
+> 09.12.2026: DirectoryStreams Release isoliert GREEN, 6/18 Filterfälle belegt; Status/Abnahmekriterien unverändert. [Journalnachweis](../Entwicklungsjournal.md#nachweis-2026-12-09-directory-streams-green).
 
 > Vollständige ursprüngliche Karte: [Zeilen 1590–1610](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Code-Audit-und-Massnahmenkatalog-5.2.md?plain=1#L1590-L1610). Historische Zustände/Verifikationsgrenzen mit den jüngeren Fundstellen und HEAD abgleichen.
 
