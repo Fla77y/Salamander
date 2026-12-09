@@ -359,7 +359,12 @@ inline DWORD SetSecurity(char* name, SE_OBJECT_TYPE type, SECURITY_INFORMATION r
     DWORD access = 0;
     if ((requested & (DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION |
                       UNPROTECTED_DACL_SECURITY_INFORMATION)) != 0)
-        access |= WRITE_DAC;
+    {
+        // SetSecurityInfo can inspect the existing DACL during inheritance.
+        // Keep the handle compatible with the legacy owner-recovery ACL:
+        // request security read access, not file data or attribute access.
+        access |= READ_CONTROL | WRITE_DAC;
+    }
     if ((requested & (OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION)) != 0)
         access |= WRITE_OWNER;
     if ((requested & (SACL_SECURITY_INFORMATION | PROTECTED_SACL_SECURITY_INFORMATION |
