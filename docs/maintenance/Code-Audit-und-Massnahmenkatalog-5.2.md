@@ -5,7 +5,9 @@
 
 > Aktuelle Testergebnisse und nächster Schritt: [Übergabe](Arbeitsstand-und-Uebergabe.md).
 
-Führender technischer Aufgabenindex. Rang, Zustand und Komplexität bleiben unverändert. Betroffene Einzelkarte mit HEAD abgleichen; historische Belege nur bei Bezug nachladen. [Querschnitt](audit-details/Querschnitt.md), [Abnahmeplan](Testluecken-und-Abnahmeplan-5.2.md), [Übergabe](Arbeitsstand-und-Uebergabe.md).
+Führender technischer Aufgabenindex. Rang, Zustand und Komplexität bleiben unverändert. Betroffene Einzelkarte mit HEAD abgleichen; ihr datierter Arbeitsstands-/Restrisikoblock führt direkt zu maßgeblichen Originalnachweisen und zur nächsten fachlichen Prüfung. Historische Befunde darunter nicht erneut als aktuellen Defekt behandeln, ohne die Korrektur- und Nachweis-SHA abzugleichen. Die ursprünglichen Befunde bleiben vollständig erhalten; Rang/Zustand führt ausschließlich diese Tabelle. Bei weiterer Bearbeitung Karte und führende Zeile zusammen fortschreiben. [Querschnitt](audit-details/Querschnitt.md), [Abnahmeplan](Testluecken-und-Abnahmeplan-5.2.md), [Übergabe](Arbeitsstand-und-Uebergabe.md).
+
+Ergänzende historische Renamer-Einzelbefunde: [0002–0006](audit-5.2/Renamer-Operationen.md), [0010–0012](audit-5.2/Renamer-Regeln.md); die historische Referenz 0009 ist im [Originaljournal](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L951) erhalten. Diese Fachkarten zusätzlich zu AUD-PLUGIN-REN-0001 und den Gap-Verträgen prüfen; keine neuen IDs oder Status aus der Verlinkung ableiten.
 
 ## Aufgabenindex am aktuellen Auditstand
 

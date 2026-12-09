@@ -6,6 +6,12 @@
 
 ## AUD-FIND-0004 – Focus File bindet das Trefferverzeichnis an ANSI
 
+### Arbeitsstand und Restrisiko (09.12.2026)
+
+- **Belegt / implementiert:** 65f43da3 Debug-x64 FocusUnicodeParent 39/39 PASS, einschließlich nicht-ACP-Elternpfad; Auditstatus bleibt IMPLEMENTED_UNVERIFIED für gesamte Matrix. [Maßgeblicher Beleg](https://github.com/Fla77y/Salamander/blob/5bd95fa85b9c4891dfa3c316482a379ba3c6cf8e/docs/maintenance/audit-details/AUD-FIND-0004.md?plain=1#L11).
+- **Offen / nächster fachlicher Schritt:** Release, weitere real navigierbare Elternpfade und Negativfälle fehlender Treffer/nicht navigierbarer Pfade, ursprüngliche Focus-Aktion und W-Identität belegen. [Abnahmevertrag FIND-04](../abnahme-details/FIND-04.md#find-04).
+- Führender Rang/Zustand: [Auditindex](../Code-Audit-und-Massnahmenkatalog-5.2.md#aud-find-0004); keine Statusaufwertung. Historische Befund-/Aufwandstexte unten beschreiben ihren jeweiligen Quellstand, nicht zwingend einen heutigen Defekt. Vor Produktarbeit HEAD und jüngere Belege abgleichen; projektweite Reihenfolge gemäß [Übergabe](../Arbeitsstand-und-Uebergabe.md).
+
 > Vollständige ursprüngliche Karte: [Zeilen 1639–1648](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Code-Audit-und-Massnahmenkatalog-5.2.md?plain=1#L1639-L1648). Historische Zustände/Verifikationsgrenzen mit den jüngeren Fundstellen und HEAD abgleichen.
 
 **P1 · CONFIRMED_STATIC · IMPLEMENTED_UNVERIFIED · STANDARD · A0/A1/A2/A6/A8/A10 · FIND-04, UP-06.** Historischer Befund auf `5295096829b2cca1af02d5cc1c6aed0020fd4ae3`, am HEAD `03a545d47e9e9edbf230f81aa6a4e74bc00178db` bestätigt. Umsetzung und neuer GUI-Fall FocusUnicodeParent: Debug-x64 39/39 PASS auf `65f43da367dd1b14634ee4850780a3dbbb637760`, einschließlich verlustbehafteter ACP-Elternverzeichnisse. Session-Adapter --check PASS; Release-Gegenlauf und Volumes ohne verifizierten Zugang weiterhin offen.

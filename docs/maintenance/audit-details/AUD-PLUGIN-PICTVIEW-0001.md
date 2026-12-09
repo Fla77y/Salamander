@@ -6,6 +6,12 @@
 
 ## AUD-PLUGIN-PICTVIEW-0001 – Optionaler W-Export und Kopie des Pfads im Viewerthread
 
+### Arbeitsstand und Restrisiko (09.12.2026)
+
+- **Belegt / implementiert:** d0d8399b W-Export/Thread mit eigener WideName-Kopie integriert, cc0b8abf Unicode-F3 Debug/Release PASS. Ursprünglicher Neuimplementierungsauftrag SUPERSEDED. [Maßgeblicher Beleg](https://github.com/Fla77y/Salamander/blob/5bd95fa85b9c4891dfa3c316482a379ba3c6cf8e/docs/maintenance/audit-details/AUD-PLUGIN-PICTVIEW-0001.md?plain=1#L14).
+- **Offen / nächster fachlicher Schritt:** Nicht erneut implementieren; x86-Host/SPL, alter/neuer Host, Cache-Lock-Besitz und einmalige Freigabe separat nachweisen. [Abnahmevertrag WIC-07](../abnahme-details/WIC-07.md#wic-07).
+- Führender Rang/Zustand: [Auditindex](../Code-Audit-und-Massnahmenkatalog-5.2.md#aud-plugin-pictview-0001); keine Statusaufwertung. Historische Befund-/Aufwandstexte unten beschreiben ihren jeweiligen Quellstand, nicht zwingend einen heutigen Defekt. Vor Produktarbeit HEAD und jüngere Belege abgleichen; projektweite Reihenfolge gemäß [Übergabe](../Arbeitsstand-und-Uebergabe.md).
+
 > Vollständige ursprüngliche Karte: [Zeilen 718–725](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Code-Audit-und-Massnahmenkatalog-5.2.md?plain=1#L718-L725). Historische Zustände/Verifikationsgrenzen mit den jüngeren Fundstellen und HEAD abgleichen.
 
 **P1 · ursprüngliche REQUIREMENT_GAP · SUPERSEDED · ADVANCED · A0/A1/A2/A7 · UP-02, WIC-07.** Der auf `20aeee71` formulierte Neuimplementierungsauftrag wurde durch die inzwischen integrierten Änderungen abgelöst. Geschätzter verbleibender Implementierungsaufwand für denselben Einstieg null. Offene x86-Laufzeit- und weitere Funktionsnachweise sind gesondert zu erheben.

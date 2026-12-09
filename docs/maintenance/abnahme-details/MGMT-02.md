@@ -8,6 +8,12 @@
 
 ### [ ] MGMT-02 – Fehler- und Isolationsverhalten (**P1**, TEILBELEGT)
 
+#### Arbeitsstand und nächste Abnahme (09.12.2026)
+
+- **Belegt / implementiert:** 05.12. Cross-Volume-Preflight auf 72d870e5 RED→GREEN; 05.12. Standard-Preflight auf a4d85b48 81/81 GREEN (stale Pfade). [Maßgeblicher Nachweis](https://github.com/Fla77y/Salamander/blob/5bd95fa85b9c4891dfa3c316482a379ba3c6cf8e/docs/maintenance/abnahme-details/MGMT-02.md?plain=1#L24).
+- **Offen / nächster fachlicher Schritt:** Fehler-/Help-/Isolationsmatrix auf aktuellen Stand; required GUI-SKIP darf nicht als Erfolg gelten. Fremde Prozesse niemals beenden. [Ergänzende Fachquelle](../audit-details/AUD-MGMT-0001.md).
+- Status und Priorität führt allein der [Abnahmeplan](../Testluecken-und-Abnahmeplan-5.2.md#mgmt-02); kein neuer Lauf, keine Schließung. Datierte ältere Aussagen unten nur historisch verwenden; vor Bearbeitung HEAD und verlinkte Originalbelege abgleichen. Aktuelle projektweite Reihenfolge: [Übergabe](../Arbeitsstand-und-Uebergabe.md).
+
 #### Verbindlicher Abnahmevertrag (aus zentralem Plan, unverändert)
 
 - **Fälle:** Vorhandene Salamander-Instanz, gesperrter Desktop, fehlendes

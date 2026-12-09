@@ -8,6 +8,12 @@
 
 ### [ ] FIND-02 – Positiver EFS-Fall (**P1**, TEILBELEGT)
 
+#### Arbeitsstand und nächste Abnahme (09.12.2026)
+
+- **Belegt / implementiert:** Kein separater positiver EFS-End-to-End-Nachweis in dieser Karte; Status TEILBELEGT ist keine EFS-Freigabe. [Maßgeblicher Nachweis](https://github.com/Fla77y/Salamander/blob/5bd95fa85b9c4891dfa3c316482a379ba3c6cf8e/docs/maintenance/abnahme-details/FIND-02.md?plain=1#L24).
+- **Offen / nächster fachlicher Schritt:** Geeignetes Volume, echte test-eigene verschlüsselte Datei mit Key/Userzugriff und Originaldialog EncryptedFixture prüfen; bei fehlender EFS-Fähigkeit BLOCKIERT statt PASS.
+- Status und Priorität führt allein der [Abnahmeplan](../Testluecken-und-Abnahmeplan-5.2.md#find-02); kein neuer Lauf, keine Schließung. Datierte ältere Aussagen unten nur historisch verwenden; vor Bearbeitung HEAD und verlinkte Originalbelege abgleichen. Aktuelle projektweite Reihenfolge: [Übergabe](../Arbeitsstand-und-Uebergabe.md).
+
 #### Verbindlicher Abnahmevertrag (aus zentralem Plan, unverändert)
 
 - **Fälle:** Testeigene EFS-verschlüsselte Datei auf geeignetem Volume

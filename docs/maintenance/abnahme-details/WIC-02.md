@@ -8,6 +8,12 @@
 
 ### [ ] WIC-02 – Echter F3-Host über mehrere Bildformate (**P0**, TEILBELEGT)
 
+#### Arbeitsstand und nächste Abnahme (09.12.2026)
+
+- **Belegt / implementiert:** Historische separate F3-Hostbaseline cc0b8ab 14/14; Plugin-Manager auf 1d278190 Debug/Release GREEN. 08.12. Originaltitelfeld bei Unicode-F3 aus Panel/Find als Regression ergänzt; neue Hostausführung nicht belegt. [Maßgeblicher Nachweis](https://github.com/Fla77y/Salamander/blob/5bd95fa85b9c4891dfa3c316482a379ba3c6cf8e/docs/maintenance/abnahme-details/WIC-02.md?plain=1#L25).
+- **Offen / nächster fachlicher Schritt:** Frischer Host mit sechs Formaten per --test-pictview-host --release (Opt-in), Unicode-F3 aus Panel und Find, echte HWND-/Modulidentität und alle Close-/Lock-Assertions. [Ergänzende Fachquelle](../audit-details/AUD-TEST-PICTVIEW-0001.md).
+- Status und Priorität führt allein der [Abnahmeplan](../Testluecken-und-Abnahmeplan-5.2.md#wic-02); kein neuer Lauf, keine Schließung. Datierte ältere Aussagen unten nur historisch verwenden; vor Bearbeitung HEAD und verlinkte Originalbelege abgleichen. Aktuelle projektweite Reihenfolge: [Übergabe](../Arbeitsstand-und-Uebergabe.md).
+
 #### Verbindlicher Abnahmevertrag (aus zentralem Plan, unverändert)
 
 - **Fälle:** BMP, PNG, JPEG, GIF, TIFF, ICO über echten PictView-

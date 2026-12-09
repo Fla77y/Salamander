@@ -6,6 +6,12 @@
 
 ## AUD-SDK-0001 – W-Viewer im ursprünglichen Find-Ergebnis verwenden
 
+### Arbeitsstand und Restrisiko (09.12.2026)
+
+- **Belegt / implementiert:** 8d67f744: echter W-Find-Viewer Release RED→GREEN, Debug/Release je 1/0/0, Textviewer-Gegenproben 4/4, vier Hostbuilds. Ursprünglicher Teilbefund VERIFIED. [Maßgeblicher Beleg](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1627).
+- **Offen / nächster fachlicher Schritt:** W-Viewer-Integration erhalten; neue Titelregression, gemischte SPLs, x86 und Archiv-/FS-Cache-Verträge separat (AUD-TEST-PICTVIEW-0001). [Abnahmevertrag WIC-07](../abnahme-details/WIC-07.md#wic-07).
+- Führender Rang/Zustand: [Auditindex](../Code-Audit-und-Massnahmenkatalog-5.2.md#aud-sdk-0001); keine Statusaufwertung. Historische Befund-/Aufwandstexte unten beschreiben ihren jeweiligen Quellstand, nicht zwingend einen heutigen Defekt. Vor Produktarbeit HEAD und jüngere Belege abgleichen; projektweite Reihenfolge gemäß [Übergabe](../Arbeitsstand-und-Uebergabe.md).
+
 > Vollständige ursprüngliche Karte: [Zeilen 704–717](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Code-Audit-und-Massnahmenkatalog-5.2.md?plain=1#L704-L717). Historische Zustände/Verifikationsgrenzen mit den jüngeren Fundstellen und HEAD abgleichen.
 
 > Historischer identischer Nachweis: [Originaljournal, Zeile 1627](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1627).

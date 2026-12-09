@@ -8,6 +8,12 @@
 
 ### [ ] PKG-05 – Authenticode, rechtliche Freigabe, Public Artifact (**P0**, BLOCKIERT)
 
+#### Arbeitsstand und nächste Abnahme (09.12.2026)
+
+- **Belegt / implementiert:** 24.11. Build/Test/Setup 28c18a48 PASS; Inno Setup 6.7.4 meldete Non-commercial use only. Das ist keine Rechts-/Signingfreigabe. Öffentlicher Manifestvertrag bleibt separat. [Maßgeblicher Nachweis](https://github.com/Fla77y/Salamander/blob/5bd95fa85b9c4891dfa3c316482a379ba3c6cf8e/docs/maintenance/abnahme-details/PKG-05.md?plain=1#L26).
+- **Offen / nächster fachlicher Schritt:** Verbindliche Signing-/Redistributionsentscheidung einschließlich Inno-/Drittanbieterlizenzen und exaktes finales öffentliches Release-Artefakt; keine Veröffentlichung vor GO. [Ergänzende Fachquelle](../../../tools/release/Release-5.2-Gates.md).
+- Status und Priorität führt allein der [Abnahmeplan](../Testluecken-und-Abnahmeplan-5.2.md#pkg-05); kein neuer Lauf, keine Schließung. Datierte ältere Aussagen unten nur historisch verwenden; vor Bearbeitung HEAD und verlinkte Originalbelege abgleichen. Aktuelle projektweite Reihenfolge: [Übergabe](../Arbeitsstand-und-Uebergabe.md).
+
 #### Verbindlicher Abnahmevertrag (aus zentralem Plan, unverändert)
 
 - **Fälle:** Signatur der finalen EXE/DLL/SPL/Setup **oder** ausdrücklich

@@ -8,6 +8,12 @@
 
 ## AUD-PLUGIN-ZIP-0001 – ZIP-Listing verliert den Namen bereits im zentralen Verzeichniseintrag
 
+### Arbeitsstand und Restrisiko (09.12.2026)
+
+- **Belegt / implementiert:** 1c00ecb1: registrierter realer SPL-W-Listingtest Debug/Release x64 je Exit 0; Win32 beide Builds PASS; neue EOCD-Zählfehler-/Präfix-Fixtures 08.12. vorbereitet. [Maßgeblicher Beleg](https://github.com/Fla77y/Salamander/blob/5bd95fa85b9c4891dfa3c316482a379ba3c6cf8e/docs/maintenance/audit-details/AUD-PLUGIN-ZIP-0001.md?plain=1#L15).
+- **Offen / nächster fachlicher Schritt:** Echte Win32-Laufzeit, Panel-W-Identität, präfixierte Archive/ZIP64 und inkonsistente Zählwerte, W-Mutationen/Recovery. Nicht nochmals ursprünglichen Listingpfad allein wegen historischer BLOCKED-Aussage implementieren. [Abnahmevertrag UP-03](../abnahme-details/UP-03.md#up-03).
+- Führender Rang/Zustand: [Auditindex](../Code-Audit-und-Massnahmenkatalog-5.2.md#aud-plugin-zip-0001); keine Statusaufwertung. Historische Befund-/Aufwandstexte unten beschreiben ihren jeweiligen Quellstand, nicht zwingend einen heutigen Defekt. Vor Produktarbeit HEAD und jüngere Belege abgleichen; projektweite Reihenfolge gemäß [Übergabe](../Arbeitsstand-und-Uebergabe.md).
+
 > Vollständige ursprüngliche Karte: [Zeilen 949–974](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Code-Audit-und-Massnahmenkatalog-5.2.md?plain=1#L949-L974). Historische Zustände/Verifikationsgrenzen mit den jüngeren Fundstellen und HEAD abgleichen.
 
 **08.12.2026 – Zusätzliche automatische SPL-Exportfälle (UP-03; TEST_IMPLEMENTED_UNVERIFIED).** Auf `6f0c856f4ea770eebaba114825fd6c5dbcbddd62` blieben inkonsistente Zählwerte des ZIP-Endverzeichnisses und das Einlesen eines gültigen Präfixes im direkten W-Listingtest ohne Gegenprobe. Der registrierte Runner prüft drei Zählfehler bei unveränderten tatsächlichen Einträgen, den Fehlercode und unveränderte Quellbytes. Separat verlangt er bei gültigem Präfix dieselben UTF-16-Pfade in derselben Indexreihenfolge. Produktcode und frühere Assertions sind unverändert. Laufzeit-, Hostpanel- und W-Mutationsnachweise bleiben offen.

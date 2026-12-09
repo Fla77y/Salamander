@@ -6,6 +6,12 @@
 
 ## AUD-VIEW-0001 – Abgelehnter SDK-103-Viewer bleibt als Auswahl erhalten
 
+### Arbeitsstand und Restrisiko (09.12.2026)
+
+- **Belegt / implementiert:** c4675e26: extrahierte produktive Kandidatenblöcke x86/x64 RED→GREEN, vier Hostbuilds und Verträge PASS; synthetischer Adapter ersetzt echte UI/SPL-Aufrufe. [Maßgeblicher Beleg](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1623).
+- **Offen / nächster fachlicher Schritt:** Echte gemischte SPL-Hostmatrix für Normal-/Alternativliste, Ablehner/akzeptierten Kandidaten und explizite Handler-ID; null falsche View-/Verlaufseinträge. [Abnahmevertrag A0-01](../abnahme-details/A0-01.md#a0-01).
+- Führender Rang/Zustand: [Auditindex](../Code-Audit-und-Massnahmenkatalog-5.2.md#aud-view-0001); keine Statusaufwertung. Historische Befund-/Aufwandstexte unten beschreiben ihren jeweiligen Quellstand, nicht zwingend einen heutigen Defekt. Vor Produktarbeit HEAD und jüngere Belege abgleichen; projektweite Reihenfolge gemäß [Übergabe](../Arbeitsstand-und-Uebergabe.md).
+
 > Vollständige ursprüngliche Karte: [Zeilen 606–619](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Code-Audit-und-Massnahmenkatalog-5.2.md?plain=1#L606-L619). Historische Zustände/Verifikationsgrenzen mit den jüngeren Fundstellen und HEAD abgleichen.
 
 > Historischer identischer Nachweis: [Originaljournal, Zeile 1623](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1623).

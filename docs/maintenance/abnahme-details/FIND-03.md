@@ -8,6 +8,12 @@
 
 ### [ ] FIND-03 – Suche in Plugin-Dateisystemen (**P0**, OFFEN)
 
+#### Arbeitsstand und nächste Abnahme (09.12.2026)
+
+- **Belegt / implementiert:** Positiver End-to-End-Nachweis für Strg+F aus Plugin-Panels ist in dieser Karte nicht belegt; Disk-Find belegt keine VFS-Suche. [Maßgeblicher Nachweis](https://github.com/Fla77y/Salamander/blob/5bd95fa85b9c4891dfa3c316482a379ba3c6cf8e/docs/maintenance/abnahme-details/FIND-03.md?plain=1#L24).
+- **Offen / nächster fachlicher Schritt:** Pro Modul verfügbare Operationen und SDK-Fähigkeit bestimmen (UP-01/02), originale Strg+F-Integration mit Unicode-/Langpfadidentität, Inhalt/Regex soweit unterstützt und Ergebnisaktionen prüfen. [Ergänzende Fachquelle](UP-02.md#up-02).
+- Status und Priorität führt allein der [Abnahmeplan](../Testluecken-und-Abnahmeplan-5.2.md#find-03); kein neuer Lauf, keine Schließung. Datierte ältere Aussagen unten nur historisch verwenden; vor Bearbeitung HEAD und verlinkte Originalbelege abgleichen. Aktuelle projektweite Reihenfolge: [Übergabe](../Arbeitsstand-und-Uebergabe.md).
+
 #### Verbindlicher Abnahmevertrag (aus zentralem Plan, unverändert)
 
 - **Fälle:** Originales Strg+F aus echten Plugin-Panels;

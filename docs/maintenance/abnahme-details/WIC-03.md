@@ -8,6 +8,12 @@
 
 ### [ ] WIC-03 – Thumbnail-Host und Lebenszyklus (**P1**, OFFEN)
 
+#### Arbeitsstand und nächste Abnahme (09.12.2026)
+
+- **Belegt / implementiert:** Native WIC-Matrix b544e141 GREEN, aber damalige Thumbnail-Option-/Abbruchdefekte separat. Auditindex führt 0002/0003 als IMPLEMENTED_UNVERIFIED, nicht verifiziert. [Maßgeblicher Nachweis](https://github.com/Fla77y/Salamander/blob/5bd95fa85b9c4891dfa3c316482a379ba3c6cf8e/docs/maintenance/abnahme-details/WIC-03.md?plain=1#L25).
+- **Offen / nächster fachlicher Schritt:** Bildgrößengrenze, eingebettete Vorschauoption und Cancel während Dekodierung über echten Panel-/Thumbnail-Host, Formate und COM-/Lebenszyklusmatrix. [Ergänzende Fachquelle](../audit-details/AUD-PLUGIN-PICTVIEW-0003.md).
+- Status und Priorität führt allein der [Abnahmeplan](../Testluecken-und-Abnahmeplan-5.2.md#wic-03); kein neuer Lauf, keine Schließung. Datierte ältere Aussagen unten nur historisch verwenden; vor Bearbeitung HEAD und verlinkte Originalbelege abgleichen. Aktuelle projektweite Reihenfolge: [Übergabe](../Arbeitsstand-und-Uebergabe.md).
+
 #### Verbindlicher Abnahmevertrag (aus zentralem Plan, unverändert)
 
 - **Fälle:** Thumbnail über Salamanders echten Host,

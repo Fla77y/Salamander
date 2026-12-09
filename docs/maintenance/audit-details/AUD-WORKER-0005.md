@@ -6,6 +6,12 @@
 
 ## AUD-WORKER-0005 – Unicode-F6-Worker schützt belegte Ziele erst vollständig nach der ersten Zielöffnung
 
+### Arbeitsstand und Restrisiko (09.12.2026)
+
+- **Belegt / implementiert:** 65f222a0 x86/x64 Worker-I/O mit Hardlink-/Zielidentitätsschutz GREEN; 600f71a1 unveränderter DACL-Test GREEN, f833e1d3 kleine GUI-Security/Kollisionen GREEN; 6/18 Release-Filter belegt. [Maßgeblicher Beleg](../Entwicklungsjournal.md#nachweis-2026-12-09-a12-directory-streams).
+- **Offen / nächster fachlicher Schritt:** Zielidentitäts-/SelfCopy-/Late-Collision-Fälle der zwölf verbleibenden Release-Tests, F6-GUI auf echten Volumes und Metadaten-/ACL-/Owner-Recovery-Grenzen prüfen; ausschließlich WRITE_DAC gewährende ACLs gesondert. [Abnahmevertrag UP-04](../abnahme-details/UP-04.md#up-04).
+- Führender Rang/Zustand: [Auditindex](../Code-Audit-und-Massnahmenkatalog-5.2.md#aud-worker-0005); keine Statusaufwertung. Historische Befund-/Aufwandstexte unten beschreiben ihren jeweiligen Quellstand, nicht zwingend einen heutigen Defekt. Vor Produktarbeit HEAD und jüngere Belege abgleichen; projektweite Reihenfolge gemäß [Übergabe](../Arbeitsstand-und-Uebergabe.md).
+
 > 09.12.2026: DirectoryStreams Release isoliert GREEN, 6/18 Filterfälle belegt; Status/Abnahmekriterien unverändert. [Journalnachweis](../Entwicklungsjournal.md#nachweis-2026-12-09-directory-streams-green).
 
 > Vollständige ursprüngliche Karte: [Zeilen 1590–1610](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Code-Audit-und-Massnahmenkatalog-5.2.md?plain=1#L1590-L1610). Historische Zustände/Verifikationsgrenzen mit den jüngeren Fundstellen und HEAD abgleichen.

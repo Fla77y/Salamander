@@ -8,6 +8,12 @@
 
 ### [ ] MGMT-03 – Test-Registry gegen unbemerkte Auslassungen (**P2**, TEILBELEGT)
 
+#### Arbeitsstand und nächste Abnahme (09.12.2026)
+
+- **Belegt / implementiert:** 07./08.12. zwei Volltests je 528/0/0; 424c2a9a separates privilegiertes Gate 3/3 auf produkt-/testgleichem Stand ([Belege](../Entwicklungsjournal.md#nachweis-2026-12-08-volltest-ab)); keine Übertragung auf spätere Produktänderungen. 09.12. Standard 99/99 GREEN; Strukturtests auf a4798ea3 PASS, Session-Runner blockiert Filtergruppe ausdrücklich. Registry-Quellvertrag fe97e3d1 RED→GREEN; GitHub-Ausführung offen. [Maßgeblicher Nachweis](https://github.com/Fla77y/Salamander/blob/5bd95fa85b9c4891dfa3c316482a379ba3c6cf8e/docs/maintenance/abnahme-details/MGMT-03.md?plain=1#L36).
+- **Offen / nächster fachlicher Schritt:** Zwölf Release-Fälle und Debug, beide Test-Runner bei Änderungen synchron prüfen; vollständige --test-all-/Opt-in-Matrix und Drift-/Negativfälle auf finalem SHA. [Ergänzende Fachquelle](../Entwicklungsjournal.md#nachweis-2026-12-09-a12-directory-streams).
+- Status und Priorität führt allein der [Abnahmeplan](../Testluecken-und-Abnahmeplan-5.2.md#mgmt-03); kein neuer Lauf, keine Schließung. Datierte ältere Aussagen unten nur historisch verwenden; vor Bearbeitung HEAD und verlinkte Originalbelege abgleichen. Aktuelle projektweite Reihenfolge: [Übergabe](../Arbeitsstand-und-Uebergabe.md).
+
 #### Verbindlicher Abnahmevertrag (aus zentralem Plan, unverändert)
 
 - **Fälle:** Neu registrierte automatische GUI-Szenarien werden durch

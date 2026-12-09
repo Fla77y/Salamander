@@ -8,6 +8,12 @@
 
 ### [ ] WIC-04 – Mehrbilddateien und Animation (**P1**, VORBEREITET/BLOCKIERT)
 
+#### Arbeitsstand und nächste Abnahme (09.12.2026)
+
+- **Belegt / implementiert:** Multi-TIFF native Tests vorhanden; 08.12. GIF-Rot/Grün/Rot-Messposition korrigiert, neuer Hostlauf nicht belegt. Audit 0006/0007 nicht als vollständig verifiziert geführt. [Maßgeblicher Nachweis](https://github.com/Fla77y/Salamander/blob/5bd95fa85b9c4891dfa3c316482a379ba3c6cf8e/docs/maintenance/abnahme-details/WIC-04.md?plain=1#L24).
+- **Offen / nächster fachlicher Schritt:** Legacy-Vertrag für Frame-/Disposal-/Delay-/Navigation und Abbruch/Close ausführen; echte GUI-Animation und Mehrseitenanzeige, unveränderte Quelle. [Ergänzende Fachquelle](../audit-details/AUD-PLUGIN-PICTVIEW-0006.md).
+- Status und Priorität führt allein der [Abnahmeplan](../Testluecken-und-Abnahmeplan-5.2.md#wic-04); kein neuer Lauf, keine Schließung. Datierte ältere Aussagen unten nur historisch verwenden; vor Bearbeitung HEAD und verlinkte Originalbelege abgleichen. Aktuelle projektweite Reihenfolge: [Übergabe](../Arbeitsstand-und-Uebergabe.md).
+
 #### Verbindlicher Abnahmevertrag (aus zentralem Plan, unverändert)
 
 - **Fälle:** Animierte GIFs mit mehreren Frames/Farben/Delays und

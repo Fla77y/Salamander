@@ -6,6 +6,12 @@
 
 ## AUD-CACHE-0001 – Fehlgeschlagene Benachrichtigung blockiert weitere Bereinigungsaufträge
 
+### Arbeitsstand und Restrisiko (09.12.2026)
+
+- **Belegt / implementiert:** ea9efb9a: PostMessage-/HWND-Fehler setzt Wartestatus nicht mehr, native x86/x64 RED→GREEN, vier Builds, Registry/Quellvertrag PASS. Queue-/Unload-Vertrag erhalten. [Maßgeblicher Beleg](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1619).
+- **Offen / nächster fachlicher Schritt:** Echter SDK-ownDelete-Hostfall inkl. Plugin-Callback, FIFO/Genau-einmal, Queueausführung und Unload; native Postprobe nicht als Host-PASS zählen. [Abnahmevertrag QA-01](../abnahme-details/QA-01.md#qa-01).
+- Führender Rang/Zustand: [Auditindex](../Code-Audit-und-Massnahmenkatalog-5.2.md#aud-cache-0001); keine Statusaufwertung. Historische Befund-/Aufwandstexte unten beschreiben ihren jeweiligen Quellstand, nicht zwingend einen heutigen Defekt. Vor Produktarbeit HEAD und jüngere Belege abgleichen; projektweite Reihenfolge gemäß [Übergabe](../Arbeitsstand-und-Uebergabe.md).
+
 > Vollständige ursprüngliche Karte: [Zeilen 1290–1300](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Code-Audit-und-Massnahmenkatalog-5.2.md?plain=1#L1290-L1300). Historische Zustände/Verifikationsgrenzen mit den jüngeren Fundstellen und HEAD abgleichen.
 
 > Historischer identischer Nachweis: [Originaljournal, Zeile 1619](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1619).

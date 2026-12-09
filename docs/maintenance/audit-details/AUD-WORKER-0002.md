@@ -8,6 +8,12 @@
 
 ## AUD-WORKER-0002 – Permanentes rekursives Unicode-Löschen umgeht Originalfortschritt
 
+### Arbeitsstand und Restrisiko (09.12.2026)
+
+- **Belegt / implementiert:** 66138dc0 native Postorder-/Abbruch-/Identitäts-/Retry-/Langpfadregression GREEN; 85f3e2c1 beide echten permanenten Baumfälle und vier Sperrfehlerfälle je Debug/Release x64 PASS, Originalfortschrittsdialog und Retry/Cancel/Skip/SkipAll belegt. Debug-A/B 674706f3 6/6 PASS; Release-A/B RED und Nutzerpriorität siehe [QA-03](../abnahme-details/QA-03.md#qa-03). [Maßgeblicher Beleg](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1071).
+- **Offen / nächster fachlicher Schritt:** Original-F8-Permanentlösch-/Abbruch-/Fortschrittsvertrag, nur eigene GUID-Fixtures, unterschiedliche Verzeichnisbäume, Datenintegrität und beide Runner prüfen. Nicht den bereits behobenen synchronen Remove-all-Pfad erneut implementieren; vor Bearbeitung ursprüngliche F8-Nachweise und späteren Quellstand abgleichen. [Abnahmevertrag QA-03](../abnahme-details/QA-03.md#qa-03).
+- Führender Rang/Zustand: [Auditindex](../Code-Audit-und-Massnahmenkatalog-5.2.md#aud-worker-0002); keine Statusaufwertung. Historische Befund-/Aufwandstexte unten beschreiben ihren jeweiligen Quellstand, nicht zwingend einen heutigen Defekt. Vor Produktarbeit HEAD und jüngere Belege abgleichen; projektweite Reihenfolge gemäß [Übergabe](../Arbeitsstand-und-Uebergabe.md).
+
 > Vollständige ursprüngliche Karte: [Zeilen 1458–1493](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Code-Audit-und-Massnahmenkatalog-5.2.md?plain=1#L1458-L1493). Historische Zustände/Verifikationsgrenzen mit den jüngeren Fundstellen und HEAD abgleichen.
 
 **P1 · CONFIRMED_RUNTIME · IMPLEMENTED_UNVERIFIED · ADVANCED · A0/A1/A2 · UP-07, QA-03.**

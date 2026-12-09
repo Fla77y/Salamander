@@ -8,6 +8,12 @@
 
 ### [ ] WIC-07 – ANSI-Plugingrenze und Systemcodecs (**P0**, BLOCKIERT)
 
+#### Arbeitsstand und nächste Abnahme (09.12.2026)
+
+- **Belegt / implementiert:** Native Unicode-SDK/WIC und separate F3-Langpfadbaseline cc0b8ab historisch GREEN, drei erwartete PE-Exporte auf 5fb5196; andere SDK-/Locale-/Codec-Grenzen offen. [Maßgeblicher Nachweis](https://github.com/Fla77y/Salamander/blob/5bd95fa85b9c4891dfa3c316482a379ba3c6cf8e/docs/maintenance/abnahme-details/WIC-07.md?plain=1#L29).
+- **Offen / nächster fachlicher Schritt:** Echten UTF-16-Hostpfad einschließlich Find, UNC, verschiedene ACP und Systemcodecs belegen; fail-closed ist keine vollständige A1/A2-Abnahme. [Ergänzende Fachquelle](../audit-details/AUD-SDK-0001.md).
+- Status und Priorität führt allein der [Abnahmeplan](../Testluecken-und-Abnahmeplan-5.2.md#wic-07); kein neuer Lauf, keine Schließung. Datierte ältere Aussagen unten nur historisch verwenden; vor Bearbeitung HEAD und verlinkte Originalbelege abgleichen. Aktuelle projektweite Reihenfolge: [Übergabe](../Arbeitsstand-und-Uebergabe.md).
+
 #### Verbindlicher Abnahmevertrag (aus zentralem Plan, unverändert)
 
 - **Fälle:** WIC-Host mit nicht-ACP-Bildpfad, 260+/UNC,

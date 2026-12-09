@@ -6,6 +6,12 @@
 
 ## AUD-WORKER-0004 – Synchrones Cross-Volume-F6 hat eine abweichende Quellfreigabe
 
+### Arbeitsstand und Restrisiko (09.12.2026)
+
+- **Belegt / implementiert:** 432877fe: synchroner Unicode-F6/Clipboard nutzt gemeinsamen verifizierten Abschluss, x64/Win32 native stale-Größen-/Zweivolumenprobe mit leeren/befüllten ADS PASS; 68274c40 integrierte Standardregression 82/82 GREEN. [Maßgeblicher Beleg](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L2212).
+- **Offen / nächster fachlicher Schritt:** FAT/exFAT, SMB, direkter aktueller GUI-Gegenlauf mit kleinen Dateien und Clipboard, insbesondere streamloses Ziel; positive NTFS-Probe nicht als allgemeine Freigabe. [Abnahmevertrag UP-04](../abnahme-details/UP-04.md#up-04).
+- Führender Rang/Zustand: [Auditindex](../Code-Audit-und-Massnahmenkatalog-5.2.md#aud-worker-0004); keine Statusaufwertung. Historische Befund-/Aufwandstexte unten beschreiben ihren jeweiligen Quellstand, nicht zwingend einen heutigen Defekt. Vor Produktarbeit HEAD und jüngere Belege abgleichen; projektweite Reihenfolge gemäß [Übergabe](../Arbeitsstand-und-Uebergabe.md).
+
 > Vollständige ursprüngliche Karte: [Zeilen 1562–1589](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Code-Audit-und-Massnahmenkatalog-5.2.md?plain=1#L1562-L1589). Historische Zustände/Verifikationsgrenzen mit den jüngeren Fundstellen und HEAD abgleichen.
 
 > Historischer identischer Nachweis: [Originaljournal, Zeile 2312](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L2312).

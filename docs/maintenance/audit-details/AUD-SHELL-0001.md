@@ -6,6 +6,12 @@
 
 ## AUD-SHELL-0001 – Auswahl an SalOpen pro Start unveränderlich übergeben
 
+### Arbeitsstand und Restrisiko (09.12.2026)
+
+- **Belegt / implementiert:** a0502f23: private schreibgeschützte versionierte SalOpen-Auswahl pro Start, explizite Handleliste; x64/Win32 verzögerte Empfänger, Bytegrenzen und Fehlstart RED→GREEN, vier Helfer-/Hostbuilds. [Maßgeblicher Beleg](https://github.com/Fla77y/Salamander/blob/5bd95fa85b9c4891dfa3c316482a379ba3c6cf8e/docs/maintenance/audit-details/AUD-SHELL-0001.md?plain=1#L11).
+- **Offen / nächster fachlicher Schritt:** Echter Shell-Zuordnungs-/DDE-Gegenlauf und verbleibende W-Längengrenze, exakte Identität und Cleanup; keine fremden Zuordnungen unautorisiert starten. [Abnahmevertrag UP-06](../abnahme-details/UP-06.md#up-06).
+- Führender Rang/Zustand: [Auditindex](../Code-Audit-und-Massnahmenkatalog-5.2.md#aud-shell-0001); keine Statusaufwertung. Historische Befund-/Aufwandstexte unten beschreiben ihren jeweiligen Quellstand, nicht zwingend einen heutigen Defekt. Vor Produktarbeit HEAD und jüngere Belege abgleichen; projektweite Reihenfolge gemäß [Übergabe](../Arbeitsstand-und-Uebergabe.md).
+
 > Vollständige ursprüngliche Karte: [Zeilen 1425–1436](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Code-Audit-und-Massnahmenkatalog-5.2.md?plain=1#L1425-L1436). Historische Zustände/Verifikationsgrenzen mit den jüngeren Fundstellen und HEAD abgleichen.
 
 **08.12.2026 – `a0502f23` (UP-06, QA-01).** Eigene versionierte Nur-Lese-Übergabe für jeden Legacy-Start, explizite Handleliste, bestehende Byte-Identität und W-Route. Statischer RED auf `fad5adf3`; native verzögerte Empfänger, Bytegrenzen und Fehlstart auf Windows x64/Win32 GREEN. Helfer und Host in vier Konfigurationen gebaut und Helferargumente vor der Shell-Aktion negativ geprüft. Reale Zuordnungs-/DDE-Abnahme und verbleibende W-Längengrenze offen.

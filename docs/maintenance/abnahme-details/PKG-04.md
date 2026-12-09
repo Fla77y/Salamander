@@ -8,6 +8,12 @@
 
 ### [ ] PKG-04 – Saubere VM: Installer, Deinstallation, Upgrade (**P0**, TEILBELEGT)
 
+#### Arbeitsstand und nächste Abnahme (09.12.2026)
+
+- **Belegt / implementiert:** RC2 Nutzer-Teilbericht, keine formale Upgrade-/Rollback-Abnahme. 03.12. eigener Installationsdateisatz/Hashes PASS, Profilimport-Diagnose blockiert GUI; neue Shortcut-/Registrierungs-/Deinstallationsregressionen 08.12. vorbereitet. [Maßgeblicher Nachweis](https://github.com/Fla77y/Salamander/blob/5bd95fa85b9c4891dfa3c316482a379ba3c6cf8e/docs/maintenance/abnahme-details/PKG-04.md?plain=1#L24).
+- **Offen / nächster fachlicher Schritt:** VM-Versuche laut Nutzerentscheidung 03.12. zurückgestellt. Danach sauberer Standardbenutzer/Snapshot, Installation, Deinstallation, Upgrade/Rollback, eigene Daten erhalten; keine Registry-Bereinigung oder automatische Altprofilbestätigung. [Ergänzende Fachquelle](../../../tools/release/Release-5.2-Gates.md).
+- Status und Priorität führt allein der [Abnahmeplan](../Testluecken-und-Abnahmeplan-5.2.md#pkg-04); kein neuer Lauf, keine Schließung. Datierte ältere Aussagen unten nur historisch verwenden; vor Bearbeitung HEAD und verlinkte Originalbelege abgleichen. Aktuelle projektweite Reihenfolge: [Übergabe](../Arbeitsstand-und-Uebergabe.md).
+
 #### Verbindlicher Abnahmevertrag (aus zentralem Plan, unverändert)
 
 - **Fälle:** Separater frischer Snapshot; interaktive Installation,

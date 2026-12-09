@@ -8,6 +8,12 @@
 
 ### [ ] WIC-01 – Native Codec-/Negativmatrix (**P1**, VORBEREITET)
 
+#### Arbeitsstand und nächste Abnahme (09.12.2026)
+
+- **Belegt / implementiert:** 08.12. native sieben WIC-Programme pro Architektur auf a1052718 PASS; TIFF-Orientierung RED→GREEN, JPEG-Matrix belegt. Frühere 13-Endungen-Matrix 51683c3 PASS in geprüfter Umgebung. [Maßgeblicher Nachweis](https://github.com/Fla77y/Salamander/blob/5bd95fa85b9c4891dfa3c316482a379ba3c6cf8e/docs/maintenance/abnahme-details/WIC-01.md?plain=1#L27).
+- **Offen / nächster fachlicher Schritt:** Alle beworbenen Codecs und Negativfälle auf finalem SHA x86/x64 in geeigneten Windows-Umgebungen, fehlenden JPEG-XR-/WMP-Codec separat ausweisen; native PASS ist keine Host-Parität. [Ergänzende Fachquelle](WIC-07.md#wic-07).
+- Status und Priorität führt allein der [Abnahmeplan](../Testluecken-und-Abnahmeplan-5.2.md#wic-01); kein neuer Lauf, keine Schließung. Datierte ältere Aussagen unten nur historisch verwenden; vor Bearbeitung HEAD und verlinkte Originalbelege abgleichen. Aktuelle projektweite Reihenfolge: [Übergabe](../Arbeitsstand-und-Uebergabe.md).
+
 #### Verbindlicher Abnahmevertrag (aus zentralem Plan, unverändert)
 
 - **Fälle:** Alle **13 derzeit registrierten Endungen**

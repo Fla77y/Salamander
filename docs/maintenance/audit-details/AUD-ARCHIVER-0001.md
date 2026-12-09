@@ -6,6 +6,12 @@
 
 ## AUD-ARCHIVER-0001 – Externe Archiver ohne schmale Befehlszeilenkopie starten
 
+### Arbeitsstand und Restrisiko (09.12.2026)
+
+- **Belegt / implementiert:** 22502d0f SalSpawn W-Argumentgrenzen x64/Win32 Debug/Release RED→GREEN, b24fab31 Hilfetextlänge/Exit, d10b4161 fünf Längenfehlerdiagnosen und vier Hostbuilds PASS. [Maßgeblicher Beleg](https://github.com/Fla77y/Salamander/blob/5bd95fa85b9c4891dfa3c316482a379ba3c6cf8e/docs/maintenance/audit-details/AUD-ARCHIVER-0001.md?plain=1#L16).
+- **Offen / nächster fachlicher Schritt:** Vorgelagerte schmale Host-Befehlserzeugung/Makroexpansion/Arbeitsverzeichnis, tatsächliche externe Pack-/List- und GUI-Fehlerpfade weiter offen; Helfer-GREEN nicht als End-to-End-Abnahme zählen. [Abnahmevertrag UP-03](../abnahme-details/UP-03.md#up-03).
+- Führender Rang/Zustand: [Auditindex](../Code-Audit-und-Massnahmenkatalog-5.2.md#aud-archiver-0001); keine Statusaufwertung. Historische Befund-/Aufwandstexte unten beschreiben ihren jeweiligen Quellstand, nicht zwingend einen heutigen Defekt. Vor Produktarbeit HEAD und jüngere Belege abgleichen; projektweite Reihenfolge gemäß [Übergabe](../Arbeitsstand-und-Uebergabe.md).
+
 > Vollständige ursprüngliche Karte: [Zeilen 1437–1457](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Code-Audit-und-Massnahmenkatalog-5.2.md?plain=1#L1437-L1457). Historische Zustände/Verifikationsgrenzen mit den jüngeren Fundstellen und HEAD abgleichen.
 
 > Historischer identischer Nachweis: [Originaljournal, Zeile 2632](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L2632).

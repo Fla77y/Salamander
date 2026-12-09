@@ -8,6 +8,12 @@
 
 ## AUD-PLUGIN-PICTVIEW-0007 – Originalfarben und Vollbild im WIC-Viewer übernehmen
 
+### Arbeitsstand und Restrisiko (09.12.2026)
+
+- **Belegt / implementiert:** 08.12. Originaltitel/Reload/Bildtasten, W-Navigation, Originalfarben/Vollbild, Export-DPI und nichtquadratische Pixel produktseitig bearbeitet; GIF-Fenstersollwerte nach historischem Originalvertrag korrigiert, keine neue Windows-Abnahme dieser Änderungen belegt. [Maßgeblicher Beleg](https://github.com/Fla77y/Salamander/blob/5bd95fa85b9c4891dfa3c316482a379ba3c6cf8e/docs/maintenance/audit-details/AUD-PLUGIN-PICTVIEW-0007.md?plain=1#L13).
+- **Offen / nächster fachlicher Schritt:** Native/Fenster-/reale Hostmatrix mit tatsächlicher Geometrie, Farb-/DPI-/Zoom-/Config-/Tastaturfällen, GIF-Animation und vollständiger Altfunktionsparität. Keine Abschwächung der Bild-/Byteassertions. [Abnahmevertrag WIC-06](../abnahme-details/WIC-06.md#wic-06).
+- Führender Rang/Zustand: [Auditindex](../Code-Audit-und-Massnahmenkatalog-5.2.md#aud-plugin-pictview-0007); keine Statusaufwertung. Historische Befund-/Aufwandstexte unten beschreiben ihren jeweiligen Quellstand, nicht zwingend einen heutigen Defekt. Vor Produktarbeit HEAD und jüngere Belege abgleichen; projektweite Reihenfolge gemäß [Übergabe](../Arbeitsstand-und-Uebergabe.md).
+
 > Vollständige ursprüngliche Karte: [Zeilen 1696–1727](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Code-Audit-und-Massnahmenkatalog-5.2.md?plain=1#L1696-L1727). Historische Zustände/Verifikationsgrenzen mit den jüngeren Fundstellen und HEAD abgleichen.
 
 **08.12.2026 – Veraltete GIF-Fenstersollwerte korrigiert (WIC-04/06; IMPLEMENTED_UNVERIFIED).** Auf `e1809401cb0abeb14b82672aa30c75ff8a391248` prüfte `pictview_wic_window.cpp` das 1×1-GIF bei geraden Abmessungen neben dem Bild und erwartete auf quadratischen Monitoren ein bildfüllendes Vollbild. `pictview.cpp::CViewerWindow::ToggleFullScreen` verwendet im Original `eShrinkToFit`; `render1.cpp::CRendererWindow::WMSize` erhält die Größe kleiner Bilder. Der WIC-Viewer übernimmt diesen Vertrag. Die korrigierte native HWND-Probe liest den zentrierten Bildpunkt und fordert im Vollbild sowohl den Quellfarbwert als auch die konfigurierte Arbeitsflächenfarbe am Rand und an vier direkt angrenzenden Pixeln. Andere fachliche Assertions blieben erhalten. Manager-/Registry- und getrennter Session-Pfad bestehen. Windows-Ausführung zurückgestellt.

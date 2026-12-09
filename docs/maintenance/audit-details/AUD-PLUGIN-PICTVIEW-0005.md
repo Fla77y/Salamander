@@ -6,6 +6,12 @@
 
 ## AUD-PLUGIN-PICTVIEW-0005 – Eingebettete ICC-Profile im WIC-Decoder berücksichtigen
 
+### Arbeitsstand und Restrisiko (09.12.2026)
+
+- **Belegt / implementiert:** 710ca659: ICC-Frame-Kontexte (max. 16), Standard-sRGB/IWICColorTransform vor EXIF, 32bppBGRA/Größenlimit; additive transparente ICC-PNG-Sollpixelprobe. Kein Windows-RED/GREEN zum Produktauftrag belegt. [Maßgeblicher Beleg](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L2520).
+- **Offen / nächster fachlicher Schritt:** Native ICC-Vollbild-/Thumbnail-Pixel/Alpha-Regression, Hostprüfung. Monitorprofil, weitere Quellprofile, farbverwaltete eingebettete Vorschauen und Export-Profil-/Metadatenerhalt offen; nicht als vollständiges Farbmanagement darstellen. [Abnahmevertrag WIC-06](../abnahme-details/WIC-06.md#wic-06).
+- Führender Rang/Zustand: [Auditindex](../Code-Audit-und-Massnahmenkatalog-5.2.md#aud-plugin-pictview-0005); keine Statusaufwertung. Historische Befund-/Aufwandstexte unten beschreiben ihren jeweiligen Quellstand, nicht zwingend einen heutigen Defekt. Vor Produktarbeit HEAD und jüngere Belege abgleichen; projektweite Reihenfolge gemäß [Übergabe](../Arbeitsstand-und-Uebergabe.md).
+
 > Vollständige ursprüngliche Karte: [Zeilen 1677–1684](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Code-Audit-und-Massnahmenkatalog-5.2.md?plain=1#L1677-L1684). Historische Zustände/Verifikationsgrenzen mit den jüngeren Fundstellen und HEAD abgleichen.
 
 **P1 · CONFIRMED_STATIC · IMPLEMENTED_UNVERIFIED · ADVANCED · A0/A7/A8/A10 · WIC-01/03/06.**

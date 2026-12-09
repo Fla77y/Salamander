@@ -8,6 +8,12 @@
 
 ### [ ] WIC-05 – Bildbearbeitung, Export, Zwischenablage (**P1**, TEILBELEGT)
 
+#### Arbeitsstand und nächste Abnahme (09.12.2026)
+
+- **Belegt / implementiert:** Native Transform-/Writer-/Clipboard-Tests x86/x64 auf aae7e76c PASS. 08.12. DPI-Export- und echte Fensterpixel-/Proportionsfälle ergänzt, Ausführung nicht belegt. [Maßgeblicher Nachweis](https://github.com/Fla77y/Salamander/blob/5bd95fa85b9c4891dfa3c316482a379ba3c6cf8e/docs/maintenance/abnahme-details/WIC-05.md?plain=1#L25).
+- **Offen / nächster fachlicher Schritt:** Reale Menü-/Tastatur-/Clipboard-/Save-Copy-/Overwrite-/Metadatenmatrix mit unabhängigen Pixeln und unveränderten Quellen; neue DPI-Fälle gezielt nachweisen. [Ergänzende Fachquelle](../audit-details/AUD-PLUGIN-PICTVIEW-0007.md).
+- Status und Priorität führt allein der [Abnahmeplan](../Testluecken-und-Abnahmeplan-5.2.md#wic-05); kein neuer Lauf, keine Schließung. Datierte ältere Aussagen unten nur historisch verwenden; vor Bearbeitung HEAD und verlinkte Originalbelege abgleichen. Aktuelle projektweite Reihenfolge: [Übergabe](../Arbeitsstand-und-Uebergabe.md).
+
 #### Verbindlicher Abnahmevertrag (aus zentralem Plan, unverändert)
 
 - **Fälle:** Rotate/Mirror/Zoom/Fit, Save Copy PNG/BMP/JPEG/TIFF,

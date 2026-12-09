@@ -8,6 +8,12 @@
 
 ## AUD-WORKER-0003 – Synchrones Unicode-F5 berücksichtigt gespeicherte Filter und Kopieroptionen nicht
 
+### Arbeitsstand und Restrisiko (09.12.2026)
+
+- **Belegt / implementiert:** 600f71a1 Standard 99/99 inkl. unverändertem DACL-Vertrag; ecf8be78 Delta Debug/Release x64 GREEN; f833e1d3 CopyAttributes/Security je 2/2; Release-Filter 6/18 GREEN einschließlich IgnoreAds/DirectoryStreams. Zwei REDs waren ausschließlich Fixture-Inventarisierung; korrigiert mit unabhängigen nativen W-Streams. [Maßgeblicher Beleg](../Entwicklungsjournal.md#nachweis-2026-12-09-a12-directory-streams).
+- **Offen / nächster fachlicher Schritt:** Zwölf verbleibende Release-Fälle (A11, erster FAIL stoppen), Debug-Gruppe, übrige gespeicherte Optionen, großer Worker-/Transfer-/Clipboard-Gegenlauf, vollständige Abnahme. Rekursive/privilegierte ACL/Owner-Recovery/EFS/Dateisystem-/Zielidentitäts- und restliche Legacy-Parität offen. Keine generelle Neuentwicklung oder erneute Ausführung der sechs bereits grünen Fälle als nächster Schritt. [Abnahmevertrag UP-04](../abnahme-details/UP-04.md#up-04).
+- Führender Rang/Zustand: [Auditindex](../Code-Audit-und-Massnahmenkatalog-5.2.md#aud-worker-0003); keine Statusaufwertung. Historische Befund-/Aufwandstexte unten beschreiben ihren jeweiligen Quellstand, nicht zwingend einen heutigen Defekt. Vor Produktarbeit HEAD und jüngere Belege abgleichen; projektweite Reihenfolge gemäß [Übergabe](../Arbeitsstand-und-Uebergabe.md).
+
 > 09.12.2026: DirectoryStreams Release isoliert GREEN, 6/18 Filterfälle belegt; Status/Abnahmekriterien unverändert. [Journalnachweis](../Entwicklungsjournal.md#nachweis-2026-12-09-directory-streams-green).
 
 > Vollständige ursprüngliche Karte: [Zeilen 1494–1561](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Code-Audit-und-Massnahmenkatalog-5.2.md?plain=1#L1494-L1561). Historische Zustände/Verifikationsgrenzen mit den jüngeren Fundstellen und HEAD abgleichen.

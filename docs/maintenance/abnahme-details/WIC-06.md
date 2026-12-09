@@ -8,6 +8,12 @@
 
 ### [ ] WIC-06 – Historische PictView-Funktionen und Codec-Parität (**P0**, BLOCKIERT)
 
+#### Arbeitsstand und nächste Abnahme (09.12.2026)
+
+- **Belegt / implementiert:** JPEG/TIFF-AutoRotate auf a1052718 nativ RED→GREEN, vier Builds laut vorangehendem 9e4b36cd; Vollbild-/Originalfarben-/DPI-Teilarbeiten nicht vollständige Parität. Legacy-Einschränkungen bleiben gesondert. [Maßgeblicher Nachweis](https://github.com/Fla77y/Salamander/blob/5bd95fa85b9c4891dfa3c316482a379ba3c6cf8e/docs/maintenance/abnahme-details/WIC-06.md?plain=1#L25).
+- **Offen / nächster fachlicher Schritt:** Original-PictView-Verhaltenskatalog mit allen historischen Funktionen und echten Host-/Config-/ICC-/Animations-/Vollbildfällen; fehlende Funktion nicht eigenmächtig streichen. [Ergänzende Fachquelle](../audit-details/AUD-PLUGIN-PICTVIEW-0007.md).
+- Status und Priorität führt allein der [Abnahmeplan](../Testluecken-und-Abnahmeplan-5.2.md#wic-06); kein neuer Lauf, keine Schließung. Datierte ältere Aussagen unten nur historisch verwenden; vor Bearbeitung HEAD und verlinkte Originalbelege abgleichen. Aktuelle projektweite Reihenfolge: [Übergabe](../Arbeitsstand-und-Uebergabe.md).
+
 #### Verbindlicher Abnahmevertrag (aus zentralem Plan, unverändert)
 
 - **Abnahme:** Je Alt-Funktion entweder **nachweislich erhalten**

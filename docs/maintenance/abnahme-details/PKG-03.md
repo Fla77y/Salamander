@@ -8,6 +8,12 @@
 
 ### [ ] PKG-03 – Saubere Windows-11-VM: portable Variante (**P0**, TEILBELEGT)
 
+#### Arbeitsstand und nächste Abnahme (09.12.2026)
+
+- **Belegt / implementiert:** RC2 e93553b7 Nutzer-Teilbericht und abschließende allgemeine Bestätigung; separate VM-Hashes/OS-/vollständige Logs fehlen. Reale Portable-Pakete 6c296a74 belegt; neuer Wurzel-Reparse-Test nicht verifiziert. [Maßgeblicher Nachweis](https://github.com/Fla77y/Salamander/blob/5bd95fa85b9c4891dfa3c316482a379ba3c6cf8e/docs/maintenance/abnahme-details/PKG-03.md?plain=1#L26).
+- **Offen / nächster fachlicher Schritt:** Nutzerentscheidung 03.12.: weitere VM-Versuche bis Produktkorrekturen/Automatisierung zurückstellen. Frischen Snapshot ohne Entwicklerwerkzeuge mit finalem 7z und exakten Hashes danach vollständig prüfen. [Ergänzende Fachquelle](../../../tools/release/Release-5.2-Gates.md).
+- Status und Priorität führt allein der [Abnahmeplan](../Testluecken-und-Abnahmeplan-5.2.md#pkg-03); kein neuer Lauf, keine Schließung. Datierte ältere Aussagen unten nur historisch verwenden; vor Bearbeitung HEAD und verlinkte Originalbelege abgleichen. Aktuelle projektweite Reihenfolge: [Übergabe](../Arbeitsstand-und-Uebergabe.md).
+
 #### Verbindlicher Abnahmevertrag (aus zentralem Plan, unverändert)
 
 - **Fälle:** Frischer Snapshot ohne VS, Windows SDK oder separat

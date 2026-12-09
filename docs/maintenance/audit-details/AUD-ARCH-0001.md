@@ -6,6 +6,12 @@
 
 ## AUD-ARCH-0001 – Optionalen Archiv- und Auswahlvertrag für exakte Namen spezifizieren
 
+### Arbeitsstand und Restrisiko (09.12.2026)
+
+- **Belegt / implementiert:** 08.12. auf 2ba00d10: optionale Lese-/Panel-/Extraktions-/Menütabellen vorhanden; ZIP Listing V1, 7z Panel V1/V2 und Extraktion V1. Vorhandene ABI nicht ersetzen. [Maßgeblicher Beleg](https://github.com/Fla77y/Salamander/blob/5bd95fa85b9c4891dfa3c316482a379ba3c6cf8e/docs/maintenance/audit-details/AUD-ARCH-0001.md?plain=1#L11).
+- **Offen / nächster fachlicher Schritt:** Restverträge für Mutationen, Ownership, Generation/Identität, Fehler-/Abbruchpfade und alte/neue Host-/Plugin-Binärmatrix abnehmen; UP-02/03 und Providerkarten gemeinsam lesen. [Abnahmevertrag UP-02](../abnahme-details/UP-02.md#up-02).
+- Führender Rang/Zustand: [Auditindex](../Code-Audit-und-Massnahmenkatalog-5.2.md#aud-arch-0001); keine Statusaufwertung. Historische Befund-/Aufwandstexte unten beschreiben ihren jeweiligen Quellstand, nicht zwingend einen heutigen Defekt. Vor Produktarbeit HEAD und jüngere Belege abgleichen; projektweite Reihenfolge gemäß [Übergabe](../Arbeitsstand-und-Uebergabe.md).
+
 > Vollständige ursprüngliche Karte: [Zeilen 428–439](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Code-Audit-und-Massnahmenkatalog-5.2.md?plain=1#L428-L439). Historische Zustände/Verifikationsgrenzen mit den jüngeren Fundstellen und HEAD abgleichen.
 
 **08.12.2026 – Abgleich mit `2ba00d10a5d81eb1684d512dc5e9825161a279fe`.** Die ursprünglich vorgeschlagenen optionalen Lese-, Panel-, Extraktions- und Menü-Auswahlverträge liegen inzwischen in `src/plugins/shared/spl_unicode.h`. Der ZIP-Provider liefert Listing V1. 7-Zip publiziert Panel V1/V2 und Extraktion V1; die Menü-Auswahl besitzt eigene Versionen. Archivindizes bleiben auf ihre ursprüngliche Auflistung bezogen. Der Host hält die kopierten UTF-16-Identitäten; das Plugin behält die native Zeilenlebensdauer beim Panelvertrag. Der vorhandene `plugin_unicode_sdk.cpp` erhält additive automatische ABI- und Aushandlungsprüfungen für die vier Archivtabellen, einschließlich nicht verfügbarer, abgelehnter und unvollständiger Tabellen. Kein neuer SDK-Vertrag in dieser Etappe. ZIP-Panel, W-Schreiboperationen und die Funktions- und Binärprüfung mit Alt-/Neukombinationen bleiben offen. Historischer Entwurf und Status bleiben daher im Katalog erhalten.

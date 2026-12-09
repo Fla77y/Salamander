@@ -2,6 +2,11 @@
 
 ## AUD-PLUGIN-REN-0012
 
+### Arbeitsstand und Restrisiko (09.12.2026)
+
+- **Belegt:** Überlaufreferenz auf `de9b3155` RED (376/3 von 379 Assertions); Produktkorrektur `907f2998beca8a79284c06f90ee6506698045a71`, betreffende native Verträge Debug/Release x64/Win32 GREEN. [Originalbefund](https://github.com/Fla77y/Salamander/blob/5bd95fa85b9c4891dfa3c316482a379ba3c6cf8e/docs/maintenance/audit-5.2/Renamer-Regeln.md?plain=1#L5-L7), [Logzuordnung](../Renamer-Unicode-Status.md).
+- **Offen/nächste Abnahme:** vollständige reale Host-/Plugin-Regel-, Vorschau-/Dateioperations- und Undo-Matrix auf integriertem Stand. Native GREEN-Ergebnisse nicht als Hostfreigabe behandeln. Führender Rang/Zustand: [Auditindex](../Code-Audit-und-Massnahmenkatalog-5.2.md), Abnahme [QA-01](../abnahme-details/QA-01.md), [UP-03](../abnahme-details/UP-03.md). Historische 0010/0011-Regelbefunde und ihre Korrekturbelege unten separat abgleichen.
+
 **Übergroße Regex-Gruppenreferenz läuft beim Parsen über. P1, A0/A1/A8, QA-01/UP-03; Korrigiert; betreffende native Verträge in Debug/Release x64/Win32 PASS, Gesamtabnahme separat blockiert.** Beim Review der Portierung auf Basis `de9b3155447875f59ad6b262733ee802ac6abb47` gefunden: ANSI- und W-Parser akkumulieren `i = i * 10 + digit` ohne Grenze. `$4294967296` wird auf dem geprüften MSVC-Stand als Gruppe null akzeptiert; weitere übergroße Zahlen können negative Capture-Indizes erzeugen. Dauerhafter Test ruft die tatsächliche gelinkte W-Optionsprüfung auf, ohne Dateioperation. RED: `renamer-capture-overflow-RED.log`, 376 PASS/3 FAIL bei 379 Assertions. Korrektur ausschließlich Produktcode: vor Multiplikation auf INT_MAX begrenzen, alle Ziffern für unveränderte Fehlerposition konsumieren und wie bisher undefinierte Gruppen ablehnen; derselbe sichere Zahlenlauf in Expansion und im Legacy-Parser. Führende Nullen einer gültigen Gruppe bleiben erlaubt. Bestehende Erwartungen unverändert; GREEN und endgültige Logzuordnung siehe [Arbeitsnachweis](../Renamer-Unicode-Status.md). Diese neue Audit-ID ist durch einen separat reproduzierten Speicher-/Regelauswertungsfehler begründet; keine neue Gap-ID nötig.
 
 Quell-Commit der Korrektur und der unveränderten geprüften Produkt-/Testdateien: `907f2998beca8a79284c06f90ee6506698045a71` (J-20261129-04); die früher angegebene Basis bleibt der tatsächliche Entdeckungsstand.

@@ -6,6 +6,12 @@
 
 ## AUD-PLUGIN-PICTVIEW-0003 – Thumbnail-Abbruch wird erst nach vollständiger WIC-Dekodierung geprüft
 
+### Arbeitsstand und Restrisiko (09.12.2026)
+
+- **Belegt / implementiert:** Kooperativer Abbruch zwischen WIC-Aufrufen und Pixelstreifen implementiert; native x86/x64-Abbruchregression und x64-Delta-Build auf 06e868a… PASS laut Karte. [Maßgeblicher Beleg](https://github.com/Fla77y/Salamander/blob/5bd95fa85b9c4891dfa3c316482a379ba3c6cf8e/docs/maintenance/audit-details/AUD-PLUGIN-PICTVIEW-0003.md?plain=1#L11).
+- **Offen / nächster fachlicher Schritt:** Echten Thumbnail-Host mit Pfadwechsel und Cancel während Dekodierung prüfen; nicht behaupten, jeder blockierende WIC-Aufruf sei unterbrechbar. [Abnahmevertrag WIC-03](../abnahme-details/WIC-03.md#wic-03).
+- Führender Rang/Zustand: [Auditindex](../Code-Audit-und-Massnahmenkatalog-5.2.md#aud-plugin-pictview-0003); keine Statusaufwertung. Historische Befund-/Aufwandstexte unten beschreiben ihren jeweiligen Quellstand, nicht zwingend einen heutigen Defekt. Vor Produktarbeit HEAD und jüngere Belege abgleichen; projektweite Reihenfolge gemäß [Übergabe](../Arbeitsstand-und-Uebergabe.md).
+
 > Vollständige ursprüngliche Karte: [Zeilen 1620–1628](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Code-Audit-und-Massnahmenkatalog-5.2.md?plain=1#L1620-L1628). Historische Zustände/Verifikationsgrenzen mit den jüngeren Fundstellen und HEAD abgleichen.
 
 **P1 · CONFIRMED_STATIC · IMPLEMENTED_UNVERIFIED · ADVANCED · A0/A7/A10 · WIC-03, QA-03.** Historischer Befund `b544e1417e89780852278bbe6f8421f542a67845`, am HEAD `e21c5810ebcf2e7c8b5d93e527af10ebbb72b00c` bestätigt; Umsetzung mit kooperativem Abbruch zwischen WIC-Aufrufen und Pixelstreifen siehe jüngsten Dokumentkopf. Native Abbruchregression x86/x64 und Debug/Release-x64-Delta-Build auf `06e868a3087b338488abb3a3bd0081e98b6094cf` PASS; echter Thumbnail-Host/Panelwechsel offen.

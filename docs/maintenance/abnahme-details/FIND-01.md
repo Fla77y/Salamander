@@ -8,6 +8,12 @@
 
 ### [ ] FIND-01 – Echte 32.700-UTF-16-Suchtreffer (**P1**, TEILBELEGT)
 
+#### Arbeitsstand und nächste Abnahme (09.12.2026)
+
+- **Belegt / implementiert:** NearLimit-Test vorhanden; früheres Erstellen der Fixture scheiterte mit Fehler 998. 32700er native/Panel-Navigation GREEN (UP-07), nicht mit Treffer/Action aus Original-Strg+F gleichsetzen. [Maßgeblicher Nachweis](https://github.com/Fla77y/Salamander/blob/5bd95fa85b9c4891dfa3c316482a379ba3c6cf8e/docs/maintenance/abnahme-details/FIND-01.md?plain=1#L24).
+- **Offen / nächster fachlicher Schritt:** Tatsächliche 32.700-UTF-16-Trefferfixture mit 255er Dateiname und Decoys, Originaldialog, Ergebnisaktion/Clipboard; bei Fixturefehler genaue Umgebung und Fehler erfassen. [Ergänzende Fachquelle](UP-07.md#up-07).
+- Status und Priorität führt allein der [Abnahmeplan](../Testluecken-und-Abnahmeplan-5.2.md#find-01); kein neuer Lauf, keine Schließung. Datierte ältere Aussagen unten nur historisch verwenden; vor Bearbeitung HEAD und verlinkte Originalbelege abgleichen. Aktuelle projektweite Reihenfolge: [Übergabe](../Arbeitsstand-und-Uebergabe.md).
+
 #### Verbindlicher Abnahmevertrag (aus zentralem Plan, unverändert)
 
 - **Fälle:** Ergebnis aus 32.700-UTF-16-Pfad mit 255er-Unicode-Dateiname,

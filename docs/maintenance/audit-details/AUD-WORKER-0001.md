@@ -8,6 +8,12 @@
 
 ## AUD-WORKER-0001 – Das Ziel ohne Stream-Unterstützung kann trotz benannter Quelldatenströme freigegeben werden
 
+### Arbeitsstand und Restrisiko (09.12.2026)
+
+- **Belegt / implementiert:** Auf 6c2b6f8b ADS-Nachprüfung für Hintergrund-F6 nativ x86/x64 RED→GREEN; 72d870e5 physischer rekursiver F6 auf NTFS→NTFS Debug/Release x64 4/4 PASS. Merge-/Standardregression 68274c40 und 600f71a1 GREEN. 07.12. 759ec4fe Nr. 99–108 rekursive und streamlose Worker-F6-Fälle PASS im insgesamt RED gebliebenen Volltest ([Beleg](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L2316)). [Maßgeblicher Beleg](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L2312).
+- **Offen / nächster fachlicher Schritt:** Noch nicht abgedeckte kleine/synchrone F6-/Clipboard- und weitere streamlose Zielkonfigurationen mit gefülltem/leeren ADS (Quelle erhalten), SMB/FAT/exFAT und vollständige GUI-/Worker-Matrix getrennt von bereits belegten NTFS-/Worker-Fällen. Siehe UP-04/0004. [Abnahmevertrag UP-04](../abnahme-details/UP-04.md#up-04).
+- Führender Rang/Zustand: [Auditindex](../Code-Audit-und-Massnahmenkatalog-5.2.md#aud-worker-0001); keine Statusaufwertung. Historische Befund-/Aufwandstexte unten beschreiben ihren jeweiligen Quellstand, nicht zwingend einen heutigen Defekt. Vor Produktarbeit HEAD und jüngere Belege abgleichen; projektweite Reihenfolge gemäß [Übergabe](../Arbeitsstand-und-Uebergabe.md).
+
 > Vollständige ursprüngliche Karte: [Zeilen 1305–1376](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Code-Audit-und-Massnahmenkatalog-5.2.md?plain=1#L1305-L1376). Historische Zustände/Verifikationsgrenzen mit den jüngeren Fundstellen und HEAD abgleichen.
 
 - [Historischer Mehrfachnachweis: 05.12.2026 – Standard-Preflight-Korrektur auf Windows GREEN / Standardregression 81/81 GREEN (AUD-PLUGIN-7Z-0001/0002, AUD- …](https://github.com/Fla77y/Salamander/blob/1843580624d305e4bcacda886956630e282da6c6/docs/maintenance/audit-details/AUD-PLUGIN-7Z-0001.md?plain=1#L14) (vollständiger unveränderter Wortlaut).

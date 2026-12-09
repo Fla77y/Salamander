@@ -8,6 +8,12 @@
 
 ## AUD-FIND-0001 · Explizite Suchwurzel verliert ein abschließendes Leerzeichen
 
+### Arbeitsstand und Restrisiko (09.12.2026)
+
+- **Belegt / implementiert:** 325d1692: explizite Langpfadwurzel wortgetreu zum Validator; native RED→GREEN x86/x64, vier Hostbuilds und Originaldialog Debug/Release je Exit 0 einschließlich null Nachbartreffern, gültiger zweiter Wurzel und ExtendedLongRoot. Index VERIFIED; ältere READY-Tabelle beschreibt die frühere Diagnose. [Maßgeblicher Beleg](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L1607).
+- **Offen / nächster fachlicher Schritt:** Ursprüngliche RED/GREEN-Belege vor Änderung an Parser/Resolver lesen; exakte terminale Leerzeichen, explizite Langpfade und übrige Legacy-Verträge erhalten. Keine Neuimplementierung allein wegen historischer Befundbeschreibung. [Abnahmevertrag FIND-04](../abnahme-details/FIND-04.md#find-04).
+- Führender Rang/Zustand: [Auditindex](../Code-Audit-und-Massnahmenkatalog-5.2.md#aud-find-0001); keine Statusaufwertung. Historische Befund-/Aufwandstexte unten beschreiben ihren jeweiligen Quellstand, nicht zwingend einen heutigen Defekt. Vor Produktarbeit HEAD und jüngere Belege abgleichen; projektweite Reihenfolge gemäß [Übergabe](../Arbeitsstand-und-Uebergabe.md).
+
 > Vollständige ursprüngliche Karte: [Zeilen 448–474](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Code-Audit-und-Massnahmenkatalog-5.2.md?plain=1#L448-L474). Historische Zustände/Verifikationsgrenzen mit den jüngeren Fundstellen und HEAD abgleichen.
 
 | Merkmal | Wert |

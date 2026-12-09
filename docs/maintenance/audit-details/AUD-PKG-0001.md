@@ -8,6 +8,12 @@
 
 ## AUD-PKG-0001 – Release-Positivliste und tatsächlichen VM-Lieferumfang abnehmen
 
+### Arbeitsstand und Restrisiko (09.12.2026)
+
+- **Belegt / implementiert:** Reale Release-Positivliste auf 6c296a74 und synthetisch 57924d7a PASS; 08.12. zusätzliche Reparse-Wurzel-, Installationsinventar-, Inno-Registrierungs- und Shortcut-Checks vorbereitet, keine neue echte Installationsabnahme. [Maßgeblicher Beleg](https://github.com/Fla77y/Salamander/blob/5bd95fa85b9c4891dfa3c316482a379ba3c6cf8e/docs/maintenance/audit-details/AUD-PKG-0001.md?plain=1#L13).
+- **Offen / nächster fachlicher Schritt:** Realer finaler Paket-/Installer-/Public-Artifact-Gegenlauf samt dynamischen Abhängigkeiten/Lizenzen und sauberer VM. Nutzer-Aufschub der VM-Versuche beachten; Reparse-/Lifecycle-Negativfälle gezielt prüfen. [Abnahmevertrag PKG-02](../abnahme-details/PKG-02.md#pkg-02).
+- Führender Rang/Zustand: [Auditindex](../Code-Audit-und-Massnahmenkatalog-5.2.md#aud-pkg-0001); keine Statusaufwertung. Historische Befund-/Aufwandstexte unten beschreiben ihren jeweiligen Quellstand, nicht zwingend einen heutigen Defekt. Vor Produktarbeit HEAD und jüngere Belege abgleichen; projektweite Reihenfolge gemäß [Übergabe](../Arbeitsstand-und-Uebergabe.md).
+
 > Vollständige ursprüngliche Karte: [Zeilen 1213–1285](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Code-Audit-und-Massnahmenkatalog-5.2.md?plain=1#L1213-L1285). Historische Zustände/Verifikationsgrenzen mit den jüngeren Fundstellen und HEAD abgleichen.
 
 **08.12.2026 – Direkte Wurzeln der Prüfsummenvalidatoren geprüft (PKG-02/03; IMPLEMENTED_UNVERIFIED).** Auf `f75a624b24163521ced99c8776af0a3491509073` fehlte dem äußeren Release-Manifest und dem allgemeinen Portable-Manifest die Prüfung der direkten Paketwurzel. Beide verwerfen jetzt Reparse Points vor dem Manifestlesen. Die registrierten Paketregressionen prüfen je eine Referenz auf ein zuvor gültiges Inventar und verlangen die konkrete Wurzelablehnung. Übergeordnete Verzeichnisse, konkurrierende Änderungen und die tatsächliche Clean-VM-Abnahme sind durch diese Fälle nicht geprüft. Windows- und Paketläufe ausstehend.

@@ -8,6 +8,12 @@
 
 ### [ ] MGMT-01 – Gesamter Update-/Build-/Test-/Setup-Ablauf (**P1**, OFFEN)
 
+#### Arbeitsstand und nächste Abnahme (09.12.2026)
+
+- **Belegt / implementiert:** RC2 Setup e93553b7 GREEN; kombinierter Clean-Build/Test/Setup auf 28c18a48 PASS. Kein vollständiger autorisierter Update-Gesamtlauf belegt. [Maßgeblicher Nachweis](https://github.com/Fla77y/Salamander/blob/5bd95fa85b9c4891dfa3c316482a379ba3c6cf8e/docs/maintenance/abnahme-details/MGMT-01.md?plain=1#L32).
+- **Offen / nächster fachlicher Schritt:** Gesamtablauf mit expliziter Update-Autorisierung, Fehlercodes, Reihenfolge und Wiederholung; finale Paket-/Clean-Build-Nachweise nach Produktabnahme.
+- Status und Priorität führt allein der [Abnahmeplan](../Testluecken-und-Abnahmeplan-5.2.md#mgmt-01); kein neuer Lauf, keine Schließung. Datierte ältere Aussagen unten nur historisch verwenden; vor Bearbeitung HEAD und verlinkte Originalbelege abgleichen. Aktuelle projektweite Reihenfolge: [Übergabe](../Arbeitsstand-und-Uebergabe.md).
+
 #### Verbindlicher Abnahmevertrag (aus zentralem Plan, unverändert)
 
 - **Fälle:** Autorisiert auf sauberem Test-Checkout

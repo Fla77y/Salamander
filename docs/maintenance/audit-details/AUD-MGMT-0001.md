@@ -6,6 +6,12 @@
 
 ## AUD-MGMT-0001 – Einzelaufruf meldet nach erforderlichem GUI-SKIP erfolgreichen Abschluss
 
+### Arbeitsstand und Restrisiko (09.12.2026)
+
+- **Belegt / implementiert:** 48c3ffbb: synthetischer GUI-Kindprozess mit Exit 0/SKIP RED→GREEN; Einzelmodus Fehler, Sammlung erforderlicher SKIP, echter Exit 17 bleibt FAIL. 22502d0f bestätigte Vertrags-/Planprüfung. [Maßgeblicher Beleg](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L2154).
+- **Offen / nächster fachlicher Schritt:** Realen erforderlichen GUI-SKIP und tatsächlichen Gesamtlauf getrennt belegen; keine Testabschlußaufwertung aus Planprüfung. [Abnahmevertrag MGMT-02](../abnahme-details/MGMT-02.md#mgmt-02).
+- Führender Rang/Zustand: [Auditindex](../Code-Audit-und-Massnahmenkatalog-5.2.md#aud-mgmt-0001); keine Statusaufwertung. Historische Befund-/Aufwandstexte unten beschreiben ihren jeweiligen Quellstand, nicht zwingend einen heutigen Defekt. Vor Produktarbeit HEAD und jüngere Belege abgleichen; projektweite Reihenfolge gemäß [Übergabe](../Arbeitsstand-und-Uebergabe.md).
+
 > Vollständige ursprüngliche Karte: [Zeilen 382–401](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Code-Audit-und-Massnahmenkatalog-5.2.md?plain=1#L382-L401). Historische Zustände/Verifikationsgrenzen mit den jüngeren Fundstellen und HEAD abgleichen.
 
 > Historischer identischer Nachweis: [Originaljournal, Zeile 2154](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L2154).

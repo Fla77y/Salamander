@@ -7,7 +7,7 @@
 
 ## 1. Zweck und Geltungsbereich
 
-Einzige maßgebliche Gap-Liste: Status, Priorität und Checkbox pro ID; der vollständige verbindliche Abnahmevertrag steht in der direkt verlinkten Einzelkarte. Vor Bearbeitung diese Karte und relevante historische Belege lesen, mit HEAD abgleichen und Status hier fortschreiben. Keine Abnahme aus einem Teilnachweis. [Anforderungen A0–A12](../../Anforderungen.md), [AGENTS.md](../../AGENTS.md) und [Release-Gates](../../tools/release/Release-5.2-Gates.md) gelten unverändert.
+Einzige maßgebliche Gap-Liste: Status, Priorität und Checkbox pro ID; der vollständige verbindliche Abnahmevertrag steht in der direkt verlinkten Einzelkarte. Vor Bearbeitung diese Karte und relevante historische Belege lesen, mit HEAD abgleichen und Status hier fortschreiben. Die Arbeitsstandsblöcke der 35 Einzelkarten sind datierte Orientierung (Beleg mit Quell-SHA, Grenzen, nächste konkrete Abnahme), keine zweite Statusliste. Vollständigen Abnahmevertrag darunter weiterhin lesen; historische Angaben nicht als aktuellen Zustand übernehmen. Bei Fortschreibung den Arbeitsstandsblock und die führende Gap-Zeile zusammen abgleichen. Keine Abnahme aus einem Teilnachweis. [Anforderungen A0–A12](../../Anforderungen.md), [AGENTS.md](../../AGENTS.md) und [Release-Gates](../../tools/release/Release-5.2-Gates.md) gelten unverändert.
 
 Historische Ausgangsbasis, globale M0/M1-Arbeitsfortschritte und vollständige Nachweisketten: [Originalplan](archiv/2026-12-09-af4d0e1f/Testluecken-und-Abnahmeplan-5.2.md); [Journal](Entwicklungsjournal.md), [Übergabe](Arbeitsstand-und-Uebergabe.md), [Audit](Code-Audit-und-Massnahmenkatalog-5.2.md).
 

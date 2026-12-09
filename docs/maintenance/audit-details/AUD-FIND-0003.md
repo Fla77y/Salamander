@@ -8,6 +8,12 @@
 
 ## AUD-FIND-0003 · Eigentum und Synchronisierung der Ignore-Regeln absichern
 
+### Arbeitsstand und Restrisiko (09.12.2026)
+
+- **Belegt / implementiert:** 65f222a0: native vollständige Regel-Snapshots und Legacy-Find-Quellvertrag x86/x64 PASS. 08.12. zusätzliche atomare Abbruchanforderung, laufbezogene Fertigmeldung, Regex-/Mapping-/Ganzwortkorrekturen noch nicht real verifiziert. [Maßgeblicher Beleg](https://github.com/Fla77y/Salamander/blob/5bd95fa85b9c4891dfa3c316482a379ba3c6cf8e/docs/maintenance/audit-details/AUD-FIND-0003.md?plain=1#L23).
+- **Offen / nächster fachlicher Schritt:** Parallele Originaldialoge und aktive Worker-Fehlermatrix/Cancel, unabhängige Ergebnis- und Quellassertions; alte Fehlerbeschreibung nicht als erneute offene Implementierung missverstehen. [Abnahmevertrag FIND-05](../abnahme-details/FIND-05.md#find-05).
+- Führender Rang/Zustand: [Auditindex](../Code-Audit-und-Massnahmenkatalog-5.2.md#aud-find-0003); keine Statusaufwertung. Historische Befund-/Aufwandstexte unten beschreiben ihren jeweiligen Quellstand, nicht zwingend einen heutigen Defekt. Vor Produktarbeit HEAD und jüngere Belege abgleichen; projektweite Reihenfolge gemäß [Übergabe](../Arbeitsstand-und-Uebergabe.md).
+
 > Vollständige ursprüngliche Karte: [Zeilen 475–512](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Code-Audit-und-Massnahmenkatalog-5.2.md?plain=1#L475-L512). Historische Zustände/Verifikationsgrenzen mit den jüngeren Fundstellen und HEAD abgleichen.
 
 **08.12.2026 – Angrenzender Ganzwortbefund bei FIND-04/05, IMPLEMENTED_UNVERIFIED.** Auf `3913dbdc49bd65a1c508ed9c7af5b718f13ba336` adressierten die vier Ganzwortprüfungen der normalen und der Regex-Suche die 256-Werte-Tabelle mit `char`. Bei einem negativen Bytewert lag der Index außerhalb der Tabelle. Eine gemeinsame Abfrage verwendet jetzt einen vorzeichenlosen Byteindex und erhält die bisherigen Grenzen und die Sonderregel für Unterstriche. Zwei automatische Modusprüfungen verwenden die aktuelle Windows-ANSI-Klassifikation und vergleichen die erwarteten Ergebnisdateien. Laufzeit-, Locale- und Regex-Weiterentwicklung bleiben offen.

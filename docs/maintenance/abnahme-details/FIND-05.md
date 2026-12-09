@@ -8,6 +8,12 @@
 
 ### [ ] FIND-05 – Nebenläufigkeit und Fehlerpfade (**P2**, OFFEN)
 
+#### Arbeitsstand und nächste Abnahme (09.12.2026)
+
+- **Belegt / implementiert:** 08.12. native Suchregel-Snapshots und Suchabbruch auf 65f222a0 x64/Win32 PASS; neue Mapping-, Regex-Fortschritt-, verspätete Fertigmeldung- und Cancel-Fälle vorbereitet. [Maßgeblicher Nachweis](https://github.com/Fla77y/Salamander/blob/5bd95fa85b9c4891dfa3c316482a379ba3c6cf8e/docs/maintenance/abnahme-details/FIND-05.md?plain=1#L31).
+- **Offen / nächster fachlicher Schritt:** Native Teilergebnisse nicht auf parallele Originaldialoge übertragen. Reale Fehler-/Nebenläufigkeits-/Abbruchtests und unabhängige Unicode-Ergebnis-/Quellassertions ausführen. [Ergänzende Fachquelle](../audit-details/AUD-FIND-0003.md).
+- Status und Priorität führt allein der [Abnahmeplan](../Testluecken-und-Abnahmeplan-5.2.md#find-05); kein neuer Lauf, keine Schließung. Datierte ältere Aussagen unten nur historisch verwenden; vor Bearbeitung HEAD und verlinkte Originalbelege abgleichen. Aktuelle projektweite Reihenfolge: [Übergabe](../Arbeitsstand-und-Uebergabe.md).
+
 #### Verbindlicher Abnahmevertrag (aus zentralem Plan, unverändert)
 
 - **Fälle:** Cancel während Enumeration/Content-Grep/Regex,
