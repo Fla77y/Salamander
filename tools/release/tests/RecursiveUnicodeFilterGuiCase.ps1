@@ -168,6 +168,70 @@ function Test-RecursiveUnicodeDirectoryAttributesGui {
     }
 }
 
+# Independent native enumeration for the failing long-file ADS test.
+# The FileSystem provider's Get-Item -Stream fails on this existing long path.
+function Get-RecursiveIgnoreAdsStreamNames {
+    param([string]$Path)
+    if (-not ('RecursiveIgnoreAdsInventory' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+
+public static class RecursiveIgnoreAdsInventory
+{
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct StreamData
+    {
+        public long Size;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 296)]
+        public string Name;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    private static extern IntPtr FindFirstStreamW(string path, int infoLevel, out StreamData data, uint flags);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool FindNextStreamW(IntPtr handle, out StreamData data);
+
+    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool FindClose(IntPtr handle);
+
+    public static string[] Names(string path)
+    {
+        // The fixture uses an absolute local path; use the extended-length
+        // Win32 spelling rather than any provider or ANSI conversion.
+        if (path.Length < 3 || path[1] != ':' || path[2] != '\\')
+            throw new ArgumentException("Expected an absolute local fixture path.");
+        StreamData data;
+        IntPtr handle = FindFirstStreamW(@"\\?\" + path, 0, out data, 0);
+        if (handle == new IntPtr(-1))
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "FindFirstStreamW failed");
+        try
+        {
+            var names = new List<string> { data.Name };
+            while (FindNextStreamW(handle, out data))
+                names.Add(data.Name);
+            int error = Marshal.GetLastWin32Error();
+            if (error != 38) // ERROR_HANDLE_EOF: normal end of enumeration
+                throw new Win32Exception(error, "FindNextStreamW failed");
+            return names.ToArray();
+        }
+        finally
+        {
+            if (!FindClose(handle))
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "FindClose failed");
+        }
+    }
+}
+'@
+    }
+    [RecursiveIgnoreAdsInventory]::Names($Path)
+}
+
 # Separate real-host F5 regression for the persisted Ignore ADS option.
 function Test-RecursiveUnicodeIgnoreAdsGui {
     param([object]$Fixture, [string]$Source)
@@ -180,16 +244,16 @@ function Test-RecursiveUnicodeIgnoreAdsGui {
     Assert-True ([Linq.Enumerable]::SequenceEqual[byte](
         [IO.File]::ReadAllBytes($original + $stream), $bytes)) 'Seed distinct populated ADS'
     Assert-True ([IO.File]::ReadAllBytes($original + $empty).Length -eq 0) 'Seed empty ADS'
-    $before = @(Get-Item -LiteralPath $original -Stream *)
+    $before = @(Get-RecursiveIgnoreAdsStreamNames $original)
     Assert-True ($before.Count -eq 3) 'Source has exactly primary plus two named streams'
     Test-RecursiveUnicodeFilterGui -Fixture $Fixture -Mode 'KeepEmpty' -Source $Source
     $copied = Join-Path (Join-Path $Fixture.Target $Fixture.Name) $Fixture.Keep
-    $after = @(Get-Item -LiteralPath $copied -Stream *)
-    Assert-True ($after.Count -eq 1 -and $after[0].Stream -eq ':$DATA') 'Recursive Ignore ADS leaves only primary stream'
+    $after = @(Get-RecursiveIgnoreAdsStreamNames $copied)
+    Assert-True ($after.Count -eq 1 -and $after[0] -eq '::$DATA') 'Recursive Ignore ADS leaves only primary stream'
     Assert-True ([Linq.Enumerable]::SequenceEqual[byte](
         [IO.File]::ReadAllBytes($original + $stream), $bytes)) 'Populated source ADS unchanged'
     Assert-True ([IO.File]::ReadAllBytes($original + $empty).Length -eq 0) 'Empty source ADS unchanged'
-    Assert-True (@(Get-Item -LiteralPath $original -Stream *).Count -eq 3) 'Exact source stream count unchanged'
+    Assert-True (@(Get-RecursiveIgnoreAdsStreamNames $original).Count -eq 3) 'Exact source stream count unchanged'
 }
 
 # Real-host counterpart to the directory stream and budget regression.
