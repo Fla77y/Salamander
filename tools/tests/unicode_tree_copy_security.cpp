@@ -69,7 +69,7 @@ void MakeDir(const std::wstring& path)
 {
     Require(CreateDirectoryW(Extended(path).c_str(), nullptr) != FALSE, "create private directory");
 }
-void SetDacl(const std::wstring& path, const std::wstring& sddl)
+void SetDacl(const std::wstring& path, const std::wstring& sddl, const char* fixtureName)
 {
     PSECURITY_DESCRIPTOR descriptor = nullptr;
     Require(ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1,
@@ -80,10 +80,23 @@ void SetDacl(const std::wstring& path, const std::wstring& sddl)
     Require(GetSecurityDescriptorDacl(descriptor, &present, &acl, &defaulted) && present && acl,
         "fixture DACL");
     auto file = Open(path, WRITE_DAC);
-    Require(file.value != INVALID_HANDLE_VALUE &&
-        SetSecurityInfo(file.value, SE_FILE_OBJECT,
-            DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
-            nullptr, nullptr, acl, nullptr) == ERROR_SUCCESS, "set independent protected fixture DACL");
+    if (file.value == INVALID_HANDLE_VALUE)
+    {
+        const DWORD error = GetLastError();
+        std::fprintf(stderr, "Fixture DACL: %s (%zu UTF-16 units), CreateFileW(WRITE_DAC) failed (Win32 %lu)\n",
+            fixtureName, path.size(), error);
+        Require(false, "open independent protected fixture DACL");
+    }
+    const DWORD error = SetSecurityInfo(file.value, SE_FILE_OBJECT,
+        DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+        nullptr, nullptr, acl, nullptr);
+    if (error != ERROR_SUCCESS)
+    {
+        // SetSecurityInfo returns its Win32 status directly, not via GetLastError.
+        std::fprintf(stderr, "Fixture DACL: %s (%zu UTF-16 units), SetSecurityInfo failed (Win32 %lu)\n",
+            fixtureName, path.size(), error);
+        Require(false, "set independent protected fixture DACL");
+    }
 }
 
 // Independent comparison of owner/group/protection and every ordered ACE,
@@ -200,15 +213,15 @@ int main()
         const auto grant = L"D:P(A;OICI;FA;;;" + sid + L")";
         MakeDir(source);
         MakeDir(parent);
-        SetDacl(source, grant + L"(A;OICI;FR;;;AU)");
-        SetDacl(parent, grant + L"(A;OICI;FR;;;WD)");
+        SetDacl(source, grant + L"(A;OICI;FR;;;AU)", "source root");
+        SetDacl(parent, grant + L"(A;OICI;FR;;;WD)", "target parent");
         MakeDir(source + first);
         MakeDir(source + second);
-        SetDacl(source + second, grant + L"(A;OICI;FR;;;SY)");
+        SetDacl(source + second, grant + L"(A;OICI;FR;;;SY)", "nested source directory");
         MakeDir(source + empty);
         Write(source + protectedFile, 0x13);
         Write(source + inheritedFile, 0x27);
-        SetDacl(source + protectedFile, L"D:P(A;;FA;;;" + sid + L")(A;;FR;;;AU)");
+        SetDacl(source + protectedFile, L"D:P(A;;FA;;;" + sid + L")(A;;FR;;;AU)", "protected source file");
         Require((source + protectedFile).size() > MAX_PATH, "actual long Unicode file");
         const std::vector<std::wstring> relative{L"", first, second, empty, protectedFile, inheritedFile};
         std::map<std::wstring, Signature> expected;
@@ -256,7 +269,7 @@ int main()
         policy.copySecurity = true;
         const auto guard = parent + L"\\guard";
         MakeDir(guard);
-        SetDacl(guard, grant + L"(A;OICI;FR;;;AN)");
+        SetDacl(guard, grant + L"(A;OICI;FR;;;AN)", "collision guard directory");
         Write(guard + L"\\foreign.bin", 0x55);
         const auto guardSignature = ReadSecurity(guard);
         const auto foreignSignature = ReadSecurity(guard + L"\\foreign.bin");
