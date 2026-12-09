@@ -168,3 +168,7 @@ Ausgangsbranch `bugfix/v5.2`, HEAD `7c6af489decedaf189d803b1980b465819b201a3`. V
 ## 09.12.2026 – Journalrotation nach letztem RED-Gegenlauf
 
 Ausgangsbranch `bugfix/v5.2`, HEAD `eaaf048886a809a6f78aabb6f03395fbbad927f0`. Vollständiges byteidentisches [Journal vor Rotation](2026-12-09-eaaf0488/Entwicklungsjournal.md), Originalpfad `docs/maintenance/Entwicklungsjournal.md`, Git-Blob `cf85508fe5d9ba531e08f483eed5db553319cbd1`, 28705 Zeichen (UTF-16); [fester Quellstand](https://github.com/Fla77y/Salamander/blob/eaaf048886a809a6f78aabb6f03395fbbad927f0/docs/maintenance/Entwicklungsjournal.md). Abgeschlossener Renamer-Korrektureintrag auf Anker, Kurzbefund und Originalverweis reduziert; alle anderen Einträge erhalten. Strukturprüfungen nach Rotation hier nicht ausführbar.
+
+## 09.12.2026 – Journalrotation nach Clipboard-Regression
+
+Ausgangsbranch `bugfix/v5.2`, HEAD `f1bbe753f188f82c9d8c12d8d135acd80140df13`. Vollständiges byteidentisches [Journal vor Rotation](2026-12-09-f1bbe753/Entwicklungsjournal.md), Originalpfad `docs/maintenance/Entwicklungsjournal.md`, Git-Blob `29cef266b498c3efe03493b4a4f4468e7f49f407`, 29374 Zeichen (UTF-16); [fester Quellstand](https://github.com/Fla77y/Salamander/blob/f1bbe753f188f82c9d8c12d8d135acd80140df13/docs/maintenance/Entwicklungsjournal.md). Drei abgeschlossene Nachweise auf Anker, Kurzbefunde und Originalverweise reduziert; alle anderen Einträge erhalten.

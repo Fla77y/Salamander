@@ -40,23 +40,7 @@ Vollständige Nachweise einschließlich Logs, Hashes, Varianten, Assertions und 
 
 **Vorrang (A11):** Alle 17 ursprünglichen Manager-REDs gezielt GREEN: sechs Filter (36/36 kumulativ), acht Debug-PictView einschließlich separatem Find ViewPictView ([Nachweis](Entwicklungsjournal.md#nachweis-2026-12-09-pictview-green)), beide Find-Baselines ([Nachweis](Entwicklungsjournal.md#nachweis-2026-12-09-find-map-green)), Renamer Debug AdvancedClipboardExportOriginal auf `eaaf048886a809a6f78aabb6f03395fbbad927f0` ([Nachweis](Entwicklungsjournal.md#nachweis-2026-12-09-renamer-export-green)). Kein neuer integrierter Volltest; keine Gesamtfreigabe.
 
-**Nächster Schritt:** Verwandte Renamer-Clipboard-Fälle Debug/Release mit bereits erfolgreich gebauten Binärdateien auf `eaaf0488`, Originalexport Debug bereits belegt (13 weitere Einzelfälle). Keine Wiederholungsserie, keine Teständerung. Alle Salamander-Instanzen regulär schließen, nicht erhöhte Konsole:
-
-```powershell
-git pull --ff-only origin bugfix/v5.2
-if ($LASTEXITCODE -ne 0) { throw 'Fast-forward fehlgeschlagen' }
-foreach ($config in 'Debug','Release') {
-    $binary = (Resolve-Path -LiteralPath ".\.Build\salamander\${config}_x64\salamand.exe").Path
-    $cases = @('AdvancedClipboardExportEdited','AdvancedClipboardImport','AdvancedClipboardRoundTrip','AdvancedClipboardUndo','AdvancedClipboardMalformed','AdvancedClipboardUnicode')
-    if ($config -eq 'Release') { $cases = @('AdvancedClipboardExportOriginal') + $cases }
-    foreach ($case in $cases) {
-        pwsh -Sta -NoProfile -NonInteractive -File .\tools\release\tests\Test-SalamanderGui-LongPaths.ps1 -SalamanderExe $binary -RenamerHostCase $case
-        if ($LASTEXITCODE -ne 0) { throw "$config $case fehlgeschlagen" }
-    }
-}
-```
-
-Danach Environment-Reload-Parität (regulär, x64/Win32, Unicode-Namen/Werte, Reload) gezielt prüfen: Registry enthält keinen direkten Reload-Test; Preflight ist kein Produkt-Reload-Nachweis. Noch nicht abgenommen. Anschließend integrierter Volltest und separate Release-Gates. Nutzerentscheidung 08.12. zu weiteren isolierten A/B-Serien bleibt bestehen. Session-Adapter --check PASS auf `921e3a24`; Filter/isolierte Find-Gruppe weiterhin BLOCKED im Session-Runner. Weitere Worker-/Kollisions-/Metadaten-/Clipboard-, rekursive/privilegierte ACL-/Owner-Recovery-/EFS-/Dateisystemmatrix, Legacy-Parität und sämtliche separaten Release-Gates bleiben offen. Release NO-GO.
+**Nächster Schritt:** Renamer-Clipboard-Regression auf `f1bbe753f188f82c9d8c12d8d135acd80140df13` (Produktbuild `eaaf0488`) 13/13 GREEN, kumulativ 14/14 ([Nachweis](Entwicklungsjournal.md#nachweis-2026-12-09-renamer-clipboard-regression)). Environment-Reload-Parität: kein direkter registrierter Produkttest. Ergänzender x64-Nachweis ohne Änderung bestehender Tests: reguläre Debug-/Release-Instanz mit prozesslokalen Unicode-Namen/Werten starten; Einstellung Configuration > General > Keep environment variables updated to system values muss bereits aktiv sein. Vor und nach gezielter WM_SETTINGCHANGE-Nachricht die Werte in einem jeweils neu gestarteten Kindprozess exakt prüfen. [Konkrete Befehle](abnahme-details/QA-03.md#environment-reload-probe). Win32, automatisierter Reload-Nachweis und vollständige Parität bleiben offen. Nach x64-Prüfung integrierter Volltest und separate Release-Gates. Nutzerentscheidung 08.12. zu weiteren isolierten A/B-Serien bleibt bestehen. Session-Adapter --check PASS auf `921e3a24`; Filter/isolierte Find-Gruppe weiterhin BLOCKED im Session-Runner. Weitere Worker-/Kollisions-/Metadaten-/Clipboard-, rekursive/privilegierte ACL-/Owner-Recovery-/EFS-/Dateisystemmatrix, Legacy-Parität und sämtliche separaten Release-Gates bleiben offen. Release NO-GO.
 
 **Weitere offene Arbeitsbereiche:** [Abnahmeplan](Testluecken-und-Abnahmeplan-5.2.md) und [Auditindex](Code-Audit-und-Massnahmenkatalog-5.2.md) führen sämtliche verbleibenden Aufgaben und Restrisiken. Die neuen Arbeitsstandsblöcke der Einzelkarten trennen belegte Teilfälle, verbleibende Grenzen und nächsten Prüfauftrag.
 
