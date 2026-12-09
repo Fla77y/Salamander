@@ -24,8 +24,12 @@ HRESULT PrepareOpaqueBgra(const DecodedImage& image,
 
     try
     {
+        // COLORREF is 0x00BBGGRR. Extract each byte without the narrowing
+        // conversions inside the Win32 color macros (MSVC /RTCc).
         const unsigned backgroundChannels[] = {
-            GetBValue(background), GetGValue(background), GetRValue(background)};
+            (background >> 16) & 0xFFu,
+            (background >> 8) & 0xFFu,
+            background & 0xFFu};
         std::vector<std::uint8_t> result(image.bgra);
         for (std::size_t i = 0; i < result.size(); i += 4)
         {

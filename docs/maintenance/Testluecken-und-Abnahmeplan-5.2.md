@@ -220,7 +220,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 
 ### [ ] WIC-02 – Echter F3-Host über mehrere Bildformate (**P0**, TEILBELEGT)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [WIC-02](abnahme-details/WIC-02.md#wic-02). Aktueller Debug-Host-RED (RTC#1), Ursachenlokalisierung vorrangig.
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [WIC-02](abnahme-details/WIC-02.md#wic-02). Aktueller Debug-Host-RED (RTC#1), Produktkorrektur nach Callstack-Nachweis implementiert; gezielter GREEN-Gegenlauf offen.
 
 <a id="wic-03"></a>
 
