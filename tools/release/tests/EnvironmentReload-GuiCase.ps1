@@ -162,8 +162,8 @@ public static class OpenSalEnvironmentReloadNative {
         # Wait for the owned processes even if the subsequent content assertion fails.
         $previousChild = $actual.childPid
         $childId = [int]$actual.childPid
-        $shellId = [int]$actual.shellPid
-        Wait-Until { -not (Get-Process -Id $childId,$shellId -ErrorAction SilentlyContinue) } "Owned $phase child and command shell exit" -TimeoutSecondsOverride 15
+        $probeShellPid = [int]$actual.shellPid
+        Wait-Until { -not (Get-Process -Id $childId,$probeShellPid -ErrorAction SilentlyContinue) } "Owned $phase child and command shell exit" -TimeoutSecondsOverride 15
         Assert-True (@($actual.variables).Count -eq $expected.Count) "Complete $phase variable inventory"
         $index = 0
         foreach ($name in $expected.Keys) {
@@ -174,7 +174,7 @@ public static class OpenSalEnvironmentReloadNative {
         }
         Assert-True ([string]::Equals($actual.temp,$processTemp,[StringComparison]::Ordinal) -and
             [string]::Equals($actual.tmp,$processTemp,[StringComparison]::Ordinal)) "$phase isolated TEMP and TMP"
-        Write-Host "PASS: $phase child PID=$childId shell PID=$shellId"
+        Write-Host "PASS: $phase child PID=$childId shell PID=$probeShellPid"
     }
     Assert-True ((Get-FileHash -LiteralPath $probeFile -Algorithm SHA256).Hash -ceq $probeHash) 'Probe source bytes preserved'
     Write-Host 'PASS: actual Salamander Unicode environment startup and targeted reload regression.'
