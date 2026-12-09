@@ -172,3 +172,7 @@ Ausgangsbranch `bugfix/v5.2`, HEAD `eaaf048886a809a6f78aabb6f03395fbbad927f0`. V
 ## 09.12.2026 – Journalrotation nach Clipboard-Regression
 
 Ausgangsbranch `bugfix/v5.2`, HEAD `f1bbe753f188f82c9d8c12d8d135acd80140df13`. Vollständiges byteidentisches [Journal vor Rotation](2026-12-09-f1bbe753/Entwicklungsjournal.md), Originalpfad `docs/maintenance/Entwicklungsjournal.md`, Git-Blob `29cef266b498c3efe03493b4a4f4468e7f49f407`, 29374 Zeichen (UTF-16); [fester Quellstand](https://github.com/Fla77y/Salamander/blob/f1bbe753f188f82c9d8c12d8d135acd80140df13/docs/maintenance/Entwicklungsjournal.md). Drei abgeschlossene Nachweise auf Anker, Kurzbefunde und Originalverweise reduziert; alle anderen Einträge erhalten.
+
+## 09.12.2026 – Journalrotation vor Environment-Automatisierung
+
+Ausgangsbranch `bugfix/v5.2`, HEAD `27f113ad2bec0b57f50e4f3e1ffcc6c8f12cd935`. Vollständiges byteidentisches [Journal vor Rotation](2026-12-09-27f113ad/Entwicklungsjournal.md), Originalpfad `docs/maintenance/Entwicklungsjournal.md`, Git-Blob `57a0e3e9571e83edd1b795006838a6b954ca855a`, 29808 Zeichen (UTF-16); [fester Quellstand](https://github.com/Fla77y/Salamander/blob/27f113ad2bec0b57f50e4f3e1ffcc6c8f12cd935/docs/maintenance/Entwicklungsjournal.md). Abgeschlossenen Clipboard-Nachweis auf Anker, Kurzbefund und Originalverweis reduziert; alle anderen Einträge erhalten.

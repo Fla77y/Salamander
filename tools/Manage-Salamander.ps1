@@ -14,7 +14,7 @@ $repository = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Provide
 $buildRoot = Join-Path $repository '.Build'
 $configuration = 'Release'
 $validOptions = @('--update', '--build', '--test', '--test-privileged', '--setup', '--run',
-                  '--test-gui-large-unicode-copy', '--test-gui-large-unicode-parent-copy', '--test-gui-long-history', '--test-gui-long-clipboard', '--test-gui-viewer-reliability', '--test-gui-legacy-find', '--test-clipboard-snapshot',
+                  '--test-gui-large-unicode-copy', '--test-gui-large-unicode-parent-copy', '--test-gui-long-history', '--test-gui-long-clipboard', '--test-gui-environment-reload', '--test-gui-viewer-reliability', '--test-gui-legacy-find', '--test-clipboard-snapshot',
                   '--test-legacy-find-efs', '--test-legacy-find-near-limit', '--test-wer-build', '--test-cross-volume-ads', '--test-cross-volume-recursive-refusal', '--test-cross-volume-recursive-move',
                   '--debug', '--release', '--all', '--build-delta', '--build-clean', '--test-all', '--test-gui', '--test-gui-max-path', '--test-gui-baseline', '--test-gui-operations-baseline', '--test-gui-names', '--test-gui-unicode-rename', '--test-gui-unicode-recycle', '--test-gui-unicode-permanent-delete', '--test-gui-unicode-parent', '--test-recycle-restore', '--test-plugin-exports', '--test-zip-sfx', '--test-gui-zip-host', '--test-gui-zip-mutation', '--test-gui-7zip-host', '--test-gui-7zip-resolved-recovery', '--test-gui-archive-recovery', '--test-gui-renamer', '--test-plugin-renamer', '--test-plugin-renamer-native', '--test-plugin-zip', '--test-plugin-7z', '--test-plugin-load', '--test-gui-row-identities', '--test-gui-unicode-multiselect', '--test-gui-unicode-directory-rename', '--test-gui-unicode-transfer', '--test-gui-saved-unicode-copy-filter', '--test-gui-saved-unicode-ignore-ads', '--test-gui-saved-unicode-copy-speed', '--test-gui-saved-unicode-copy-attributes', '--test-gui-saved-unicode-start-on-idle', '--test-gui-unicode-transfer-collision', '--test-gui-bestfit', '--test-gui-unicode-open', '--test-gui-name-collisions', '--test-gui-unsafe-unicode-operations', '--test-gui-unicode-find', '--test-gui-manual', '--test-gui-temp-delete', '--test-pictview', '--test-pictview-window', '--test-pictview-host', '--test-plugin-pictview', '--test-plugin-pictview-unicode', '--diagnose-gui', '--help', '-h', '/?')
 $requestedSet = [System.Collections.Generic.HashSet[string]]::new(
@@ -67,6 +67,7 @@ Open Salamander – Verwaltung für Visual Studio 2026
   manage.cmd --test-gui-large-unicode-copy  32-MiB-Kopie, Pause/Abbruch, Zielkollision und gesperrte Quelle
   manage.cmd --test-gui-large-unicode-parent-copy  Vier 32-MiB-Fälle mit Unicode-Eltern
   manage.cmd --test-gui-long-history  Langpfad-Navigation und Historie
+  manage.cmd --test-gui-environment-reload --debug --release  Unicode-Prozessumgebung vor/nach Reload (isoliert)
   manage.cmd --test-gui-long-clipboard  Unicode CF_HDROP Copy/Move über Langpfade
   manage.cmd --test-gui-viewer-reliability  Fünf unabhängige ViewUnicode-Läufe je Variante
   manage.cmd --test-wer-build  Vier isolierte WER-Core-Buildvarianten
@@ -191,9 +192,12 @@ function Assert-ConfigurationSelection {
     )
     if (-not ($RequestedSet.Contains('--debug') -and $RequestedSet.Contains('--release'))) { return }
     $allowed = @('--test-gui-renamer', '--test', '--debug', '--release')
+    $environmentAllowed = @('--test-gui-environment-reload', '--debug', '--release')
+    if ($RequestedSet.Contains('--test-gui-environment-reload') -and
+        @($RequestedSet | Where-Object { $_ -notin $environmentAllowed }).Count -eq 0) { return }
     if (-not $RequestedSet.Contains('--test-gui-renamer') -or
         @($RequestedSet | Where-Object { $_ -notin $allowed }).Count -gt 0) {
-        throw '--debug und --release dürfen nur für --test-gui-renamer (optional --test) kombiniert werden.'
+        throw '--debug und --release dürfen nur für --test-gui-renamer (optional --test) oder --test-gui-environment-reload kombiniert werden.'
     }
 }
 
@@ -866,7 +870,7 @@ try {
         $hasManagedTests = @($requestedSet | Where-Object { $_ -like '--test*' }).Count -gt 0
         if ($hasManagedTests) {
             . (Join-Path $repository 'tools\release\Test-RunCollection.ps1')
-            Initialize-TestRun -CollectFailures:($requestedSet.Contains('--test-privileged') -or $requestedSet.Contains('--test-all') -or $requestedSet.Contains('--test-gui-7zip-host') -or $requestedSet.Contains('--test-gui-7zip-resolved-recovery') -or $requestedSet.Contains('--test-gui-archive-recovery') -or $requestedSet.Contains('--test-gui-renamer') -or $requestedSet.Contains('--test-plugin-renamer-native') -or $requestedSet.Contains('--test-cross-volume-ads') -or $requestedSet.Contains('--test-cross-volume-recursive-refusal') -or $requestedSet.Contains('--test-cross-volume-recursive-move')) -GuiTimingRoot (Join-Path $logDirectory 'gui-timings')
+            Initialize-TestRun -CollectFailures:($requestedSet.Contains('--test-privileged') -or $requestedSet.Contains('--test-all') -or $requestedSet.Contains('--test-gui-7zip-host') -or $requestedSet.Contains('--test-gui-7zip-resolved-recovery') -or $requestedSet.Contains('--test-gui-archive-recovery') -or $requestedSet.Contains('--test-gui-renamer') -or $requestedSet.Contains('--test-gui-environment-reload') -or $requestedSet.Contains('--test-plugin-renamer-native') -or $requestedSet.Contains('--test-cross-volume-ads') -or $requestedSet.Contains('--test-cross-volume-recursive-refusal') -or $requestedSet.Contains('--test-cross-volume-recursive-move')) -GuiTimingRoot (Join-Path $logDirectory 'gui-timings')
         }
 
         if ($requestedSet.Contains('--test-all') -and $requestedSet.Contains('--test-gui-manual')) {
@@ -1202,6 +1206,12 @@ try {
                     Invoke-TestCase -Name "GUI $guiMode --test-gui-large-unicode-parent-copy" -RequiresGuiSafety -Action {
                         Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $largeCopyTest,
                                                   '-Configuration', $guiMode, '-UnicodeParentDirectories')
+                    }
+                }
+                if ($requestedSet.Contains('--test-gui-environment-reload')) {
+                    $environmentRunner = Join-Path $repository 'tools\release\tests\Invoke-EnvironmentReload.ps1'
+                    Invoke-TestCase -Name "GUI $guiMode --test-gui-environment-reload" -RequiresGuiSafety -Action {
+                        Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $environmentRunner, '-Configuration', $guiMode)
                     }
                 }
                 if ($requestedSet.Contains('--test-gui-long-history')) {

@@ -80,6 +80,18 @@
       "Reason": "Explicitly configured and validated physical test volume required."
     },
     {
+      "Path": "tools/release/tests/EnvironmentReload-GuiCase.ps1",
+      "Kind": "Helper",
+      "Owner": "tools/release/tests/Test-SalamanderGui-LongPaths.ps1",
+      "Reason": "Independent environment child-process fixture and assertions for isolated startup and reload."
+    },
+    {
+      "Path": "tools/release/tests/Invoke-EnvironmentReload.ps1",
+      "Kind": "Automatic",
+      "Owner": "tools/Manage-Salamander.ps1",
+      "Reason": ""
+    },
+    {
       "Path": "tools/release/tests/Invoke-IsolatedLongPaths.ps1",
       "Kind": "Automatic",
       "Owner": "tools/Manage-Salamander.ps1",
@@ -982,6 +994,7 @@
     "--test-gui-large-unicode-parent-copy",
     "--test-gui-long-history",
     "--test-gui-long-clipboard",
+    "--test-gui-environment-reload",
     "--test-gui-viewer-reliability",
     "--test-gui-legacy-find",
     "--test-clipboard-snapshot",

@@ -70,6 +70,7 @@ param(
     [switch]$LargeUnicodeCopyOnly,
     [ValidateSet('Copy','Cancel','Collision','LockedSource')][string]$LargeUnicodeCopyCase = 'Copy',
     [switch]$UnicodeParentDirectories,
+    [switch]$EnvironmentReloadOnly,
     [switch]$IsolatedConfiguration
 )
 
@@ -81,6 +82,15 @@ if ([Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') {
 }
 if (-not (Test-Path -LiteralPath $SalamanderExe -PathType Leaf)) {
     throw "Salamander executable missing: $SalamanderExe"
+}
+if ($EnvironmentReloadOnly) {
+    if (-not $IsolatedConfiguration) { throw 'Environment reload requires isolated configuration.' }
+    foreach ($parameter in $PSBoundParameters.Keys) {
+        if ($parameter -notin @('SalamanderExe','EnvironmentReloadOnly','IsolatedConfiguration','KeepFixture','TimeoutSeconds','StartupReadyTimeoutSeconds')) {
+            throw "Incompatible environment reload parameter: $parameter"
+        }
+    }
+    . (Join-Path $PSScriptRoot 'EnvironmentReload-GuiCase.ps1')
 }
 if (($LegacyFindScenario -or $LongNavigationHistoryOnly -or $LongClipboardMoveOnly -or
      $LongRecycleOnly -or $LongRecycleDirectoryOnly -or $TemporaryDirectoryDeletionOnly) -and -not $IsolatedConfiguration) {
@@ -2851,6 +2861,10 @@ function Initialize-IsolatedGuiConfiguration {
     $languageKey = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($testConfigurationKey + '\Config0\Configuration')
     try {
         $languageKey.SetValue('Language', 'english.slg', [Microsoft.Win32.RegistryValueKind]::String)
+        if ($EnvironmentReloadOnly) {
+            $languageKey.SetValue('Reload Environment Variables', 1, [Microsoft.Win32.RegistryValueKind]::DWord)
+            $languageKey.SetValue('Close Shell Window', 1, [Microsoft.Win32.RegistryValueKind]::DWord)
+        }
         if ($LongRecycleOnly -or $LongRecycleDirectoryOnly) {
             $languageKey.SetValue('Use Recycle Bin', 1, [Microsoft.Win32.RegistryValueKind]::DWord)
         }
@@ -4867,7 +4881,7 @@ try {
         $asciiRenamedName = 'renamed-baseline.txt'
         [IO.File]::WriteAllBytes((Join-Path $source $asciiName), $payload)
     }
-    if (-not $RenamerHostCase -and -not $ZipHostEncryption -and -not $BaselineOnly -and -not $ShortOperationsOnly -and -not $LegacyFindScenario -and
+    if (-not $RenamerHostCase -and -not $ZipHostEncryption -and -not $BaselineOnly -and -not $ShortOperationsOnly -and -not $LegacyFindScenario -and -not $EnvironmentReloadOnly -and
         -not $ShortUnicodeBestFitOnly -and -not $UnicodeOpenCase -and -not $CrossVolumeAdsCase -and -not $CrossVolumeRecursiveRefusal -and -not $CrossVolumeRecursiveMove) {
         # Independent Unicode-only fixture with a short total path.
         $unicodeShortFile = Join-Path $source $utfName
@@ -4948,7 +4962,7 @@ try {
         -not $ShortUnicodeRecycleOnly -and -not $ShortUnicodePermanentDeleteOnly -and
         -not $ShortUnicodeParentOnly -and
         -not $ShortUnicodeUnsafeOperationsOnly -and -not $ShortOperationsOnly -and
-        -not $UnicodeFindOnly -and -not $LegacyFindScenario -and -not $MaximumPathOnly -and
+        -not $UnicodeFindOnly -and -not $LegacyFindScenario -and -not $EnvironmentReloadOnly -and -not $MaximumPathOnly -and
         -not $LargeUnicodeCopyOnly -and -not $CrossVolumeAdsCase -and -not $CrossVolumeRecursiveRefusal -and -not $CrossVolumeRecursiveMove -and
         -not $TemporaryDirectoryDeletionOnly) {
         [IO.Directory]::CreateDirectory($destination) | Out-Null
@@ -5359,6 +5373,12 @@ $temporary = $marker + '.tmp'
         }
         $passed = $true
         Write-Host "PASS: exact panel association opening ($UnicodeOpenCase)."
+        return
+    }
+
+    if ($EnvironmentReloadOnly) {
+        Test-EnvironmentReloadGui
+        $passed = $true
         return
     }
 
