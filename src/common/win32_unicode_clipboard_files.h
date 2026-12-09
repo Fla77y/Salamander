@@ -896,6 +896,11 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
             DWORD desired = entry.info.dwFileAttributes & basicMask;
             if (copyBasicFileAttributes && !policy->preserveFileArchive)
                 desired |= FILE_ATTRIBUTE_ARCHIVE;
+            // Windows FileRenameInformation sets ARCHIVE on data files.
+            // Retain the exact renamed file when CopyAttrs requires the bit
+            // to be clear; its containing staging tree is not published yet.
+            const bool restoreArchive = copyBasicFileAttributes && policy->preserveFileArchive &&
+                !(desired & FILE_ATTRIBUTE_ARCHIVE);
             if (copySecurity)
             {
                 error = security[index].Verify(locked.handles[index]);
@@ -903,7 +908,7 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
                     return false;
             }
             if (!TryCopyUnicodeFileNoOverwrite(entry.path, staged[index], error, &entry.info,
-                    preserveStreams ? &copied : nullptr, policy && policy->ignoreAlternateStreams,
+                    (preserveStreams || restoreArchive) ? &copied : nullptr, policy && policy->ignoreAlternateStreams,
                     policy && policy->clearReadOnly, basicMask, desired,
                     copyFileCompression ? &compression : nullptr,
                     copySecurity ? &security[index] : nullptr))
@@ -913,6 +918,19 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
                 if (copied == INVALID_HANDLE_VALUE)
                     error = ERROR_INVALID_HANDLE;
                 return false;
+            }
+            if (restoreArchive)
+            {
+                if (copied == INVALID_HANDLE_VALUE)
+                {
+                    error = ERROR_INVALID_HANDLE;
+                    return false;
+                }
+                // Restore only ARCHIVE after the inner rename, on the pinned
+                // identity, before the final no-overwrite directory rename.
+                if (!UnicodeFileOperationsDetail::SetVerifiedCopyBasicAttributes(
+                        copied, 0, FILE_ATTRIBUTE_ARCHIVE, error))
+                    return false;
             }
         }
     }

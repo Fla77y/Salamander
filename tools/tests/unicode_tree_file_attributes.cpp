@@ -24,8 +24,13 @@ bool Own(const std::wstring& path, Utf16DiskPath& out)
 bool HasFlags(const std::wstring& path, DWORD flags)
 {
     const DWORD actual = GetFileAttributesW(Extended(path).c_str());
-    return actual != INVALID_FILE_ATTRIBUTES && !(actual & FILE_ATTRIBUTE_DIRECTORY) &&
+    const DWORD error = actual == INVALID_FILE_ATTRIBUTES ? GetLastError() : ERROR_SUCCESS;
+    const bool matches = actual != INVALID_FILE_ATTRIBUTES && !(actual & FILE_ATTRIBUTE_DIRECTORY) &&
         (actual & mask) == flags;
+    if (!matches)
+        std::printf("  expected flags 0x%08lX; actual 0x%08lX; mask 0x%08lX (Win32 %lu)\n",
+            flags, actual, mask, error);
+    return matches;
 }
 bool Payload(const std::wstring& path, BYTE seed, bool write)
 {
@@ -101,18 +106,24 @@ int main()
         return CopyUnicodeClipboardTree(s,p,target,budget,error,&policy,nullptr,&published);
     };
     bool ok = true;
-    for (int mode=0; mode<3; ++mode)
+    // Exercise CopyAttrs with and without retention for stream verification.
+    // The existing three modes retain exactly their original expectations.
+    for (int mode=0; mode<5; ++mode)
     {
         policy.preserveFileArchive = mode != 0;
-        policy.clearReadOnly = mode == 2;
-        const wchar_t* name = mode == 0 ? L"default" : mode == 1 ? L"preserve" : L"optical";
+        policy.clearReadOnly = mode == 2 || mode == 4;
+        policy.preserveNamedStreams = mode >= 3;
+        const wchar_t* names[]{L"default", L"preserve", L"optical", L"preserve-streams", L"optical-streams"};
+        const wchar_t* name = names[mode];
+        std::printf("Copy mode %d: preserveArchive=%d, clearReadOnly=%d, preserveStreams=%d\n",
+            mode, policy.preserveFileArchive, policy.clearReadOnly, policy.preserveNamedStreams);
         bool published = false;
         const bool copied = copy(name,published);
         ok &= Report("publish recursive copy",copied && published,error);
         for (int i=0; i<2; ++i)
         {
             DWORD desired = mode == 0 ? flags[i] | FILE_ATTRIBUTE_ARCHIVE : flags[i];
-            if (mode == 2) desired &= ~FILE_ATTRIBUTE_READONLY;
+            if (mode == 2 || mode == 4) desired &= ~FILE_ATTRIBUTE_READONLY;
             const auto target = parent+L"\\"+name+leaf[i];
             ok &= Report("exact copied file attributes",HasFlags(target,desired));
             ok &= Report("exact copied bytes",Payload(target,seeds[i],false));
@@ -120,6 +131,8 @@ int main()
                 Payload(source+leaf[i],seeds[i],false));
         }
     }
+    // Keep the original collision case on the original final policy.
+    policy.preserveNamedStreams = false;
     bool published = true;
     const bool collision = copy(L"default",published);
     ok &= Report("existing target tree refused",!collision && !published,error);
