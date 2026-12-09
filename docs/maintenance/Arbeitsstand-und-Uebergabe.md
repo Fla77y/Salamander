@@ -35,7 +35,8 @@
 | Standardregression `manage.cmd --test` | `600f71a11b777ef91b9c14b90123f61dca1c84f5`, 99/99 Planplätze GREEN (09.12.), Worker-I/O-DACL mit unverändertem Test GREEN; kein separat ausgegebener numerischer Manager-Exit | keine vollständige GUI-/Privilegien-/Dateisystemmatrix |
 | Delta-Build Debug/Release x64 | `ecf8be78f368df018f021a5c076b5ded71885fe4`, GREEN, später expliziter Exit 0 bestätigt | kein Full-/Clean-Build oder Paketnachweis |
 | GUI SavedUnicodeCopyAttributes und SavedUnicodeCopySecurity | `f833e1d3fa58ef88def895394b9e5e9c22adb920`, Release und Debug je 2/2 GREEN, Exit 0, kein FAIL/SKIP | kleine reguläre Dateien; nicht gesamte rekursive/privilegierte ACL-, Owner-Recovery- oder Dateisystemmatrix |
-| GUI-Filter Release | KeepEmpty, SkipEmpty, PreserveTime, Attributes, IgnoreAds und DirectoryStreams GREEN; beide ADS-Fixturefehler RED→GREEN | 6/18 vollständig belegt; zwölf weitere Fälle nicht ausgeführt; [Journalnachweis](Entwicklungsjournal.md#nachweis-2026-12-09-directory-streams-green) |
+| GUI-Filter Release | KeepEmpty, SkipEmpty, PreserveTime, Attributes, IgnoreAds und DirectoryStreams GREEN; beide ADS-Fixturefehler RED→GREEN; erneuter DirectoryStreams-Lauf auf `a4798ea3`, Exit 0 | 6/18 vollständig belegt; zwölf weitere Fälle nicht ausgeführt; [Journalnachweis](Entwicklungsjournal.md#nachweis-2026-12-09-directory-streams-green) |
+| Dokumentationskonsolidierung | `a4798ea362f93075b17659624661955aebecc5ad`: Kontinuität und Gap-Tracker PASS; [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-09-a12-directory-streams) | Strukturprüfung, keine Produktabnahme; keine separaten numerischen Exitcodes |
 | Historische Vollregression | 04.12.2026, 458/0/0 (historischer Quellstand) | keine Freigabe für heutige SHA |
 
 Vollständige Nachweise einschließlich Logs, Hashes, Varianten, Assertions und Restrisiken: [Journal](Entwicklungsjournal.md). Historische Zwischenstände: [Archivindex](archiv/INDEX.md).
@@ -48,6 +49,7 @@ Vollständige Nachweise einschließlich Logs, Hashes, Varianten, Assertions und 
 
 ```powershell
 git pull --ff-only origin bugfix/v5.2
+if ($LASTEXITCODE -ne 0) { throw 'Fast-forward fehlgeschlagen' }
 $scenarios = @(
     'SavedUnicodeRecursiveReadOnlyIndexing'
     'SavedUnicodeRecursiveTargetIdentity'

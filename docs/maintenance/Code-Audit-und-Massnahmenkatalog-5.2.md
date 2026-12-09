@@ -3,7 +3,7 @@
 > Konsolidierter Stand: 09.12.2026, Ausgangs-HEAD `af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d`. Alle historischen Originale sind byteidentisch im [Archivindex](archiv/INDEX.md) erhalten. Kein neuer Laufzeitnachweis, keine Statusaufwertung. A12 regelt die laufende verlustfreie Pflege.
 
 
-> Aktueller GUI-Filter-Release-Nachweis: 6/18 GREEN (IgnoreAds und DirectoryStreams Fixture-RED→GREEN, letzter Teststand `c0f7ea23`), zwölf Fälle offen; kein Gap geschlossen. [Journalnachweis](Entwicklungsjournal.md#nachweis-2026-12-09-directory-streams-green); nächster Schritt in der [Übergabe](Arbeitsstand-und-Uebergabe.md).
+> Aktueller GUI-Filter-Release-Nachweis: 6/18 GREEN (IgnoreAds und DirectoryStreams Fixture-RED→GREEN, letzter Teststand `a4798ea3`), zwölf Fälle offen; kein Gap geschlossen. [Journalnachweis](Entwicklungsjournal.md#nachweis-2026-12-09-a12-directory-streams); beide Dokumentationsprüfungen PASS; nächster Schritt in der [Übergabe](Arbeitsstand-und-Uebergabe.md).
 
 Der folgende Aufgabenindex übernimmt Rang, Zustand und Komplexität ohne Aufwertung. Zustandsangaben sind mit aktueller Karte, jüngeren Fundstellen und tatsächlichem HEAD abzugleichen. Die Audit-Karten sind fachlich verbindliche Arbeitsgrundlage; der Index ersetzt ihre Lektüre bei betroffener ID nicht. [Querschnitt](audit-details/Querschnitt.md) enthält Methoden, Architektur, Erstbericht und übergreifende Verträge. [Abnahmeplan](Testluecken-und-Abnahmeplan-5.2.md) ist der führende Gap-Tracker; [Übergabe](Arbeitsstand-und-Uebergabe.md) bestimmt den nächsten Schritt.
 
