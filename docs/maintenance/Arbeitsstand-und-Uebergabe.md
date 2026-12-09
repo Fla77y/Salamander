@@ -40,15 +40,7 @@ Vollständige Nachweise einschließlich Logs, Hashes, Varianten, Assertions und 
 
 **Vorrang (A11):** Sechs Filter-REDs auf `0bb29fe51bb6a38d4bf8b9b3ea16f2d90df48bbf` isoliert GREEN, kumulativ 36/36 Filterplätze. Nach erneuter Vertragsprüfung sind die Testkorrekturen sachgerecht: native unabhängige ADS-Inventarisierung bei identischer Sollzahl; F5-Dialogerwartung an die bereits am 08.12. implementierte Maskenauswertung angepasst, Ausschluss-/Byteassertions unverändert. Kein Nachweis für positive/gemischte reguläre F5-Selektion; bleibt offen. [Journal](Entwicklungsjournal.md#nachweis-2026-12-09-filter-gegenlauf). Elf Manager-REDs bleiben: Debug PictView (8 Plätze, CRT RTC#1; zusätzlich Legacy-Find ViewPictView), Legacy-Find Baseline je Release/Debug (Mappingfehler-Injektion nicht wirksam, 2 statt 1 Treffer), Renamer Debug AdvancedClipboardExportOriginal (Timeout exakte Clipboard-Publikation). Tests nicht ändern, Ursachen lokalisieren.
 
-**Nächster Schritt:** Noch ausstehende strukturelle Session-Adapterprüfung der bereits korrigierten Testdateien (kein GUI-Volltest):
-
-```powershell
-git pull --ff-only origin bugfix/v5.2
-if ($LASTEXITCODE -ne 0) { throw 'Fast-forward fehlgeschlagen' }
-pwsh -NoProfile -File .\manage-gui-session.ps1 --check
-```
-
-Danach PictView Debug-Initialisierung/RTC#1 lokalisieren (Datei/Zeile/Callstack), anschließend gezielte Produktkorrektur und nur betroffene REDs. Weitere REDs separat bearbeiten, keine pauschale Wiederholung bereits grüner Fälle. Session-Runner: Filtergruppe bleibt explizit BLOCKED (isoliertes Profil erforderlich); weitere Worker-/Kollisions-/Metadaten-/Clipboard-, rekursive/privilegierte ACL-/Owner-Recovery-/EFS-/Dateisystemmatrix, Legacy-Parität und sämtliche separaten Release-Gates bleiben offen. Release NO-GO.
+**Nächster Schritt:** Session-Adapterprüfung auf `921e3a24506b2da8f1970ff1a7d73c3157c4e351` PASS (synthetische FAIL/BLOCKED erwartungsgemäß); [Journal](Entwicklungsjournal.md#nachweis-2026-12-09-session-check). Keine GUI-Ausführung durch --check. PictView Debug-RTC#1 lokalisieren: mit vorhandener Debug-x64-Binärdatei und Symbolen, eigener 2×1-BMP-Fixture und isoliertem TEMP auf Testdesktop manuell F3 auslösen, CRT-Dialog offen lassen und nativen Callstack einschließlich erster PictView-Quellzeile ermitteln. `pictview.cpp:359` enthält eine unmaskierte Verengung des gepackten Optionswerts auf DWORD; Zusammenhang mit Initialisierungs-RED bislang nicht belegt. Der unveränderte Hosttest bricht bei Fehlerdialog sofort ab und räumt seinen Prozess auf, daher separater manueller Diagnoseschritt, kein Ersatz für GREEN. Anschließend gezielte Produktkorrektur und nur betroffene REDs. Weitere REDs separat bearbeiten, keine pauschale Wiederholung bereits grüner Fälle. Session-Runner: Filtergruppe bleibt explizit BLOCKED (isoliertes Profil erforderlich); weitere Worker-/Kollisions-/Metadaten-/Clipboard-, rekursive/privilegierte ACL-/Owner-Recovery-/EFS-/Dateisystemmatrix, Legacy-Parität und sämtliche separaten Release-Gates bleiben offen. Release NO-GO.
 
 **Weitere offene Arbeitsbereiche:** [Abnahmeplan](Testluecken-und-Abnahmeplan-5.2.md) und [Auditindex](Code-Audit-und-Massnahmenkatalog-5.2.md) führen sämtliche verbleibenden Aufgaben und Restrisiken. Die neuen Arbeitsstandsblöcke der Einzelkarten trennen belegte Teilfälle, verbleibende Grenzen und nächsten Prüfauftrag.
 

@@ -142,7 +142,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 
 ### [ ] MGMT-03 – Test-Registry gegen unbemerkte Auslassungen (**P2**, TEILBELEGT)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [MGMT-03](abnahme-details/MGMT-03.md#mgmt-03).
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [MGMT-03](abnahme-details/MGMT-03.md#mgmt-03). Session-Adapterprüfung 09.12. PASS; keine GUI-Abnahme.
 
 ## 7. A5 – Release-7z/Setup/saubere VM
 
@@ -220,7 +220,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 
 ### [ ] WIC-02 – Echter F3-Host über mehrere Bildformate (**P0**, TEILBELEGT)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [WIC-02](abnahme-details/WIC-02.md#wic-02).
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [WIC-02](abnahme-details/WIC-02.md#wic-02). Aktueller Debug-Host-RED (RTC#1), Ursachenlokalisierung vorrangig.
 
 <a id="wic-03"></a>
 
