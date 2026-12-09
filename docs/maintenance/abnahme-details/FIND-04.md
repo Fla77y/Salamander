@@ -11,7 +11,7 @@
 #### Arbeitsstand und nächste Abnahme (09.12.2026)
 
 - **Belegt / implementiert:** 25.11. RecycleRestore Debug/Release je vier Fälle GREEN auf 1d278190. 08.12. Ganzwortgrenzen-Regression normal/Regex vorbereitet; Windows-Ausführung nicht belegt. Focus File-ANSI-Grenze separat im Audit. [Maßgeblicher Nachweis](https://github.com/Fla77y/Salamander/blob/5bd95fa85b9c4891dfa3c316482a379ba3c6cf8e/docs/maintenance/abnahme-details/FIND-04.md?plain=1#L21).
-- **Offen / nächster fachlicher Schritt:** Originale Advanced-/Ignore-/Regex-/Focus-/Shortcut-/Resultatsaktionsmatrix und neue Ganzwortgrenzen in realen isolierten Dialogen prüfen; kein Ersatzdialog. [Ergänzende Fachquelle](../audit-details/AUD-FIND-0004.md).
+- **Offen / nächster fachlicher Schritt:** ViewPictView Debug auf `b1b36e1f` GREEN (exakte Identität, stale-result-Verweigerung und Bytes; [Nachweis](../Entwicklungsjournal.md#nachweis-2026-12-09-pictview-green)). Originale Advanced-/Ignore-/Regex-/Focus-/Shortcut-/Resultatsaktionsmatrix und neue Ganzwortgrenzen in realen isolierten Dialogen prüfen; kein Ersatzdialog. [Ergänzende Fachquelle](../audit-details/AUD-FIND-0004.md).
 - Status und Priorität führt allein der [Abnahmeplan](../Testluecken-und-Abnahmeplan-5.2.md#find-04); kein neuer Lauf, keine Schließung. Datierte ältere Aussagen unten nur historisch verwenden; vor Bearbeitung HEAD und verlinkte Originalbelege abgleichen. Aktuelle projektweite Reihenfolge: [Übergabe](../Arbeitsstand-und-Uebergabe.md).
 
 #### Verbindlicher Abnahmevertrag (aus zentralem Plan, unverändert)

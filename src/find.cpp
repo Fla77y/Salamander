@@ -1584,6 +1584,64 @@ static bool IsFindMappingFailureFixture(const std::wstring& path)
     return length != 0 && length == path.size() &&
            fixture.compare(0, length, path) == 0;
 }
+
+// Temporary diagnostics for the failing isolated mapping regression. Never
+// change the result of the mapping operation or write to a source fixture.
+static void TraceIsolatedFindMapping(const std::wstring& path, DWORD access,
+                                     bool mapped, DWORD mappingError) noexcept
+{
+    wchar_t enabled[2]{};
+    char id[33]{};
+    if (GetEnvironmentVariableW(L"OPENSAL_GUI_FIND_MAP_TRACE", enabled, _countof(enabled)) != 1 ||
+        enabled[0] != L'1' ||
+        GetEnvironmentVariableA("OPENSAL_GUI_TEST_ID", id, _countof(id)) != 32 ||
+        strspn(id, "0123456789abcdef") != 32 ||
+        path.find(L"\\log-map-failure\\") == std::wstring::npos)
+        return;
+
+    try
+    {
+        wchar_t temp[MAX_PATH]{};
+        const DWORD length = GetTempPathW(_countof(temp), temp);
+        if (!length || length >= _countof(temp))
+            return;
+
+        const DWORD capacity = GetEnvironmentVariableW(
+            L"OPENSAL_GUI_FIND_MAP_FAILURE_FIXTURE", nullptr, 0);
+        std::wstring fixture;
+        if (capacity && capacity <= 32767)
+        {
+            fixture.resize(capacity);
+            const DWORD actual = GetEnvironmentVariableW(
+                L"OPENSAL_GUI_FIND_MAP_FAILURE_FIXTURE", fixture.data(), capacity);
+            if (actual && actual < capacity)
+                fixture.resize(actual);
+            else
+                fixture.clear();
+        }
+
+        const std::wstring report =
+            L"path=" + path + L"\r\nfixture=" + fixture +
+            L"\r\npathLength=" + std::to_wstring(path.size()) +
+            L"\r\nfixtureLength=" + std::to_wstring(fixture.size()) +
+            L"\r\nexactMatch=" + std::to_wstring(path == fixture) +
+            L"\r\nviewAccess=" + std::to_wstring(access) +
+            L"\r\nmapped=" + std::to_wstring(mapped) +
+            L"\r\nmappingError=" + std::to_wstring(mappingError) + L"\r\n";
+        const std::wstring log = std::wstring(temp, length) + L"find-map-diagnostic.txt";
+        HANDLE file = CreateFileW(log.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr,
+                                  CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE)
+            return;
+        const wchar_t bom = 0xfeff;
+        DWORD written = 0;
+        WriteFile(file, &bom, sizeof(bom), &written, nullptr);
+        WriteFile(file, report.data(),
+                  static_cast<DWORD>(report.size() * sizeof(wchar_t)), &written, nullptr);
+        CloseHandle(file);
+    }
+    catch (...) {} // diagnostics must not affect the search
+}
 #endif
 
 static BOOL TestFileContent(DWORD sizeLow, DWORD sizeHigh,
@@ -1635,6 +1693,12 @@ static BOOL TestFileContent(DWORD sizeLow, DWORD sizeHigh,
                         char* txt = (char*)HANDLES(MapViewOfFile(mFile, viewAccess,
                                                                  mapFileOffset.HiDWord, mapFileOffset.LoDWord,
                                                                  viewSize));
+#ifdef OPENSAL_ENABLE_ISOLATED_TEST_CONFIG
+                        const DWORD savedMappingError = GetLastError();
+                        TraceIsolatedFindMapping(widePath, viewAccess, txt != NULL,
+                                                 txt == NULL ? savedMappingError : ERROR_SUCCESS);
+                        SetLastError(savedMappingError);
+#endif
                         if (txt == NULL)
                         {
                             err = GetLastError();

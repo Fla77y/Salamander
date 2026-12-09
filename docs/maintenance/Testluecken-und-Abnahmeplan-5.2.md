@@ -206,7 +206,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 
 ### [ ] FIND-05 – Nebenläufigkeit und Fehlerpfade (**P2**, OFFEN)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [FIND-05](abnahme-details/FIND-05.md#find-05).
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [FIND-05](abnahme-details/FIND-05.md#find-05). Baseline Mappingfehler-Injektion Debug/Release RED; isolierte Diagnose vorrangig.
 
 ## 9. A7 – WIC-PictView-Plugin
 
@@ -220,7 +220,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 
 ### [ ] WIC-02 – Echter F3-Host über mehrere Bildformate (**P0**, TEILBELEGT)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [WIC-02](abnahme-details/WIC-02.md#wic-02). Aktueller Debug-Host-RED (RTC#1), Produktkorrektur nach Callstack-Nachweis implementiert; gezielter GREEN-Gegenlauf offen.
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [WIC-02](abnahme-details/WIC-02.md#wic-02). Debug-Host-RED (RTC#1) auf b1b36e1f gezielt GREEN; integrierte Abnahme offen.
 
 <a id="wic-03"></a>
 

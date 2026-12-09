@@ -26,7 +26,7 @@ A0–A12, AGENTS.md und Master-Prompt-C++.md unverändert und vollständig beach
 | --- | --- | --- |
 | Volltest `--build --test-all --setup` | `41ea5e749798d6dd43c1c0f0402d74a48041f942`, Rebuild Debug/Release, 564/17/0 von 581 (09.12.) | RED; 6 separate Gates; Setup-Abschluss nicht belegt; [Journal](Entwicklungsjournal.md#nachweis-2026-12-09-volltest-red) |
 | Standardregression `manage.cmd --test` | `600f71a11b777ef91b9c14b90123f61dca1c84f5`, 99/99 Planplätze GREEN (09.12.), Worker-I/O-DACL mit unverändertem Test GREEN; kein separat ausgegebener numerischer Manager-Exit | keine vollständige GUI-/Privilegien-/Dateisystemmatrix |
-| Delta-Build Debug/Release x64 | `ecf8be78f368df018f021a5c076b5ded71885fe4`, GREEN, später expliziter Exit 0 bestätigt | kein Full-/Clean-Build oder Paketnachweis |
+| Delta-Build Debug/Release x64 und PictView-Gegenläufe | `b1b36e1fec689b911b2f2c2f03ce99cf640f0749`, beide Delta-Builds GREEN, 8/8 Debug-Managerplätze und isoliertes Find ViewPictView 1/1 GREEN | kein Full-/Clean-Build, kein neuer Release-GUI-/Paketnachweis; [Journal](Entwicklungsjournal.md#nachweis-2026-12-09-pictview-green) |
 | GUI SavedUnicodeCopyAttributes und SavedUnicodeCopySecurity | `f833e1d3fa58ef88def895394b9e5e9c22adb920`, Release und Debug je 2/2 GREEN, Exit 0, kein FAIL/SKIP | kleine reguläre Dateien; nicht gesamte rekursive/privilegierte ACL-, Owner-Recovery- oder Dateisystemmatrix |
 | GUI-Filter Release/Debug | Volltest `41ea5e74` je 15/18 PASS; gezielte sechs Gegenläufe auf `0bb29fe51bb6a38d4bf8b9b3ea16f2d90df48bbf` 6/6 PASS, kumulativ je 18/18 | Kein integrierter Volltest; positive/gemischte reguläre F5-Selektion und vollständige Legacy-/Worker-Parität nicht nachgewiesen; [Journal](Entwicklungsjournal.md#nachweis-2026-12-09-filter-gegenlauf) |
 | Dokumentationskonsolidierung | `a4798ea362f93075b17659624661955aebecc5ad`: Kontinuität und Gap-Tracker PASS; [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-09-a12-directory-streams) | Strukturprüfung, keine Produktabnahme; keine separaten numerischen Exitcodes |
@@ -38,23 +38,31 @@ Vollständige Nachweise einschließlich Logs, Hashes, Varianten, Assertions und 
 
 ## 4. Aktive Fehler und nächste konkrete Arbeit
 
-**Vorrang (A11):** Sechs Filter-REDs auf `0bb29fe51bb6a38d4bf8b9b3ea16f2d90df48bbf` isoliert GREEN, kumulativ 36/36 Filterplätze. Nach erneuter Vertragsprüfung sind die Testkorrekturen sachgerecht: native unabhängige ADS-Inventarisierung bei identischer Sollzahl; F5-Dialogerwartung an die bereits am 08.12. implementierte Maskenauswertung angepasst, Ausschluss-/Byteassertions unverändert. Kein Nachweis für positive/gemischte reguläre F5-Selektion; bleibt offen. [Journal](Entwicklungsjournal.md#nachweis-2026-12-09-filter-gegenlauf). Elf Manager-REDs bleiben: Debug PictView (8 Plätze, CRT RTC#1; zusätzlich Legacy-Find ViewPictView), Legacy-Find Baseline je Release/Debug (Mappingfehler-Injektion nicht wirksam, 2 statt 1 Treffer), Renamer Debug AdvancedClipboardExportOriginal (Timeout exakte Clipboard-Publikation). Tests nicht ändern, Ursachen lokalisieren.
+**Vorrang (A11):** Sechs Filter-REDs isoliert GREEN (36/36 kumulativ), acht Debug-PictView-REDs sowie Find ViewPictView GREEN auf `b1b36e1fec689b911b2f2c2f03ce99cf640f0749` ([Nachweis](Entwicklungsjournal.md#nachweis-2026-12-09-pictview-green)). 14/17 ursprüngliche Manager-REDs behoben; kein neuer integrierter Volltest. Drei verbleibende REDs: Legacy-Find Baseline je Release/Debug (Mappingfehler-Injektion: 2 statt 1 Treffer), Renamer Debug AdvancedClipboardExportOriginal (Timeout exakte Clipboard-Publikation).
 
-**Nächster Schritt:** PictView-RTC#1 durch Nutzerdebugger in `WicBitmapPresenter.cpp:28` (`PrepareOpaqueBgra`, Hintergrund 0x00FFFFFF, Aufruf über LoadFrame/LoadSource/RunNativeViewerW) lokalisiert. Produktkorrektur: explizite COLORREF-Kanalextraktion (Shift und 0xFF-Maske) ohne verengende SDK-Makrocasts; alle Tests unverändert. [Journal](Entwicklungsjournal.md#nachweis-2026-12-09-pictview-rtc-fix). Session-Adapter --check auf `921e3a24` PASS. Noch kein GREEN. Debugger beenden und alle Salamander-Instanzen regulär schließen, dann im Repo:
+**Nächster Schritt:** Find-Mappingdiagnose (nur Debug Baseline, unveränderte Assertions). Die isolierte Produktinstrumentierung protokolliert ausschließlich bei explizitem Opt-in und GUID-Testprofil den Pfad, Umgebungswert, Vergleich, Mappingzugriff, Rückgabe und Fehlercode in einer neuen Datei im eigenen Prozess-TEMP. Keine Änderung der Mappingentscheidung oder regulärer Builds. Alle Salamander-Instanzen regulär schließen, nicht erhöhte Konsole:
 
 ```powershell
 git pull --ff-only origin bugfix/v5.2
 if ($LASTEXITCODE -ne 0) { throw 'Fast-forward fehlgeschlagen' }
-.\manage.cmd --build-delta --debug
-if ($LASTEXITCODE -ne 0) { throw 'Build fehlgeschlagen' }
-foreach ($action in '--test-plugin-load','--test-pictview-host','--test-plugin-pictview-unicode') {
-    .\manage.cmd $action --debug
-    if ($LASTEXITCODE -ne 0) { throw "$action fehlgeschlagen" }
-}
-pwsh -NoProfile -File .\tools\release\tests\Invoke-IsolatedLegacyFind.ps1 -Configuration Debug -SpecialScenario ViewPictView
+$binary = & .\tools\release\tests\Build-IsolatedGuiTest.ps1 -Configuration Debug -OutputName isolated-legacy-find
+$since = Get-Date
+$previousTrace = $env:OPENSAL_GUI_FIND_MAP_TRACE
+try {
+    $env:OPENSAL_GUI_FIND_MAP_TRACE = '1'
+    pwsh -Sta -NoProfile -File .\tools\release\tests\Test-SalamanderGui-LongPaths.ps1 -SalamanderExe $binary -IsolatedConfiguration -LegacyFindScenario Baseline -KeepFixture
+    $code = $LASTEXITCODE
+    Get-ChildItem -LiteralPath ([IO.Path]::GetTempPath()) -Directory -Filter 'OpenSal-GuiLong-*' |
+        Where-Object CreationTime -ge $since |
+        ForEach-Object {
+            $log = Join-Path $_.FullName 'process-temp\find-map-diagnostic.txt'
+            if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log }
+        }
+    Write-Host "Baseline exit: $code"
+} finally { $env:OPENSAL_GUI_FIND_MAP_TRACE = $previousTrace }
 ```
 
-Nur acht fehlgeschlagene Debug-Managerplätze und der betroffene Find-Unterfall; kein Release-/Volltest. Separater Baseline-Mappingfehler (beide Varianten) und Renamer-RED noch offen. Weitere potenzielle Verengung in `pictview.cpp:359` nicht als Ursache belegt, hier nicht geändert. Session-Runner: Filtergruppe bleibt explizit BLOCKED (isoliertes Profil erforderlich); weitere Worker-/Kollisions-/Metadaten-/Clipboard-, rekursive/privilegierte ACL-/Owner-Recovery-/EFS-/Dateisystemmatrix, Legacy-Parität und sämtliche separaten Release-Gates bleiben offen. Release NO-GO.
+Diagnose statt Wiederholung bis zum Zufalls-PASS; Fehlerinjektion oder Fehlerbehandlung anhand des Ergebnisses korrigieren, temporäre Instrumentierung danach entfernen, ausschließlich beide Baseline-REDs erneut ausführen. Renamer separat. Keine Teständerung; Session-Adapter --check PASS auf `921e3a24`; Filter/isolierte Find-Gruppe weiterhin BLOCKED im Session-Runner. Weitere Worker-/Kollisions-/Metadaten-/Clipboard-, rekursive/privilegierte ACL-/Owner-Recovery-/EFS-/Dateisystemmatrix, Legacy-Parität und sämtliche separaten Release-Gates bleiben offen. Release NO-GO.
 
 **Weitere offene Arbeitsbereiche:** [Abnahmeplan](Testluecken-und-Abnahmeplan-5.2.md) und [Auditindex](Code-Audit-und-Massnahmenkatalog-5.2.md) führen sämtliche verbleibenden Aufgaben und Restrisiken. Die neuen Arbeitsstandsblöcke der Einzelkarten trennen belegte Teilfälle, verbleibende Grenzen und nächsten Prüfauftrag.
 
