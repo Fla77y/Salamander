@@ -32,7 +32,7 @@
 // the function will differ across Windows versions. FAR uses this procedure as a reaction to WM_SETTINGCHANGE.
 //
 // As an optimal solution, we see using the system RegenerateUserEnvironment in a smarter way.
-// When the process starts, retrieve the environment variables using the GetEnvironmentStrings() API. Then call
+// When the process starts, retrieve the environment variables using the GetEnvironmentStringsW() API. Then call
 // RegenerateUserEnvironment() (it takes 4 ms, so it is not a problem) and retrieve the environment variables again.
 // Determine the differences. We will obtain a list of variables that disappeared, were added, or were changed.
 
@@ -64,14 +64,29 @@ BOOL RegenerateUserEnvironment()
     return TRUE;
 }
 
+// Environment names are case-insensitive, but their UTF-16 spelling and
+// values must survive the regeneration without a code-page conversion.
+static int CompareEnvironmentNames(const wchar_t* left, const wchar_t* right)
+{
+    return CompareStringOrdinal(left, -1, right, -1, TRUE) - CSTR_EQUAL;
+}
+
+#ifdef OPENSAL_ENABLE_ISOLATED_TEST_CONFIG
+static bool IsIsolatedTempVariable(const wchar_t* name)
+{
+    return CompareEnvironmentNames(name, L"TEMP") == 0 ||
+           CompareEnvironmentNames(name, L"TMP") == 0;
+}
+#endif
+
 #define ENVVARTYPE_NONE 0
 #define ENVVARTYPE_ADD 1 // if the variable does not exist in the array after reload, we add it
 #define ENVVARTYPE_DEL 2 // if the variable exists in the array after reload, we remove it
 
 struct CEnvVariable
 {
-    char* Name;        // allocated variable, originally NAME=VAL\0 overwritten to NAME\0VAL\0
-    const char* Value; // non-allocated variable, only a pointer into the Name buffer to the VAL value (after the original equal sign)
+    wchar_t* Name;        // allocated variable, originally NAME=VAL\0 overwritten to NAME\0VAL\0
+    const wchar_t* Value; // non-allocated variable, only a pointer into the Name buffer to the VAL value (after the original equal sign)
     DWORD Type;        // 0
 };
 
@@ -92,7 +107,7 @@ public:
         Clean();
     }
 
-    // fills the array based on data returned by the GetEnvironmentStrings() API
+    // fills the array based on data returned by the GetEnvironmentStringsW() API
     void LoadFromProcess();
 
     // fills the array based on 'oldVars' and 'newVars'
@@ -116,7 +131,7 @@ protected:
 
     // if it finds an item named 'name' in the array, it returns its index; otherwise it returns -1
     // assumes the array is sorted alphabetically; uses binary search
-    int FindItemIndex(const char* name);
+    int FindItemIndex(const wchar_t* name);
 
     // adds a copy of the item to the array and sets Type
     void AddVarCopy(const CEnvVariable* var, DWORD type);
@@ -125,13 +140,13 @@ protected:
 void CEnvVariables::QuickSort(int left, int right)
 {
     int i = left, j = right;
-    const char* pivot = Variables[(i + j) / 2].Name;
+    const wchar_t* pivot = Variables[(i + j) / 2].Name;
 
     do
     {
-        while (StrICmp(Variables[i].Name, pivot) < 0 && i < right)
+        while (CompareEnvironmentNames(Variables[i].Name, pivot) < 0 && i < right)
             i++;
-        while (StrICmp(pivot, Variables[j].Name) < 0 && j > left)
+        while (CompareEnvironmentNames(pivot, Variables[j].Name) < 0 && j > left)
             j--;
 
         if (i <= j)
@@ -152,7 +167,7 @@ void CEnvVariables::QuickSort(int left, int right)
     Sorted = TRUE;
 }
 
-int CEnvVariables::FindItemIndex(const char* name)
+int CEnvVariables::FindItemIndex(const wchar_t* name)
 {
     if (!Sorted)
     {
@@ -162,10 +177,10 @@ int CEnvVariables::FindItemIndex(const char* name)
 
     int left = 0;
     int right = Variables.Count - 1;
-    while (left < right)
+    while (left <= right)
     {
         int index = (left + right) / 2;
-        int cmp = StrICmp(Variables[index].Name, name);
+        int cmp = CompareEnvironmentNames(Variables[index].Name, name);
         if (cmp == 0)
             return index;
         else if (cmp > 0)
@@ -179,11 +194,14 @@ int CEnvVariables::FindItemIndex(const char* name)
 void CEnvVariables::AddVarCopy(const CEnvVariable* var, DWORD type)
 {
     CEnvVariable newVar;
-    int len = (int)strlen(var->Name) + 1 + (int)strlen(var->Value) + 1;
-    newVar.Name = (char*)malloc(len);
-    strcpy(newVar.Name, var->Name);
-    strcpy(newVar.Name + strlen(newVar.Name) + 1, var->Value);
-    newVar.Value = newVar.Name + strlen(newVar.Name) + 1;
+    const size_t nameLength = wcslen(var->Name) + 1;
+    const size_t valueLength = wcslen(var->Value) + 1;
+    newVar.Name = static_cast<wchar_t*>(malloc((nameLength + valueLength) * sizeof(wchar_t)));
+    if (newVar.Name == NULL)
+        return;
+    memcpy(newVar.Name, var->Name, nameLength * sizeof(wchar_t));
+    memcpy(newVar.Name + nameLength, var->Value, valueLength * sizeof(wchar_t));
+    newVar.Value = newVar.Name + nameLength;
     newVar.Type = type;
     Variables.Add(newVar);
 }
@@ -195,11 +213,13 @@ void CEnvVariables::LoadFromProcess()
     // discard the current items in the array
     Clean();
 
-    char* vars = GetEnvironmentStrings();
-    char* p = vars;
+    wchar_t* vars = GetEnvironmentStringsW();
+    if (vars == NULL)
+        return;
+    wchar_t* p = vars;
     while (*p != 0)
     {
-        char* begin = p;
+        wchar_t* begin = p;
         while (*p != 0)
             p++;
         // if this is not the current directory for drives, store the found item into the array
@@ -211,8 +231,16 @@ void CEnvVariables::LoadFromProcess()
         {
             CEnvVariable envVar;
             ZeroMemory(&envVar, sizeof(envVar));
-            envVar.Name = DupStr(begin);
-            char* value = envVar.Name;
+            const size_t bytes = (wcslen(begin) + 1) * sizeof(wchar_t);
+            envVar.Name = static_cast<wchar_t*>(malloc(bytes));
+            if (envVar.Name == NULL)
+            {
+                FreeEnvironmentStringsW(vars);
+                Clean();
+                return;
+            }
+            memcpy(envVar.Name, begin, bytes);
+            wchar_t* value = envVar.Name;
             while (*value != 0 && *value != '=')
                 value++;
             if (*value == '=')
@@ -226,12 +254,14 @@ void CEnvVariables::LoadFromProcess()
         p++;
     }
 
-    FreeEnvironmentStrings(vars);
+    FreeEnvironmentStringsW(vars);
 
-    // note that the array returned by GetEnvironmentStrings() looks sorted, but when environment variables are set the new ones are appended to the end,
+    // note that the array returned by GetEnvironmentStringsW() looks sorted, but when environment variables are set the new ones are appended to the end,
     // so we sort it to make comparisons and lookups possible
     if (Variables.Count > 1)
         QuickSort(0, Variables.Count - 1);
+    else
+        Sorted = TRUE;
 
     //  for (int i = 0; i < Variables.Count; i++)
     //    TRACE_I(Variables[i].Name);
@@ -258,7 +288,7 @@ void CEnvVariables::FindDifferences(CEnvVariables* oldVars, CEnvVariables* newVa
         const CEnvVariable* oldVar = oldIndex < oldVars->Variables.Count ? &oldVars->Variables[oldIndex] : NULL;
         const CEnvVariable* newVar = newIndex < newVars->Variables.Count ? &newVars->Variables[newIndex] : NULL;
         int cmp = oldVar == NULL ? 1 : newVar == NULL ? -1
-                                                      : StrICmp(oldVar->Name, newVar->Name);
+                                                      : CompareEnvironmentNames(oldVar->Name, newVar->Name);
         if (cmp < 0)
         {
             AddVarCopy(oldVar, ENVVARTYPE_ADD);
@@ -275,7 +305,13 @@ void CEnvVariables::FindDifferences(CEnvVariables* oldVars, CEnvVariables* newVa
             }
             else
             {
-                // Differences are ignored for now, for example in PATH.
+#ifdef OPENSAL_ENABLE_ISOLATED_TEST_CONFIG
+                // The driver explicitly owns these temporary directories.
+                // Keep its overrides across the system environment reload.
+                if (IsIsolatedTempVariable(oldVar->Name))
+                    AddVarCopy(oldVar, ENVVARTYPE_ADD);
+#endif
+                // Other changed values are ignored, as in the original implementation.
                 //        if (strcmp(oldVar->Value, newVar->Value) != 0)
                 //          TRACE_I("DIFF: " << oldVar->Name << " = "<<oldVar->Value<<" : "<<newVar->Value);
                 //        else
@@ -292,13 +328,17 @@ void CEnvVariables::ApplyDifferencesToCurrentProcess(CEnvVariables* diffVars)
     for (int i = 0; i < diffVars->Variables.Count; i++)
     {
         const CEnvVariable* var = &diffVars->Variables[i];
-        if (FindItemIndex(var->Name) == -1)
-            SetEnvironmentVariable(var->Name, var->Type == ENVVARTYPE_ADD ? var->Value : NULL);
+        if (
+#ifdef OPENSAL_ENABLE_ISOLATED_TEST_CONFIG
+            IsIsolatedTempVariable(var->Name) ||
+#endif
+            FindItemIndex(var->Name) == -1)
+            SetEnvironmentVariableW(var->Name, var->Type == ENVVARTYPE_ADD ? var->Value : NULL);
     }
 #ifndef _WIN64
     // HACK: we work around a bug that Microsoft introduced and has not yet fixed (according to a statement on the web)
     // it occurs for x86 processes running on x64 Windows where the reload incorrectly sets the value to AMD64
-    SetEnvironmentVariable("PROCESSOR_ARCHITECTURE", "x86");
+    SetEnvironmentVariableW(L"PROCESSOR_ARCHITECTURE", L"x86");
 #endif // _WIN64
 }
 

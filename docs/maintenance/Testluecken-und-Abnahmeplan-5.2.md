@@ -206,7 +206,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 
 ### [ ] FIND-05 – Nebenläufigkeit und Fehlerpfade (**P2**, OFFEN)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [FIND-05](abnahme-details/FIND-05.md#find-05). Baseline Mappingfehler-Injektion Debug/Release RED; Debug-Diagnoselauf reproduziert Fehler, Trace fehlt; zweite isolierte Diagnose vor Inhaltsprüfung.
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [FIND-05](abnahme-details/FIND-05.md#find-05). Baseline Mappingfehler-Injektion Debug/Release RED; Unicode-Verlust beim Environment-Reload nachgewiesen; Produktkorrektur implementiert, beide Baseline-Gegenläufe ausstehend.
 
 ## 9. A7 – WIC-PictView-Plugin
 

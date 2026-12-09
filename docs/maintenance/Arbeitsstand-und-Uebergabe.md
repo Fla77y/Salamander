@@ -40,35 +40,19 @@ Vollständige Nachweise einschließlich Logs, Hashes, Varianten, Assertions und 
 
 **Vorrang (A11):** Sechs Filter-REDs isoliert GREEN (36/36 kumulativ), acht Debug-PictView-REDs sowie Find ViewPictView GREEN auf `b1b36e1fec689b911b2f2c2f03ce99cf640f0749` ([Nachweis](Entwicklungsjournal.md#nachweis-2026-12-09-pictview-green)). 14/17 ursprüngliche Manager-REDs behoben; kein neuer integrierter Volltest. Drei verbleibende REDs: Legacy-Find Baseline je Release/Debug (Mappingfehler-Injektion: 2 statt 1 Treffer), Renamer Debug AdvancedClipboardExportOriginal (Timeout exakte Clipboard-Publikation).
 
-**Nächster Schritt:** Debug-Baseline RED auf `4d46b066` (Exit 1); direkte Fixture-Prüfung bestätigt vorhandene Unicode-Datei und fehlenden Trace. Zweite isolierte Diagnose vor Inhaltsentscheidung und nach MapViewOfFile; Trace-Ablage aus überprüfter GUID-Fixture abgeleitet, nicht aus untersuchtem TEMP/Trace-Flag. [Journal](Entwicklungsjournal.md#nachweis-2026-12-09-find-map-diagnose-stufe2). Alle Salamander-Instanzen regulär schließen, nicht erhöhte Konsole:
+**Nächster Schritt:** Debug-Baseline RED, Mappingdiagnose auf `bbf2b447a58bd0c2d7701a99e1144f2bd536eafe`: echtes Unicode-Dateiobjekt, Fixture-Env mit '?' statt Unicode, exactMatch=0, grep=1, FILE_MAP_READ, Mapping erfolgreich; TEMP ebenfalls auf Benutzerstandard zurückgesetzt. Ursache im Produkt `salamdr7.cpp`: ANSI-Umgebungsaufnahme/Wiederherstellung beim Start/Reload; auf W-API und UTF-16-Namensvergleich umgestellt, letzte binäre Suchposition korrigiert, isolierte TEMP/TMP-Overrides erhalten. Normaler Reload-Vertrag (vorhandene Systemwerte nicht überschreiben, fehlende geerbte Werte ergänzen) bleibt erhalten. Temporäre Trace-Instrumentierung vollständig entfernt, Injektion und Tests unverändert. [Journal](Entwicklungsjournal.md#nachweis-2026-12-09-find-map-unicode-fix). Alle Salamander-Instanzen regulär schließen, nicht erhöhte Konsole:
 
 ```powershell
 git pull --ff-only origin bugfix/v5.2
 if ($LASTEXITCODE -ne 0) { throw 'Fast-forward fehlgeschlagen' }
-$binary = & .\tools\release\tests\Build-IsolatedGuiTest.ps1 -Configuration Debug -OutputName isolated-legacy-find
-$temp = [IO.Path]::GetTempPath()
-$before = @(Get-ChildItem -LiteralPath $temp -Directory -Filter 'OpenSal-GuiLong-*' | ForEach-Object FullName)
-$previousTrace = $env:OPENSAL_GUI_FIND_MAP_TRACE
-try {
-    $env:OPENSAL_GUI_FIND_MAP_TRACE = '1'
-    pwsh -Sta -NoProfile -File .\tools\release\tests\Test-SalamanderGui-LongPaths.ps1 -SalamanderExe $binary -IsolatedConfiguration -LegacyFindScenario Baseline -KeepFixture
-    $code = $LASTEXITCODE
-    Get-ChildItem -LiteralPath $temp -Directory -Filter 'OpenSal-GuiLong-*' |
-        Where-Object { $_.FullName -notin $before } |
-        ForEach-Object {
-            foreach ($name in 'find-map-enumeration.txt','find-map-diagnostic.txt') {
-                $log = Join-Path $_.FullName "process-temp\$name"
-                if (Test-Path -LiteralPath $log -PathType Leaf) {
-                    Write-Host $name
-                    Get-Content -LiteralPath $log
-                } else { Write-Host "Missing: $name" }
-            }
-        }
-    Write-Host "Baseline exit: $code"
-} finally { $env:OPENSAL_GUI_FIND_MAP_TRACE = $previousTrace }
+foreach ($config in 'Debug','Release') {
+    $binary = & .\tools\release\tests\Build-IsolatedGuiTest.ps1 -Configuration $config -OutputName isolated-legacy-find
+    pwsh -Sta -NoProfile -File .\tools\release\tests\Test-SalamanderGui-LongPaths.ps1 -SalamanderExe $binary -IsolatedConfiguration -LegacyFindScenario Baseline
+    if ($LASTEXITCODE -ne 0) { throw "$config Baseline fehlgeschlagen" }
+}
 ```
 
-Danach gezielte Ursachenbehebung und Entfernung der temporären Instrumentierung; nur beide Baseline-REDs gegenprüfen. Renamer separat. Keine Änderung der Assertions oder Mappingentscheidung. Session-Adapter --check PASS auf `921e3a24`; Filter/isolierte Find-Gruppe weiterhin BLOCKED im Session-Runner. Weitere Worker-/Kollisions-/Metadaten-/Clipboard-, rekursive/privilegierte ACL-/Owner-Recovery-/EFS-/Dateisystemmatrix, Legacy-Parität und sämtliche separaten Release-Gates bleiben offen. Release NO-GO.
+Nur beide Baseline-REDs prüfen; Renamer separat. Kein neuer Volltest/Release-Gate. Session-Adapter --check PASS auf `921e3a24`; Filter/isolierte Find-Gruppe weiterhin BLOCKED im Session-Runner. Weitere Worker-/Kollisions-/Metadaten-/Clipboard-, rekursive/privilegierte ACL-/Owner-Recovery-/EFS-/Dateisystemmatrix, Legacy-Parität und sämtliche separaten Release-Gates bleiben offen. Release NO-GO.
 
 **Weitere offene Arbeitsbereiche:** [Abnahmeplan](Testluecken-und-Abnahmeplan-5.2.md) und [Auditindex](Code-Audit-und-Massnahmenkatalog-5.2.md) führen sämtliche verbleibenden Aufgaben und Restrisiken. Die neuen Arbeitsstandsblöcke der Einzelkarten trennen belegte Teilfälle, verbleibende Grenzen und nächsten Prüfauftrag.
 

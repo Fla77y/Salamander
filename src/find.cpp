@@ -1584,96 +1584,6 @@ static bool IsFindMappingFailureFixture(const std::wstring& path)
     return length != 0 && length == path.size() &&
            fixture.compare(0, length, path) == 0;
 }
-
-// Temporary isolated Baseline diagnostics, independent of the environment
-// under investigation. Only the disposable GUID fixture is eligible.
-static void TraceIsolatedFindMapping(const Salamander::LegacyFindUtf16Identity& identity,
-                                     bool enumeration, bool grep, DWORD access,
-                                     bool mapped, DWORD mappingError) noexcept
-{
-    if (identity.Name().compare(0, 12, u"map-failure-") != 0)
-        return;
-
-    try
-    {
-        const auto fullPath = identity.FullPath();
-        const std::wstring path(fullPath.begin(), fullPath.end());
-        const std::wstring marker = L"\\find\\log-map-failure\\";
-        const auto pos = path.rfind(marker);
-        if (pos == std::wstring::npos ||
-            path.find(L'\\', pos + marker.size()) != std::wstring::npos)
-            return;
-        const std::wstring root = path.substr(0, pos);
-        const auto slash = root.rfind(L'\\');
-        if (slash == std::wstring::npos)
-            return;
-        const std::wstring leaf = root.substr(slash + 1);
-        const std::wstring prefix = L"OpenSal-GuiLong-";
-        if (leaf.size() != prefix.size() + 32 ||
-            leaf.compare(0, prefix.size(), prefix) != 0 ||
-            leaf.find_first_not_of(L"0123456789abcdef", prefix.size()) != std::wstring::npos)
-            return;
-
-        const std::wstring output = root + L"\\process-temp";
-        for (const auto* directory : {&root, &output})
-        {
-            const DWORD attributes = GetFileAttributesW(directory->c_str());
-            if (attributes == INVALID_FILE_ATTRIBUTES ||
-                !(attributes & FILE_ATTRIBUTE_DIRECTORY) ||
-                (attributes & FILE_ATTRIBUTE_REPARSE_POINT))
-                return;
-        }
-
-        wchar_t enabled[2]{};
-        const DWORD enabledLength = GetEnvironmentVariableW(
-            L"OPENSAL_GUI_FIND_MAP_TRACE", enabled, _countof(enabled));
-        char id[33]{};
-        const DWORD idLength = GetEnvironmentVariableA(
-            "OPENSAL_GUI_TEST_ID", id, _countof(id));
-        wchar_t temp[MAX_PATH]{};
-        const DWORD tempLength = GetTempPathW(_countof(temp), temp);
-        const DWORD capacity = GetEnvironmentVariableW(
-            L"OPENSAL_GUI_FIND_MAP_FAILURE_FIXTURE", nullptr, 0);
-        std::wstring fixture;
-        if (capacity && capacity <= 32767)
-        {
-            fixture.resize(capacity);
-            const DWORD actual = GetEnvironmentVariableW(
-                L"OPENSAL_GUI_FIND_MAP_FAILURE_FIXTURE", fixture.data(), capacity);
-            if (actual && actual < capacity)
-                fixture.resize(actual);
-            else
-                fixture.clear();
-        }
-
-        const std::wstring report =
-            L"path=" + path + L"\r\nfixture=" + fixture +
-            L"\r\npathLength=" + std::to_wstring(path.size()) +
-            L"\r\nfixtureLength=" + std::to_wstring(fixture.size()) +
-            L"\r\nexactMatch=" + std::to_wstring(path == fixture) +
-            L"\r\ngrep=" + std::to_wstring(grep) +
-            L"\r\ntraceEnabled=" + std::to_wstring(enabledLength == 1 && enabled[0] == L'1') +
-            L"\r\ntestIdLength=" + std::to_wstring(idLength) +
-            L"\r\nprocessTemp=" + (tempLength && tempLength < _countof(temp) ?
-                                      std::wstring(temp, tempLength) : L"<unavailable>") +
-            L"\r\nviewAccess=" + std::to_wstring(access) +
-            L"\r\nmapped=" + std::to_wstring(mapped) +
-            L"\r\nmappingError=" + std::to_wstring(mappingError) + L"\r\n";
-        const std::wstring log = output + (enumeration ? L"\\find-map-enumeration.txt" :
-                                                         L"\\find-map-diagnostic.txt");
-        HANDLE file = CreateFileW(log.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr,
-                                  CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (file == INVALID_HANDLE_VALUE)
-            return;
-        const wchar_t bom = 0xfeff;
-        DWORD written = 0;
-        WriteFile(file, &bom, sizeof(bom), &written, nullptr);
-        WriteFile(file, report.data(),
-                  static_cast<DWORD>(report.size() * sizeof(wchar_t)), &written, nullptr);
-        CloseHandle(file);
-    }
-    catch (...) {} // diagnostics must not affect the search
-}
 #endif
 
 static BOOL TestFileContent(DWORD sizeLow, DWORD sizeHigh,
@@ -1725,12 +1635,6 @@ static BOOL TestFileContent(DWORD sizeLow, DWORD sizeHigh,
                         char* txt = (char*)HANDLES(MapViewOfFile(mFile, viewAccess,
                                                                  mapFileOffset.HiDWord, mapFileOffset.LoDWord,
                                                                  viewSize));
-#ifdef OPENSAL_ENABLE_ISOLATED_TEST_CONFIG
-                        const DWORD savedMappingError = GetLastError();
-                        TraceIsolatedFindMapping(identity, false, true, viewAccess, txt != NULL,
-                                                 txt == NULL ? savedMappingError : ERROR_SUCCESS);
-                        SetLastError(savedMappingError);
-#endif
                         if (txt == NULL)
                         {
                             err = GetLastError();
@@ -2025,11 +1929,6 @@ static void SearchDirectory(const std::wstring& root, const Salamander::LegacyFi
                         ERROR_FILENAME_EXCED_RANGE : ERROR_INVALID_NAME, false);
                 continue;
             }
-#ifdef OPENSAL_ENABLE_ISOLATED_TEST_CONFIG
-            const DWORD savedEnumerationError = GetLastError();
-            TraceIsolatedFindMapping(identity, true, data->Grep != FALSE, 0, false, ERROR_SUCCESS);
-            SetLastError(savedEnumerationError);
-#endif
             if (!data->Grep || TestFileContent(file.nFileSizeLow, file.nFileSizeHigh,
                     identity, data, isLink))
             {
