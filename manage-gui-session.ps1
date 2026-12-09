@@ -32,7 +32,7 @@ $sessionRepo = $PSScriptRoot
 $sessionDriverRelative = 'tools/release/tests/Test-SalamanderGui-LongPaths.ps1'
 $sessionDriver = Join-Path $sessionRepo $sessionDriverRelative
 $sessionDriverRoot = Split-Path -Parent $sessionDriver
-$sessionExpectedBlob = '8d5c8720e4087ac862d06eccc6121c846799c252'
+$sessionExpectedBlob = 'fc8a91bb5bc538120e299b3e2340aff09b6b5e96'
 
 function Replace-SessionLiteral([string]$Text,[string]$Old,[string]$New) {
     # Get-SessionDriver normalizes the source to LF. Multiline literals in

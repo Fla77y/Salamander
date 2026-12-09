@@ -6341,7 +6341,14 @@ $temporary = $marker + '.tmp'
                 $observed.Dialog = Get-TestDialog
                 -not [string]::IsNullOrEmpty($observed.Dialog)
             } "Unicode F5 saved filter ($scope)"
-            if ($observed.Dialog -notmatch 'saved transfer filters still require the legacy name engine') {
+            # The native W filter now evaluates the saved mask, rather than
+            # refusing all filtered transfers as unsupported by the legacy engine.
+            $expectedMessage = if ($scope -eq 'single file') {
+                'The selected file does not match the saved transfer filters.'
+            } else {
+                'No selected files match the saved transfer filters.'
+            }
+            if ($observed.Dialog -notmatch [regex]::Escape($expectedMessage)) {
                 throw "F5 ignored saved exclusion mask ($scope). Observed dialog: $($observed.Dialog)"
             }
             Send-Keys '{ENTER}'

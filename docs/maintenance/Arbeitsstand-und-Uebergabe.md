@@ -24,6 +24,7 @@ A0–A12, AGENTS.md und Master-Prompt-C++.md unverändert und vollständig beach
 
 | Nachweis | Quellstand / Ergebnis | Grenze |
 | --- | --- | --- |
+| Volltest `--build --test-all --setup` | `41ea5e749798d6dd43c1c0f0402d74a48041f942`, Rebuild Debug/Release, 564/17/0 von 581 (09.12.) | RED; 6 separate Gates; Setup-Abschluss nicht belegt; [Journal](Entwicklungsjournal.md#nachweis-2026-12-09-volltest-red) |
 | Standardregression `manage.cmd --test` | `600f71a11b777ef91b9c14b90123f61dca1c84f5`, 99/99 Planplätze GREEN (09.12.), Worker-I/O-DACL mit unverändertem Test GREEN; kein separat ausgegebener numerischer Manager-Exit | keine vollständige GUI-/Privilegien-/Dateisystemmatrix |
 | Delta-Build Debug/Release x64 | `ecf8be78f368df018f021a5c076b5ded71885fe4`, GREEN, später expliziter Exit 0 bestätigt | kein Full-/Clean-Build oder Paketnachweis |
 | GUI SavedUnicodeCopyAttributes und SavedUnicodeCopySecurity | `f833e1d3fa58ef88def895394b9e5e9c22adb920`, Release und Debug je 2/2 GREEN, Exit 0, kein FAIL/SKIP | kleine reguläre Dateien; nicht gesamte rekursive/privilegierte ACL-, Owner-Recovery- oder Dateisystemmatrix |
@@ -37,35 +38,22 @@ Vollständige Nachweise einschließlich Logs, Hashes, Varianten, Assertions und 
 
 ## 4. Aktive Fehler und nächste konkrete Arbeit
 
-**Vorrang (A11):** AUD-WORKER-0003/0005 / A0-01 / UP-04 / UP-06 / QA-01 / QA-03 / MGMT-03. CopyAttrs, CopySecurity und Worker-I/O-DACL für ausgeführte Fixtures GREEN; Release-Filter 6/18 GREEN, beide ADS-Fixturefehler isoliert behoben und verifiziert. Keine Produktänderung, keine Gap-ID geschlossen. [Journalnachweis](Entwicklungsjournal.md#nachweis-2026-12-09-directory-streams-green).
+**Vorrang (A11):** Der Volltest hat alle 581 Planplätze ausgeführt. Sechs Filter-REDs sind als Testfehler korrigiert (AUD-WORKER-0003/0005, UP-04/UP-06, QA-01/03, MGMT-03). Die vorhandenen ADS-, Metadaten-, Byte-, Quell- und Zielassertions bleiben unverändert. Je 15/18 Filterfälle in Release/Debug bestanden; sechs Gegenläufe offen. Weitere REDs: Debug PictView (8 Managerplätze, CRT RTC#1; zusätzlich Legacy-Find ViewPictView), Legacy-Find Baseline je Release/Debug (Mappingfehler-Injektion nicht wirksam, 2 statt 1 Treffer), Renamer Debug AdvancedClipboardExportOriginal (Timeout auf exakte Zwischenablage und neue Sequenz). Diese Tests bleiben strikt unverändert; Ursachen noch nicht abschließend lokalisiert.
 
-**Nächster Schritt:** Nur die zwölf noch nicht ausgeführten Release-Fälle (nicht erhöhte Konsole, alle Salamander-Instanzen regulär schließen); bei erstem FAIL stoppen:
+**Nächster Schritt:** Nur die sechs korrigierten Testfälle (nicht erhöhte Konsole, alle Salamander-Instanzen regulär schließen):
 
 ```powershell
 git pull --ff-only origin bugfix/v5.2
 if ($LASTEXITCODE -ne 0) { throw 'Fast-forward fehlgeschlagen' }
-$scenarios = @(
-    'SavedUnicodeRecursiveReadOnlyIndexing'
-    'SavedUnicodeRecursiveTargetIdentity'
-    'SavedUnicodeRecursiveSelfCopy'
-    'SavedUnicodeRecursiveFileAttributesDefault'
-    'SavedUnicodeRecursiveFileAttributesPreserve'
-    'SavedUnicodeRecursiveDirectoryCompressionDefault'
-    'SavedUnicodeRecursiveDirectoryCompressionPreserve'
-    'SavedUnicodeRecursiveFileCompressionDefault'
-    'SavedUnicodeRecursiveFileCompressionPreserve'
-    'SavedUnicodeRecursiveSecurityDefault'
-    'SavedUnicodeRecursiveSecurityPreserve'
-    'SavedUnicodeCopyFilter'
-)
-foreach ($scenario in $scenarios) {
-    Write-Host "`n=== $scenario ==="
-    pwsh -NoProfile -File .\tools\release\tests\Invoke-IsolatedLongPaths.ps1 -Configuration Release -Scenario $scenario
-    if ($LASTEXITCODE -ne 0) { break }
+foreach ($config in 'Release','Debug') {
+    foreach ($scenario in 'SavedUnicodeRecursiveFileCompressionDefault','SavedUnicodeRecursiveFileCompressionPreserve','SavedUnicodeCopyFilter') {
+        pwsh -NoProfile -File .\tools\release\tests\Invoke-IsolatedLongPaths.ps1 -Configuration $config -Scenario $scenario
+        if ($LASTEXITCODE -ne 0) { throw "$config $scenario fehlgeschlagen" }
+    }
 }
 ```
 
-Danach vollständige Debug-Filtergruppe (`manage.cmd --test-gui-saved-unicode-copy-filter --debug`), übrige gespeicherte Optionen (Ignore ADS, Speed, Start on Idle), große Worker-Kopie, Transfer/Kollision und Langpfad-Clipboard jeweils Debug/Release (`--test-gui-large-unicode-copy`, `--test-gui-unicode-transfer`, `--test-gui-long-clipboard` und übrige tatsächlich registrierte Selektoren). Anschließend vollständige Abnahme `--test-all` und separate Pflicht-Gates einschließlich `--test-privileged`; beide Test-Runner gemäß A10 berücksichtigen, Session-Runner blockiert Filtergruppe ausdrücklich. Weiterhin offen: rekursive/privilegierte ACL-/Owner-Recovery-/EFS-/Dateisystemmatrix, Zielidentität und restliche Worker-/Legacy-Parität. Exakte Grenzen in [Worker-Audit](audit-details/WORKER.md) und [UP-04](abnahme-details/UP-04.md#up-04). Release NO-GO.
+Danach die verbleibenden REDs gezielt untersuchen und nach jeweiliger Korrektur ausschließlich die tatsächlich fehlgeschlagenen Fälle wiederholen. Keine pauschale Wiederholung bereits grüner Fälle. Session-Runner: Filtergruppe bleibt explizit BLOCKED (isoliertes Profil erforderlich), aktualisierte Driver-Blob-Identität; `--check` noch nicht ausgeführt. Weitere Worker-/Kollisions-/Metadaten-/Clipboard-, rekursive/privilegierte ACL-/Owner-Recovery-/EFS-/Dateisystemmatrix, Legacy-Parität und sämtliche separaten Release-Gates bleiben offen. Release NO-GO.
 
 **Weitere offene Arbeitsbereiche:** [Abnahmeplan](Testluecken-und-Abnahmeplan-5.2.md) und [Auditindex](Code-Audit-und-Massnahmenkatalog-5.2.md) führen sämtliche verbleibenden Aufgaben und Restrisiken. Die neuen Arbeitsstandsblöcke der Einzelkarten trennen belegte Teilfälle, verbleibende Grenzen und nächsten Prüfauftrag.
 

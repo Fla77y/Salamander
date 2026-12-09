@@ -531,7 +531,8 @@ function Test-RecursiveUnicodeFileCompressionGui {
                 Assert-True ([IO.File]::GetLastWriteTimeUtc($path) -eq $case.Stamp) "Exact last-write: $path"
                 Assert-True ([Linq.Enumerable]::SequenceEqual[byte](
                     [IO.File]::ReadAllBytes($path + $stream), $case.Bytes)) "Exact ADS bytes: $path"
-                Assert-True (@(Get-Item -LiteralPath $path -Stream *).Count -eq 2) "Exact ADS count: $path"
+                # The PowerShell FileSystem provider cannot enumerate streams on this long path.
+                Assert-True (@(Get-RecursiveIgnoreAdsStreamNames $path).Count -eq 2) "Exact ADS count: $path"
             }
         }
         $roots = @([IO.Directory]::EnumerateFileSystemEntries($Fixture.Target))

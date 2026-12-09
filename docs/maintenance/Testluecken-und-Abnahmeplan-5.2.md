@@ -90,7 +90,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 
 ### [ ] UP-04 – Kopieren/Bewegen über Volume- und Worker-Grenzen (**P0**, TEILBELEGT)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [UP-04](abnahme-details/UP-04.md#up-04).
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [UP-04](abnahme-details/UP-04.md#up-04). Volltest 09.12. RED; sechs Filter-Gegenläufe ausstehend, siehe [Übergabe](Arbeitsstand-und-Uebergabe.md).
 
 <a id="up-05"></a>
 
