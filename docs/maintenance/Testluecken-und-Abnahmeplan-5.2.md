@@ -270,7 +270,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 
 ### [ ] QA-03 – Wiederholbarkeit, GUI-Flakiness und Ressourcen (**P1**, TEILBELEGT)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [QA-03](abnahme-details/QA-03.md#qa-03). 17/17 ursprüngliche REDs und 14/14 Renamer-Clipboard-Fälle kumulativ GREEN; Environment-Reload x64 Debug/Release RED (Testvariable ShellId), korrigiert; gezielter GREEN-Gegenlauf, Win32 und integrierter Volltest offen.
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [QA-03](abnahme-details/QA-03.md#qa-03). 17/17 ursprüngliche REDs und 14/14 Renamer-Clipboard-Fälle kumulativ GREEN; Environment-Reload isoliert x64 Debug/Release 2/2 GREEN auf 74ccad74; reguläre Build-/Win32-Parität, Strukturprüfungen und integrierter Volltest offen.
 
 <a id="qa-04"></a>
 
