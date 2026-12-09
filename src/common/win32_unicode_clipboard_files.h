@@ -862,11 +862,13 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
             {
                 HANDLE& handle;
                 HANDLE& additional;
-                ~CopyGuard()
+                void Close()
                 {
                     if (additional != INVALID_HANDLE_VALUE) CloseHandle(additional);
                     if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle);
+                    additional = handle = INVALID_HANDLE_VALUE;
                 }
+                ~CopyGuard() { Close(); }
             } copyGuard{copied, compressionGuard};
             UnicodeFileOperationsDetail::CopyCompressionPolicy compression{
                 (entry.info.dwFileAttributes & FILE_ATTRIBUTE_COMPRESSED) != 0, &compressionGuard};
@@ -896,10 +898,11 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
             DWORD desired = entry.info.dwFileAttributes & basicMask;
             if (copyBasicFileAttributes && !policy->preserveFileArchive)
                 desired |= FILE_ATTRIBUTE_ARCHIVE;
-            // Windows FileRenameInformation sets ARCHIVE on data files.
-            // Retain the exact renamed file when CopyAttrs requires the bit
-            // to be clear; its containing staging tree is not published yet.
-            const bool restoreArchive = copyBasicFileAttributes && policy->preserveFileArchive &&
+            // A data-file rename can set ARCHIVE again, even when a query
+            // on the rename handle reported it clear. Avoid that rename
+            // only when CopyAttrs requires a clear archive bit. The root
+            // remains unpublished until every child is complete.
+            const bool copyWithoutInnerRename = copyBasicFileAttributes && policy->preserveFileArchive &&
                 !(desired & FILE_ATTRIBUTE_ARCHIVE);
             if (copySecurity)
             {
@@ -908,10 +911,10 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
                     return false;
             }
             if (!TryCopyUnicodeFileNoOverwrite(entry.path, staged[index], error, &entry.info,
-                    (preserveStreams || restoreArchive) ? &copied : nullptr, policy && policy->ignoreAlternateStreams,
+                    preserveStreams ? &copied : nullptr, policy && policy->ignoreAlternateStreams,
                     policy && policy->clearReadOnly, basicMask, desired,
                     copyFileCompression ? &compression : nullptr,
-                    copySecurity ? &security[index] : nullptr))
+                    copySecurity ? &security[index] : nullptr, copyWithoutInnerRename))
                 return false;
             if (preserveStreams && (copied == INVALID_HANDLE_VALUE || !checkStreams(index, copied)))
             {
@@ -919,18 +922,27 @@ inline bool CopyUnicodeClipboardTree(const Utf16DiskPath& source, const Utf16Dis
                     error = ERROR_INVALID_HANDLE;
                 return false;
             }
-            if (restoreArchive)
+            if (copyWithoutInnerRename)
             {
-                if (copied == INVALID_HANDLE_VALUE)
+                // Check the independently visible flags after all copy/data
+                // handles have closed, not just the handle's metadata view.
+                // This is read-only and still inside the unpublished tree.
+                copyGuard.Close();
+                std::wstring path;
+                if (!UnicodeFileOperationsDetail::TryGetExtendedPath(staged[index], path, error))
+                    return false;
+                const DWORD attributes = GetFileAttributesW(path.c_str());
+                if (attributes == INVALID_FILE_ATTRIBUTES)
                 {
-                    error = ERROR_INVALID_HANDLE;
+                    error = GetLastError();
                     return false;
                 }
-                // Restore only ARCHIVE after the inner rename, on the pinned
-                // identity, before the final no-overwrite directory rename.
-                if (!UnicodeFileOperationsDetail::SetVerifiedCopyBasicAttributes(
-                        copied, 0, FILE_ATTRIBUTE_ARCHIVE, error))
+                const DWORD expected = policy->clearReadOnly ? desired & ~FILE_ATTRIBUTE_READONLY : desired;
+                if ((attributes & (basicMask | FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) != expected)
+                {
+                    error = ERROR_INVALID_DATA;
                     return false;
+                }
             }
         }
     }

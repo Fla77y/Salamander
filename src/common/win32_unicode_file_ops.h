@@ -441,7 +441,8 @@ inline bool PublishVerifiedCopy(const std::wstring& temporary, const std::wstrin
                                 HANDLE* retainDestination = nullptr, bool onlyPrimaryStream = false,
                                 bool clearReadOnly = false, DWORD basicMask = 0, DWORD basicDesired = 0,
                                 const CopyCompressionPolicy* compression = nullptr,
-                                const CopySecuritySnapshot* security = nullptr)
+                                const CopySecuritySnapshot* security = nullptr,
+                                bool alreadyInUnpublishedTree = false)
 {
     // A cross-volume move retains this exact published file for byte/stream
     // verification. Request read access before publication, not by releasing
@@ -502,8 +503,11 @@ inline bool PublishVerifiedCopy(const std::wstring& temporary, const std::wstrin
     if (basicMask && !SetVerifiedCopyBasicAttributes(staged, basicDesired, basicMask, error))
         return false;
 
-    if (TryRenameOpenFileNoOverwrite(staged, destination, error))
+    // A child copied directly into an unpublished tree needs no second
+    // rename: the enclosing directory is the publication boundary.
+    if (alreadyInUnpublishedTree || TryRenameOpenFileNoOverwrite(staged, destination, error))
     {
+        error = ERROR_SUCCESS;
         if (retainDestination != nullptr)
         {
             *retainDestination = staged;
@@ -575,11 +579,12 @@ inline bool TryCopyUnicodeFileNoOverwrite(const Utf16DiskPath& source,
                                           bool clearReadOnly = false,
                                           DWORD basicMask = 0, DWORD basicDesired = 0,
                                           const UnicodeFileOperationsDetail::CopyCompressionPolicy* compression = nullptr,
-                                          const UnicodeFileOperationsDetail::CopySecuritySnapshot* security = nullptr)
+                                          const UnicodeFileOperationsDetail::CopySecuritySnapshot* security = nullptr,
+                                          bool alreadyInUnpublishedTree = false)
 {
     if (compression && compression->retainedGuard)
         *compression->retainedGuard = INVALID_HANDLE_VALUE;
-    if (((ignoreAlternateStreams || clearReadOnly || basicMask || compression || security) && expectedSource == nullptr) ||
+    if (((ignoreAlternateStreams || clearReadOnly || basicMask || compression || security || alreadyInUnpublishedTree) && expectedSource == nullptr) ||
         (compression && retainDestination && !compression->retainedGuard))
     {
         if (retainDestination)
@@ -614,7 +619,9 @@ inline bool TryCopyUnicodeFileNoOverwrite(const Utf16DiskPath& source,
     // Publish only a fully copied file. CopyFileW directly to the final
     // name can expose incomplete bytes while the copy is still running.
     // Stage in the destination directory, then atomically rename on the
-    // same volume without MOVEFILE_REPLACE_EXISTING.
+    // same volume without MOVEFILE_REPLACE_EXISTING. The explicit tree-only
+    // exception writes directly to a child of the unpublished staging root;
+    // its final public pathname is still not visible until the root rename.
     static std::atomic<unsigned long long> nextCopyId{0};
     const std::size_t slash = destinationPath.find_last_of(L'\\');
     if (slash == std::wstring::npos)
@@ -630,7 +637,7 @@ inline bool TryCopyUnicodeFileNoOverwrite(const Utf16DiskPath& source,
                    static_cast<unsigned long>(GetCurrentProcessId()),
                    static_cast<unsigned long long>(GetTickCount64()),
                    ++nextCopyId);
-        const std::wstring temporary = targetDirectory + candidate;
+        const std::wstring temporary = alreadyInUnpublishedTree ? destinationPath : targetDirectory + candidate;
         if (temporary.size() >= 32767)
         {
             error = ERROR_FILENAME_EXCED_RANGE;
@@ -650,7 +657,7 @@ inline bool TryCopyUnicodeFileNoOverwrite(const Utf16DiskPath& source,
         if (!copied)
         {
             error = check.error != ERROR_SUCCESS ? check.error : GetLastError();
-            if (error == ERROR_FILE_EXISTS || error == ERROR_ALREADY_EXISTS)
+            if (!alreadyInUnpublishedTree && (error == ERROR_FILE_EXISTS || error == ERROR_ALREADY_EXISTS))
                 continue; // Never delete a candidate we did not create.
             // A failure does not prove that this process created the
             // temporary file: another process may have created a protected
@@ -668,7 +675,8 @@ inline bool TryCopyUnicodeFileNoOverwrite(const Utf16DiskPath& source,
             }
             return UnicodeFileOperationsDetail::PublishVerifiedCopy(temporary, destinationPath, check.staging,
                                                                      error, retainDestination, ignoreAlternateStreams, clearReadOnly,
-                                                                     basicMask, basicDesired, compression, security);
+                                                                     basicMask, basicDesired, compression, security,
+                                                                      alreadyInUnpublishedTree);
         }
 
         if (MoveFileExW(temporary.c_str(), destinationPath.c_str(), 0))
