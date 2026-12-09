@@ -66,6 +66,10 @@ plattformübergreifende automatische Speicherfunktion.
 
 Die aktuelle `Anforderungen.md` A10 gilt repositoryweit zusätzlich zu A0–A9. Keine neuen rein manuellen Testanleitungen als Ersatz für ausführbare Tests; vorhandene manuelle Fälle als Automatisierungslücken erfassen und schrittweise in selbstprüfende Runner überführen. GUI-Tests müssen tatsächliche Dialoge/Prozessidentitäten überprüfen; Fehlerdiagnose, Screenshots und unabhängige Daten-/Metadatenassertions automatisieren. Alle Spezialvoraussetzungen explizit dokumentieren und erforderliche SKIPs als Freigabeblockade behandeln. A8 bleibt unverändert. Jede Aufgabe prüft den Automatisierungsbedarf und registriert neue Fälle; keine nicht ausgeführten Prüfungen als PASS melden.
 
+## Verbindliche Anforderung 11 – gezielte Wiederholung fehlgeschlagener Tests
+
+A11 aus `Anforderungen.md` gilt bei jeder Fehlerbehebung: zuerst vorhandenen RED-Nachweis prüfen, nach der Korrektur ausschließlich die tatsächlich fehlgeschlagenen Fälle mit notwendigen Voraussetzungen neu bauen und ausführen. Bereits bestandene unabhängige Fälle nicht wiederholen. Vor nachgewiesenem GREEN aller betroffenen Fälle keine breiteren Testläufe für die Korrektur anfordern oder starten; danach verwandte Regressionen und schließlich die vorgeschriebenen Gesamt-/Abnahmeläufe. Immer den konkreten Einzelfallbefehl angeben. Bei fehlender Windows-Ausführungsumgebung den gezielten Gegenlauf als nächsten Schritt anfordern, nicht den Standard- oder Volltest. Fehlende Selektoren unter A4/A8/A10 ergänzen; keine Testabschwächung oder Freigabe aus einem Teilnachweis.
+
 ## Verbindliche Synchronisation der Salamander-Testskripte (A4/A10)
 
 Bei jedem neuen oder geänderten Test sind `manage.cmd` (einschließlich `tools/Manage-Salamander.ps1` und `tools/release/Test-Registry.json`) und `manage-gui-session.ps1` im selben Änderungsauftrag synchron zu prüfen und erforderlichenfalls zu pflegen. Für alle GUI-Tests müssen Selektoren, Aliase, Debug-/Release-Auswahl, Fallinventar, Voraussetzungen, fachliche Assertions, Fehler-/Exitcode-Verträge und Ergebnisberichte übereinstimmen. Änderungen am gemeinsamen GUI-Treiber und seinen Hilfsdateien erfordern die Prüfung der gepinnten Treiberidentität, Adapter-Anker und Reset-/Dialog-/Cleanup-Verträge. Neue oder geänderte GUI-Fälle in beiden Runnern registrieren und mit den vorhandenen Plan-/Adapterprüfungen (`--list`, `--check`) sowie relevanten Windows-Gegenläufen in beiden Runnern verifizieren. Nicht-GUI-Tests verbleiben im regulären Manager; GUI-Fälle, die zwingend einen isolierten Neustart oder besondere Instrumentierung benötigen, sind im Session-Runner explizit mit Grund als BLOCKED auszuweisen und im regulären Manager ausführbar zu halten. Keine stillen Auslassungen, keine schwächeren Assertions, kein PASS für nicht ausgeführte Fälle. Der Session-Runner bleibt für kompatible Fälle bei genau einem Host pro Buildvariante; Neustart nur bei bestätigtem Absturz oder Hängen. A8 bleibt unverändert. Fehlt die Laufzeitumgebung, die offenen Gegenläufe dokumentieren; keine Freigabe aus einem bloßen Session-PASS ableiten.
@@ -288,8 +292,10 @@ widersprechen. Die einfachste korrekt funktionierende Lösung ist vorzuziehen.
 4. **REFACTOR:** Nur im begründeten Aufgabenbereich Verständlichkeit und
    Verantwortung verbessern; beobachtbares Verhalten und ABI erhalten; nach
    wesentlichen Schritten relevante Tests wiederholen.
-5. **Prüfung:** Geänderte Targets bauen, relevante Tests und Negativfälle
-   ausführen, Review und Dokumentation aktualisieren, Diff und Status prüfen.
+5. **Prüfung:** Nach A11 zuerst die tatsächlich fehlgeschlagenen Tests isoliert
+   neu bauen und ausführen; erst nach GREEN verwandte Regressionen und größere
+   Testläufe. Geänderte Targets, Negativfälle, Review, Dokumentation, Diff und
+   Status gemäß Auftragsumfang prüfen.
 6. **Abschluss:** Ist ein RED-Test oder Betriebssystem-/GUI-Test objektiv nicht
    ausführbar, Grund dokumentieren und nachvollziehbare Alternative verwenden.
    Fehlende Ausführung niemals durch angenommene Ergebnisse ersetzen.

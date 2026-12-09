@@ -35,7 +35,7 @@ foreach ($entry in $required.GetEnumerator()) {
 function Assert-RequirementHeadings {
     param([Parameter(Mandatory)][string]$Text)
 
-    foreach ($id in 0..10) {
+    foreach ($id in 0..11) {
         if ($Text -notmatch "(?m)^### An(?:foarderung|forderung) ${id}:") {
             throw "Required owner requirement A$id is missing."
         }
@@ -43,7 +43,7 @@ function Assert-RequirementHeadings {
 }
 
 Assert-RequirementHeadings -Text $source.Requirements
-foreach ($id in 8..10) {
+foreach ($id in 8..11) {
     $fixture = [regex]::Replace($source.Requirements, "(?m)^### Anforderung ${id}:[^\r\n]*", '')
     $rejected = $false
     try {
