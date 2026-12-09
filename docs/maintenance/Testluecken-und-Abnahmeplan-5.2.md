@@ -200,13 +200,13 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 
 ### [ ] FIND-04 – Erweiterte Funktionen und Ergebnisaktionen (**P1**, TEILBELEGT)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [FIND-04](abnahme-details/FIND-04.md#find-04).
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [FIND-04](abnahme-details/FIND-04.md#find-04). Baseline Debug/Release inklusive Ganzwortgrenzen/Settings auf 7c6af489 GREEN.
 
 <a id="find-05"></a>
 
 ### [ ] FIND-05 – Nebenläufigkeit und Fehlerpfade (**P2**, OFFEN)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [FIND-05](abnahme-details/FIND-05.md#find-05). Baseline Mappingfehler-Injektion Debug/Release RED; Unicode-Environment korrigiert; Debug-Gegenlauf RED mit Modal-Timeout. Mapping-Handle-Wrapper korrigiert, beide Baselines erneut gezielt prüfen.
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [FIND-05](abnahme-details/FIND-05.md#find-05). Mappingfehler-Baselines Debug/Release auf 7c6af489 GREEN; weitere Nebenläufigkeits-/Fehlerpfade offen.
 
 ## 9. A7 – WIC-PictView-Plugin
 
@@ -270,7 +270,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 
 ### [ ] QA-03 – Wiederholbarkeit, GUI-Flakiness und Ressourcen (**P1**, TEILBELEGT)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [QA-03](abnahme-details/QA-03.md#qa-03).
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [QA-03](abnahme-details/QA-03.md#qa-03). 16/17 ursprüngliche REDs gezielt GREEN; Renamer Debug ExportOriginal noch offen.
 
 <a id="qa-04"></a>
 

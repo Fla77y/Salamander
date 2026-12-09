@@ -38,21 +38,21 @@ Vollständige Nachweise einschließlich Logs, Hashes, Varianten, Assertions und 
 
 ## 4. Aktive Fehler und nächste konkrete Arbeit
 
-**Vorrang (A11):** Sechs Filter-REDs isoliert GREEN (36/36 kumulativ), acht Debug-PictView-REDs sowie Find ViewPictView GREEN auf `b1b36e1fec689b911b2f2c2f03ce99cf640f0749` ([Nachweis](Entwicklungsjournal.md#nachweis-2026-12-09-pictview-green)). 14/17 ursprüngliche Manager-REDs behoben; kein neuer integrierter Volltest. Drei verbleibende REDs: Legacy-Find Baseline je Release/Debug (Mappingfehler-Injektion: 2 statt 1 Treffer), Renamer Debug AdvancedClipboardExportOriginal (Timeout exakte Clipboard-Publikation).
+**Vorrang (A11):** Sechs Filter-REDs isoliert GREEN (36/36 kumulativ), acht Debug-PictView-REDs und Find ViewPictView GREEN auf `b1b36e1f` ([Nachweis](Entwicklungsjournal.md#nachweis-2026-12-09-pictview-green)), beide Legacy-Find-Baselines GREEN auf `7c6af489decedaf189d803b1980b465819b201a3` ([Nachweis](Entwicklungsjournal.md#nachweis-2026-12-09-find-map-green)). 16/17 ursprüngliche Manager-REDs gezielt behoben; kein neuer integrierter Volltest. Letzter RED: Renamer Debug AdvancedClipboardExportOriginal, Timeout bei exaktem Text und neuer Clipboard-Sequenz.
 
-**Nächster Schritt:** Debug-Baseline auf `9e842b122de6790b44aa2966f8be16acbdb6bd78` weiterhin RED: nach W-Environment-Fix Timeout 1460 bei Mapping-Abfrage, zusätzlicher modaler Open-Salamander-Dialog, Find-Thread hung; Release nicht begonnen. Statisch lokalisierter Fehler: HANDLES(MapViewOfFile/CreateFileMapping) meldet API-Fehler modal, bevor der vorhandene Find-Fehlerpfad ausgeführt wird; HANDLES_Q lässt erwartbare Fehler ohne Modalität zum Find-Log durch und registriert erfolgreiche Handles weiterhin. Beide Mappingaufrufe produktseitig korrigiert, Fehler-/Cleanup-Vertrag und Testassertions unverändert. Screenshottext/Stack nicht vorgelegt, Laufzeitbestätigung offen. [Journal](Entwicklungsjournal.md#nachweis-2026-12-09-find-map-quiet-fix). Alle Salamander-Instanzen regulär schließen, nicht erhöhte Konsole:
+**Nächster Schritt:** Renamer-Produktpfad CMD_STORELIST bislang WM_COPY ohne Erfolgskontrolle/Retry; Import besitzt bereits begrenzte Clipboard-Akquisition. Expliziter UTF-16-Export mit vorbereitetem HGLOBAL, fünf begrenzten OpenClipboard-Versuchen, geprüfter Publikation, Besitzübergabe und Fehleranzeige implementiert; keine Teständerung. Konkrete Ursache des sporadischen RED nicht direkt beobachtet; [Journal](Entwicklungsjournal.md#nachweis-2026-12-09-renamer-export-fix). Alle Salamander-Instanzen regulär schließen, nicht erhöhte Konsole:
 
 ```powershell
 git pull --ff-only origin bugfix/v5.2
 if ($LASTEXITCODE -ne 0) { throw 'Fast-forward fehlgeschlagen' }
-foreach ($config in 'Debug','Release') {
-    $binary = & .\tools\release\tests\Build-IsolatedGuiTest.ps1 -Configuration $config -OutputName isolated-legacy-find
-    pwsh -Sta -NoProfile -File .\tools\release\tests\Test-SalamanderGui-LongPaths.ps1 -SalamanderExe $binary -IsolatedConfiguration -LegacyFindScenario Baseline
-    if ($LASTEXITCODE -ne 0) { throw "$config Baseline fehlgeschlagen" }
-}
+.\manage.cmd --build-delta --debug
+if ($LASTEXITCODE -ne 0) { throw 'Build fehlgeschlagen' }
+$binary = (Resolve-Path -LiteralPath '.\.Build\salamander\Debug_x64\salamand.exe').Path
+pwsh -Sta -NoProfile -NonInteractive -File .\tools\release\tests\Test-SalamanderGui-LongPaths.ps1 -SalamanderExe $binary -RenamerHostCase AdvancedClipboardExportOriginal
+if ($LASTEXITCODE -ne 0) { throw 'Renamer Debug AdvancedClipboardExportOriginal fehlgeschlagen' }
 ```
 
-Nur beide Baseline-REDs prüfen; Renamer separat. Kein neuer Volltest/Release-Gate. Session-Adapter --check PASS auf `921e3a24`; Filter/isolierte Find-Gruppe weiterhin BLOCKED im Session-Runner. Weitere Worker-/Kollisions-/Metadaten-/Clipboard-, rekursive/privilegierte ACL-/Owner-Recovery-/EFS-/Dateisystemmatrix, Legacy-Parität und sämtliche separaten Release-Gates bleiben offen. Release NO-GO.
+Nur letzten RED gegenprüfen; kein Wiederholen bis Zufalls-PASS. Nach GREEN aller REDs unmittelbar verwandte Export-/Import-/RoundTrip-/Unicode-Clipboard- und Environment-Reload-Regression (einschließlich x86, regulärer Build) gemäß A11, danach integrierter Volltest und separate Release-Gates. Nutzerentscheidung 08.12. zu weiteren isolierten A/B-Serien bleibt bestehen. Session-Adapter --check PASS auf `921e3a24`; Filter/isolierte Find-Gruppe weiterhin BLOCKED im Session-Runner. Weitere Worker-/Kollisions-/Metadaten-/Clipboard-, rekursive/privilegierte ACL-/Owner-Recovery-/EFS-/Dateisystemmatrix, Legacy-Parität und sämtliche separaten Release-Gates bleiben offen. Release NO-GO.
 
 **Weitere offene Arbeitsbereiche:** [Abnahmeplan](Testluecken-und-Abnahmeplan-5.2.md) und [Auditindex](Code-Audit-und-Massnahmenkatalog-5.2.md) führen sämtliche verbleibenden Aufgaben und Restrisiken. Die neuen Arbeitsstandsblöcke der Einzelkarten trennen belegte Teilfälle, verbleibende Grenzen und nächsten Prüfauftrag.
 

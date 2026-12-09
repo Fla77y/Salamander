@@ -160,3 +160,7 @@ Ausgangsbranch `bugfix/v5.2`, HEAD `8d00d2dbe67ccaa13a2818dad006ff02721c51f6`. V
 ## 09.12.2026 – Journalrotation nach Find-Ursachendiagnose
 
 Ausgangsbranch `bugfix/v5.2`, HEAD `9e842b122de6790b44aa2966f8be16acbdb6bd78`. Vollständiges byteidentisches [Journal vor Rotation](2026-12-09-9e842b12/Entwicklungsjournal.md), Originalpfad `docs/maintenance/Entwicklungsjournal.md`, Git-Blob `6417e2b21337206f826812a726c0a9a1a60d1f6b`, 29839 Zeichen (UTF-16); [fester Quellstand](https://github.com/Fla77y/Salamander/blob/9e842b122de6790b44aa2966f8be16acbdb6bd78/docs/maintenance/Entwicklungsjournal.md). Drei abgeschlossene Diagnoseeinträge auf Anker, Kurzbefunde und Originalverweise reduziert; alle anderen Einträge unverändert erhalten.
+
+## 09.12.2026 – Journalrotation nach Find-Gegenläufen
+
+Ausgangsbranch `bugfix/v5.2`, HEAD `7c6af489decedaf189d803b1980b465819b201a3`. Vollständiges byteidentisches [Journal vor Rotation](2026-12-09-7c6af489/Entwicklungsjournal.md), Originalpfad `docs/maintenance/Entwicklungsjournal.md`, Git-Blob `a2e173d620d145ffa1c3cc46ad926e822d9dc01e`, 29084 Zeichen (UTF-16); [fester Quellstand](https://github.com/Fla77y/Salamander/blob/7c6af489decedaf189d803b1980b465819b201a3/docs/maintenance/Entwicklungsjournal.md). Zwei abgeschlossene Find-Korrektureinträge auf Anker, Kurzbefunde und Originalverweise reduziert; alle anderen Einträge unverändert erhalten.

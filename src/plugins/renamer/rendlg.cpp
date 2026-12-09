@@ -34,6 +34,77 @@ std::mutex WideHistoryMutex;
 // CRenamerDialog
 //
 
+// Publish the complete manual list explicitly instead of WM_COPY, which
+// provides no success indication and can silently fail on a busy clipboard.
+// Prepare the movable Unicode block before opening or clearing the clipboard.
+static BOOL StoreManualClipboard(HWND parent, HWND edit)
+{
+    if (!IsWindowUnicode(edit))
+    {
+        SetLastError(ERROR_INVALID_WINDOW_HANDLE);
+        return Error(parent, "The rename list cannot be copied to the clipboard.");
+    }
+
+    SetLastError(ERROR_SUCCESS);
+    const int units = GetWindowTextLengthW(edit);
+    if (units == 0 && GetLastError() == ERROR_SUCCESS)
+        return TRUE; // like copying an empty selection, leave the clipboard alone
+    if (units <= 0 || units >= INT_MAX / static_cast<int>(sizeof(WCHAR)))
+        return Error(parent, "The rename list cannot be copied to the clipboard.");
+
+    HGLOBAL block = GlobalAlloc(GMEM_MOVEABLE, (static_cast<SIZE_T>(units) + 1) * sizeof(WCHAR));
+    if (block == NULL)
+        return Error(parent, "Cannot allocate clipboard memory.");
+    WCHAR* text = static_cast<WCHAR*>(GlobalLock(block));
+    if (text == NULL)
+    {
+        const DWORD error = GetLastError();
+        GlobalFree(block);
+        SetLastError(error);
+        return Error(parent, "Cannot lock clipboard memory.");
+    }
+    const int copied = GetWindowTextW(edit, text, units + 1);
+    const DWORD readError = GetLastError();
+    text[units] = 0;
+    GlobalUnlock(block);
+    if (copied != units)
+    {
+        GlobalFree(block);
+        SetLastError(readError);
+        return Error(parent, "The rename list cannot be copied to the clipboard.");
+    }
+
+    BOOL opened = FALSE;
+    for (int attempt = 0; attempt < 5; ++attempt)
+    {
+        if (OpenClipboard(parent))
+        {
+            opened = TRUE;
+            break;
+        }
+        if (attempt != 4)
+            Sleep(10);
+    }
+    if (!opened)
+    {
+        const DWORD error = GetLastError();
+        GlobalFree(block);
+        SetLastError(error);
+        return Error(parent, "Cannot open the clipboard.");
+    }
+
+    const BOOL published = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, block) != NULL;
+    const DWORD error = published ? ERROR_SUCCESS : GetLastError();
+    CloseClipboard();
+    if (!published)
+    {
+        GlobalFree(block); // ownership transfers only on successful SetClipboardData
+        SetLastError(error);
+        return Error(parent, "The rename list cannot be copied to the clipboard.");
+    }
+    return TRUE;
+}
+
 // The original manual edit is a real Unicode window. Copy the bounded
 // canonical CF_UNICODETEXT while locked, then publish after releasing the
 // clipboard. The legacy execution boundary is checked independently.
@@ -2032,12 +2103,8 @@ CRenamerDialog::DialogProcImpl(UINT uMsg, WPARAM wParam, LPARAM lParam)
         {
             if (ManualMode)
             {
-                DWORD start = 0, end = -1;
-                SendMessage(ManualEdit.HWindow, EM_GETSEL, WPARAM(&start), LPARAM(&end));
-                SendMessage(ManualEdit.HWindow, EM_SETSEL, 0, -1);
-                SendMessage(ManualEdit.HWindow, WM_COPY, 0, 0);
-                SendMessage(ManualEdit.HWindow, EM_SETSEL, start, end);
-                Preview->Update(TRUE);
+                if (StoreManualClipboard(HWindow, ManualEdit.HWindow))
+                    Preview->Update(TRUE);
                 return TRUE;
             }
             break;
