@@ -55,12 +55,6 @@ Die Hostmatrix benutzt eine GUID-isolierte Renamer-Testlaufzeit mit SHA-identisc
 3. **Standardrunner:** `manage.cmd --test --test-plugin-renamer-native`, `manage-20261129-131153-369-967930.log`: Paket-Fixture-Cleanup FAIL (Verzeichnis nicht leer) und `win32_max_path.cpp` FAIL (nahe Maximalpfadlänge, Fehler 998, Cleanup unvollständig). Weitere Standardfälle wurden unabhängig ausgeführt. Nach letzter Standardassertion mehrminütiger Stillstand ohne Test-Kindprozess; ausschließlich verifizierten eigenen Runner beendet. Kein Gesamtresultat/JSON erfunden. Anschließend vier native Renamer-Läufe separat vollständig ausgeführt. Frühere einzelne `--test`-Läufe scheiterten bereits am Paket-Cleanup.
 4. **Unabgenommener Umfang:** UNC/SMB/ReFS, Mehrvolumen/ADS, Reparse-/Ersetzungsrennen, Speicher-/Crash-/Abbruchfehler und vollständige externe Tool-Parität. AUD-PLUGIN-REN-0002/0004/0006 bleiben offen: der eigene Cross-Root-Kopierweg ist kein nachgewiesener ADS-Transfer; korrigierter Skip-Rückgabewert und atomare Ersetzung regulärer Dateien im selben Root ersetzen die Mehrvolumen-/Fehlerabnahme nicht. Keine globale A1/A2- oder Releasefreigabe. **Release NO-GO.**
 
-## Historischer Zwischenstand vom 28.11.2026
-
-Stand: 28.11.2026. Ausgangs-HEAD `15cbbbf1` auf `bugfix/v5.2`, nach autorisiertem Fetch und Fast-Forward; Arbeitsbaum zuvor sauber.
-
-Auftrag: aktuellen GitHub-Stand prüfen und Renamer gemäß A0/A1/A2/A8 durchgängig auf Unicode und lange Pfade umstellen. Originaldialog, Regelgrammatik, Auswahlidentität, Vorschau, Kollisionsbehandlung und Undo erhalten; SDK-103-ABI unverändert.
-
 ## Arbeitsschritte
 
 - Erledigt: Anforderungen, AGENTS, Übergabe, Abnahmeplan, Journal und Renamer-Auditkarten mit aktuellem Quellstand abgeglichen. Letzte historische Hostbaseline: 114/120 je Variante, sechs Unicode-/Langpfadfälle offen; kein aktueller PASS daraus abgeleitet.
@@ -75,3 +69,5 @@ Arbeitsbaum auf Basis `15cbbbf1`, uncommittet: native Legacy-Verträge Debug/Rel
 Debug-x64-Renamer mit SLG sowie isolierter Debug-x64-Host mit VS2026/v143 gebaut. Erster Buildversuch scheiterte im FileTracker; prozesslokale existierende TEMP-Wurzel im Buildbereich behebt dies ohne Systemänderung. Erster vorhandener Prefix-Hostlauf mit GUID-Konfiguration vor Fachprüfung am Input-Idle-Gate blockiert; keine Hostabnahme daraus. Laufzeitressourcen werden geprüft. Schutz der echten Konfiguration und Clipboard-Restore im vorhandenen Treiber erhalten.
 
 Automatische Prüfung lehnte den ersten Generator ab; Nutzer hat automatisierte Portierung mit Review/Tests danach ausdrücklich freigegeben. Das temporäre Generierungsskript ist entfernt. Prüfung lehnt beide Unicode-Combo-Wrapper-Varianten ab; separate Nutzerfrage zur gezielten WinLibLT-Erweiterung ist offen. Keine abgelehnte Wrapper-Änderung angewendet. Bestätigte Dateiüberschreibung behält ihren bestehenden Freigabevertrag; nach Quell-/Testnachweis wurde die risikoärmere atomare Ersetzung regulärer Dateien akzeptiert. Keine Commits oder Veröffentlichungen autorisiert. Release NO-GO bleibt bestehen. AUD-PLUGIN-REN-0002/0004/0006 erfordern weiterhin eigene Fehler- und Mehrvolumennachweise; keine Karte geschlossen.
+
+**Historischer Zwischenstand:** [unveränderte Originalfassung](archiv/2026-12-09-af4d0e1f/Renamer-Unicode-Status.md). Der oben übernommene Stand ist historisch (29./30.11.2026), kein aktueller Laufzeitnachweis. Neuere Nachweise und Restaufgaben über [Auditindex](Code-Audit-und-Massnahmenkatalog-5.2.md#aud-plugin-ren-0001), [UP-03](abnahme-details/UP.md#up-03) und [QA-03](abnahme-details/QA.md#qa-03) prüfen.
