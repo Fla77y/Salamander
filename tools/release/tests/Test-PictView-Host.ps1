@@ -216,6 +216,86 @@ public static class PictViewHostWindows
         return focusPid == expectedPid && GetDlgCtrlID(info.hwndFocus) == 950;
     }
 
+    [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+    [DllImport("user32.dll")] private static extern bool IsHungAppWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int virtualKey);
+    [DllImport("kernel32.dll")] private static extern void SetLastError(uint error);
+
+    private static string FocusClassName(IntPtr hwnd)
+    {
+        var name = new StringBuilder(128);
+        return GetClassName(hwnd, name, name.Capacity) != 0 ? name.ToString() : String.Empty;
+    }
+
+    // WM_ACTIVATE deliberately preserves EditMode (mainwnd3.cpp). The
+    // normal CEditLine VK_ESCAPE route returns focus to the active panel.
+    // Only the empty, closed command line of the verified test HWND may
+    // receive this single, synchronous, non-file-operation message.
+    private static bool IsVerifiedCommandLineFocus(IntPtr main, uint pid, uint thread,
+                                                   IntPtr combo, IntPtr edit)
+    {
+        uint mainPid, comboPid, editPid;
+        GuiThreadInfo info = new GuiThreadInfo();
+        info.cbSize = (uint)Marshal.SizeOf(typeof(GuiThreadInfo));
+        return pid != 0 && thread != 0 && main != IntPtr.Zero &&
+               combo != IntPtr.Zero && edit != IntPtr.Zero &&
+               GetWindowThreadProcessId(main, out mainPid) == thread && mainPid == pid &&
+               GetWindowThreadProcessId(combo, out comboPid) == thread && comboPid == pid &&
+               GetWindowThreadProcessId(edit, out editPid) == thread && editPid == pid &&
+               FocusClassName(main) == "SalamanderMainWindowVer25" &&
+               GetForegroundWindow() == main && IsWindowVisible(main) &&
+               IsWindowEnabled(main) && !IsHungAppWindow(main) &&
+               GetDlgItem(main, 955) == combo && // IDC_EDITWINDOW, resource.rh2
+               GetAncestor(combo, 1) == main && FocusClassName(combo) == "ComboBox" &&
+               GetAncestor(edit, 1) == combo && FocusClassName(edit) == "Edit" &&
+               IsWindowVisible(combo) && IsWindowEnabled(combo) &&
+               IsWindowVisible(edit) && IsWindowEnabled(edit) &&
+               GetGUIThreadInfo(thread, ref info) &&
+               info.hwndActive == main && info.hwndFocus == edit &&
+               info.hwndCapture == IntPtr.Zero && info.hwndMenuOwner == IntPtr.Zero &&
+               (info.flags & 0x1E) == 0; // no menu or move/size loop
+    }
+
+    public static bool TryLeaveEmptyCommandLine(IntPtr main, uint pid)
+    {
+        uint owner;
+        uint thread = GetWindowThreadProcessId(main, out owner);
+        if (thread == 0 || owner != pid || pid == 0)
+            return false;
+        GuiThreadInfo info = new GuiThreadInfo();
+        info.cbSize = (uint)Marshal.SizeOf(typeof(GuiThreadInfo));
+        if (!GetGUIThreadInfo(thread, ref info))
+            return false;
+        IntPtr combo = GetDlgItem(main, 955);
+        IntPtr edit = info.hwndFocus;
+        if (!IsVerifiedCommandLineFocus(main, pid, thread, combo, edit))
+            return false;
+
+        IntPtr dropped, length;
+        if (SendMessageTimeout(combo, 0x0157, UIntPtr.Zero, IntPtr.Zero,
+                               2, 750, out dropped) == IntPtr.Zero ||
+            SendMessageTimeout(edit, 0x000E, UIntPtr.Zero, IntPtr.Zero,
+                               2, 750, out length) == IntPtr.Zero ||
+            dropped != IntPtr.Zero || length != IntPtr.Zero)
+            throw new InvalidOperationException(
+                "Refusing command-line focus recovery: command history is open, text is nonempty or the read failed.");
+        if (!IsVerifiedCommandLineFocus(main, pid, thread, combo, edit) ||
+            (GetAsyncKeyState(0x10) & 0x8000) != 0 ||
+            (GetAsyncKeyState(0x11) & 0x8000) != 0 ||
+            (GetAsyncKeyState(0x12) & 0x8000) != 0)
+            throw new InvalidOperationException("Command-line focus changed or a modifier is held; no Escape sent.");
+
+        // CEditLine handles VK_ESCAPE in WM_KEYDOWN. Do not send global
+        // input or a translated WM_CHAR; never repeat on ambiguous timeout.
+        IntPtr ignored;
+        SetLastError(0);
+        if (SendMessageTimeout(edit, 0x0100, new UIntPtr(0x1B), new IntPtr(1),
+                               2, 5000, out ignored) == IntPtr.Zero)
+            throw new InvalidOperationException(
+                "Verified command-line Escape dispatch failed: " + Marshal.GetLastWin32Error());
+        return true;
+    }
+
     public static string GetInputFocusSummary(IntPtr mainWindow, uint expectedPid)
     {
         uint mainPid;
@@ -229,10 +309,10 @@ public static class PictViewHostWindows
         uint focusPid = 0;
         if (info.hwndFocus != IntPtr.Zero)
             GetWindowThreadProcessId(info.hwndFocus, out focusPid);
-        return String.Format("thread={0}, focus=0x{1:X}, focusPid={2}, controlId={3}, active=0x{4:X}",
+        return String.Format("thread={0}, focus=0x{1:X}, focusPid={2}, controlId={3}, active=0x{4:X}, focusClass={5}",
             threadId, info.hwndFocus.ToInt64(), focusPid,
             info.hwndFocus == IntPtr.Zero ? -1 : GetDlgCtrlID(info.hwndFocus),
-            info.hwndActive.ToInt64());
+            info.hwndActive.ToInt64(), FocusClassName(info.hwndFocus));
     }
 
     // Capture the actual text displayed in Salamander modal dialogs,
@@ -756,7 +836,16 @@ try {
 
     if (-not [PictViewHostWindows]::IsFileListFocused(
             $main.Handle, [uint32]$process.Id)) {
-        # Salamander's WM_ACTIVATE handler restores focus to its active panel.
+        # WM_ACTIVATE preserves EditMode in mainwnd3.cpp. Restore the actual
+        # input precondition; do not assume that a foreground main HWND
+        # implies file-list focus.
+        $focusBefore = [PictViewHostWindows]::GetInputFocusSummary(
+            $main.Handle, [uint32]$process.Id)
+        Write-Host "PictView focus before recovery: $focusBefore"
+        if ([PictViewHostWindows]::GetForegroundWindow() -ne $main.Handle -or
+            -not [string]::IsNullOrEmpty([PictViewHostWindows]::GetDialogDetails([uint32]$process.Id))) {
+            throw 'Cannot restore PictView file-list focus: main window not foreground or modal dialog present.'
+        }
         # This notification is sent only to the verified test-owned main HWND.
         [IntPtr]$activationResult = [IntPtr]::Zero
         $activated = [PictViewHostWindows]::SendMessageTimeout(
@@ -768,10 +857,24 @@ try {
         }
     }
     if (-not [PictViewHostWindows]::IsFileListFocused(
-            $main.Handle, [uint32]$process.Id)) {
+            $main.Handle, [uint32]$process.Id) -and
+        [string]::IsNullOrEmpty([PictViewHostWindows]::GetDialogDetails([uint32]$process.Id))) {
+        if ([PictViewHostWindows]::TryLeaveEmptyCommandLine($main.Handle, [uint32]$process.Id)) {
+            Write-Host 'PictView focus recovery: one targeted Escape to verified empty command line.'
+        }
+    }
+    if ([PictViewHostWindows]::GetForegroundWindow() -ne $main.Handle -or
+        -not [PictViewHostWindows]::IsFileListFocused(
+            $main.Handle, [uint32]$process.Id) -or
+        -not [string]::IsNullOrEmpty([PictViewHostWindows]::GetDialogDetails([uint32]$process.Id))) {
         $focus = [PictViewHostWindows]::GetInputFocusSummary(
             $main.Handle, [uint32]$process.Id)
         throw "No verified file-list focus before sending F3: $focus. No keys sent."
+    }
+    if (-not $UnicodeLongPath -and
+        -not [PictViewHostWindows]::GetWindowCaption($main.Handle).Contains(
+            $expectedDirectoryName, [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Test panel directory changed during focus recovery. No file-operation keys sent.'
     }
 
     [Windows.Forms.SendKeys]::SendWait('{END}')

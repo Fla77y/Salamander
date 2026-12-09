@@ -24,7 +24,7 @@ A0–A12, AGENTS.md und Master-Prompt-C++.md unverändert und vollständig beach
 
 | Nachweis | Quellstand / Ergebnis | Grenze |
 | --- | --- | --- |
-| Volltest `--build --test-all --setup` | `41ea5e749798d6dd43c1c0f0402d74a48041f942`, Rebuild Debug/Release, 564/17/0 von 581 (09.12.) | RED; 6 separate Gates; Setup-Abschluss nicht belegt; [Journal](Entwicklungsjournal.md#nachweis-2026-12-09-volltest-red) |
+| Volltest `--build --test-all --setup` | `a67c3589726a786dc885269a776dfb79ceed5720`, Rebuild Debug/Release, 569/14/0 von 583 (09.12.) | alle 14 REDs PictView-Host-Fokus vor F3; Setup nicht abgeschlossen, sechs separate Gates; [Journal](Entwicklungsjournal.md#nachweis-2026-12-09-volltest-fokus-red) |
 | Standardregression `manage.cmd --test` | `600f71a11b777ef91b9c14b90123f61dca1c84f5`, 99/99 Planplätze GREEN (09.12.), Worker-I/O-DACL mit unverändertem Test GREEN; kein separat ausgegebener numerischer Manager-Exit | keine vollständige GUI-/Privilegien-/Dateisystemmatrix |
 | Delta-Build Debug/Release x64 | `eaaf048886a809a6f78aabb6f03395fbbad927f0`, sauberer Quellcheckout, beide Delta-Builds GREEN, letzter Renamer-RED GREEN | kein Full-/Clean-Build/Paketnachweis; [Journal](Entwicklungsjournal.md#nachweis-2026-12-09-renamer-export-green) |
 | GUI SavedUnicodeCopyAttributes und SavedUnicodeCopySecurity | `f833e1d3fa58ef88def895394b9e5e9c22adb920`, Release und Debug je 2/2 GREEN, Exit 0, kein FAIL/SKIP | kleine reguläre Dateien; nicht gesamte rekursive/privilegierte ACL-, Owner-Recovery- oder Dateisystemmatrix |
@@ -38,17 +38,22 @@ Vollständige Nachweise einschließlich Logs, Hashes, Varianten, Assertions und 
 
 ## 4. Aktive Fehler und nächste konkrete Arbeit
 
-**Vorrang (A11):** Alle 17 ursprünglichen Manager-REDs gezielt GREEN: sechs Filter (36/36 kumulativ), acht Debug-PictView einschließlich separatem Find ViewPictView ([Nachweis](Entwicklungsjournal.md#nachweis-2026-12-09-pictview-green)), beide Find-Baselines ([Nachweis](Entwicklungsjournal.md#nachweis-2026-12-09-find-map-green)), Renamer Debug AdvancedClipboardExportOriginal auf `eaaf048886a809a6f78aabb6f03395fbbad927f0` ([Nachweis](Entwicklungsjournal.md#nachweis-2026-12-09-renamer-export-green)). Kein neuer integrierter Volltest; keine Gesamtfreigabe.
+**Vorrang (A11):** Volltest auf `a67c3589726a786dc885269a776dfb79ceed5720`: 569 PASS, 14 FAIL, 0 SKIP von 583. Alle früheren fachlichen REDs außer den jetzt vor F3 abgebrochenen Hostplätzen im integrierten Lauf GREEN, beide UnicodeLongPath-Hostfälle und Environment-Fälle PASS. Alle 14 neuen REDs identisch in Test-PictView-Host.ps1:774: nicht erwarteter Fokus, controlId=1001 im eigenen Prozess, kein F3 gesendet. Kein erneuter RTC-Fehler belegt. Testtreiber nutzt normale Konfiguration und erwartete unzutreffend, dass WM_ACTIVATE EditMode verlässt; Produkt erhält EditMode absichtlich. Exakte vorausgehende Zustandsursache noch nicht bewiesen. Fehlende abgesicherte Fokusnormalisierung analog vorhandenem LongPaths-Treiber ergänzt, fachliche Assertions/Produkt unverändert. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-09-volltest-fokus-red).
 
-**Nächster Schritt:** Environment-Reload Debug/Release x64 isoliert 2/2 GREEN auf `74ccad74` ([Nachweis](Entwicklungsjournal.md#nachweis-2026-12-09-environment-green)); Registry (163 Quellen), Kontinuität, Gap-Tracker (35 IDs), Session --check und Environment-Plan beider Varianten auf `3395b18e0b393688b3c96fceb5c753392511106d` PASS bzw. erwartungsgemäß BLOCKED. [Strukturnachweis](Entwicklungsjournal.md#nachweis-2026-12-09-strukturpruefungen-green). Kein aktiver RED aus den gezielten Gegenläufen. Jetzt integrierter Rebuild und Volltest einschließlich Paketierung wie beim ursprünglichen RED-Lauf. Alle Salamander-Instanzen zuvor regulär schließen, nicht erhöhte Konsole:
+**Nächster Schritt:** Nur 14 betroffene Slots, auf frisch gebautem x64-Stand des Volltests; kein Rebuild nötig, keine erneute Volltestserie. Alle Salamander-Instanzen regulär schließen, nicht erhöhte Konsole:
 
 ```powershell
 git pull --ff-only origin bugfix/v5.2
 if ($LASTEXITCODE -ne 0) { throw 'Fast-forward fehlgeschlagen' }
-.\manage.cmd --build --test-all --setup
+foreach ($config in '--release','--debug') {
+    foreach ($action in '--test-plugin-load','--test-pictview-host') {
+        .\manage.cmd $action $config
+        if ($LASTEXITCODE -ne 0) { throw "$config $action fehlgeschlagen" }
+    }
+}
 ```
 
-Erwartet 583 Testplanplätze (vorher 581, zwei neue Environment-Fälle), tatsächlichen Plan und Ergebnisbericht prüfen. Bei RED gemäß A11 nur betroffene Fälle korrigieren/gegenprüfen. Die sechs separaten Gates bleiben verpflichtend; keine Freigabe aus Volltest/Setup allein. Reguläre Build-/Win32-/vollständige Reload-/Fehlerfallparität, weitere Worker-/Kollisions-/Metadaten-/Clipboard-, rekursive/privilegierte ACL-/Owner-Recovery-/EFS-/Dateisystemmatrix und Legacy-Parität offen. Nutzerentscheidung 08.12. zu isolierten A/B-Serien bleibt bestehen. Release NO-GO.
+Danach gezielter PictView-Management-Vertrag, Registry, Session --check/--list und Strukturprüfungen; Session-Runner blockiert separate Hostgruppe weiterhin ausdrücklich. Bei GREEN gezielte Reihenfolge-/Ausgangszustandsdiagnose (QA-03): reproduzierbare unabhängige Fixtures/Profile, kontrollierte Fokusvarianten, Vor-/Nachzustand und Cleanup verifizieren, keine pauschalen Wiederholungen oder längeren Timeouts. Nutzerkritik an potenziellen Testabhängigkeiten ausdrücklich berücksichtigen; nicht als bewiesene konkrete Inter-Test-Kausalität darstellen. Volltest/Setup, sechs separate Gates, reguläre Build-/Win32-/Reload-Fehlerfallparität, weitere Worker-/Kollisions-/Metadaten-/Clipboard-, rekursive/privilegierte ACL-/Owner-Recovery-/EFS-/Dateisystemmatrix und Legacy-Parität offen. Release NO-GO.
 
 **Weitere offene Arbeitsbereiche:** [Abnahmeplan](Testluecken-und-Abnahmeplan-5.2.md) und [Auditindex](Code-Audit-und-Massnahmenkatalog-5.2.md) führen sämtliche verbleibenden Aufgaben und Restrisiken. Die neuen Arbeitsstandsblöcke der Einzelkarten trennen belegte Teilfälle, verbleibende Grenzen und nächsten Prüfauftrag.
 

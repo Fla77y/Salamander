@@ -220,7 +220,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 
 ### [ ] WIC-02 – Echter F3-Host über mehrere Bildformate (**P0**, TEILBELEGT)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [WIC-02](abnahme-details/WIC-02.md#wic-02). Debug-Host-RED (RTC#1) auf b1b36e1f gezielt GREEN; integrierte Abnahme offen.
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [WIC-02](abnahme-details/WIC-02.md#wic-02). Volltest a67c3589: 14 Host-/Plugin-REDs vor F3 wegen Fokus; gezielte Treiberkorrektur, Gegenlauf offen. Frühere RTC-Korrektur nicht widerlegt.
 
 <a id="wic-03"></a>
 
@@ -270,7 +270,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 
 ### [ ] QA-03 – Wiederholbarkeit, GUI-Flakiness und Ressourcen (**P1**, TEILBELEGT)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [QA-03](abnahme-details/QA-03.md#qa-03). 17/17 ursprüngliche REDs und 14/14 Renamer-Clipboard-Fälle kumulativ GREEN; Environment-Reload isoliert x64 Debug/Release 2/2 GREEN auf 74ccad74; Strukturprüfungen auf 3395b18e PASS; reguläre Build-/Win32-Parität und integrierter Volltest offen.
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [QA-03](abnahme-details/QA-03.md#qa-03). Volltest a67c3589 569/14/0; neue REDs gemeinsamer PictView-Fokuspfad vor F3. Testisolation/definierte GUI-Ausgangszustände gezielt prüfen; Ursache einer Inter-Test-Abhängigkeit noch unbewiesen. Environment/Find/Filter/Renamer im Volltest PASS.
 
 <a id="qa-04"></a>
 
