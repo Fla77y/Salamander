@@ -203,6 +203,24 @@ int main()
     const bool collision=copy(L"preserve",&policy,budget,published);
     ok &= Report("existing tree never overwritten",!collision && !published &&
         full(parent+L"\\preserve"),error);
+
+    // A held staging-directory handle may acquire a stream after the initial
+    // inventory check. Opening that name must never return a writable handle.
+    const auto target = parent + L"\\preserve";
+    HANDLE targetHandle = CreateFileW(Extended(target).c_str(), GENERIC_WRITE,
+        FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+        FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (targetHandle == INVALID_HANDLE_VALUE)
+        return Report("open owned directory for stream collision check", false, GetLastError()) ? 0 : 1;
+    HANDLE streamHandle = INVALID_HANDLE_VALUE;
+    std::wstring existing = L":root-\u8B58\u5225:$DATA";
+    const DWORD streamError = NamedStreamsDetail::CreateAlternateStream(targetHandle, existing, streamHandle);
+    CloseHandle(targetHandle);
+    ok &= Report("existing stream never returned for writing or overwritten",
+        streamError == ERROR_ALREADY_EXISTS && streamHandle == INVALID_HANDLE_VALUE && full(target), streamError);
+    if (streamHandle != INVALID_HANDLE_VALUE)
+        CloseHandle(streamHandle);
+
     ok &= Report("source directory and file ADS unchanged",full(source));
     ec.clear();
     fs::remove_all(Extended(root.path),ec);

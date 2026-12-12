@@ -3,6 +3,8 @@
 #pragma once
 
 #include <windows.h>
+#include <winternl.h>
+#include <climits>
 #include <cstddef>
 #include <cstring>
 #include <map>
@@ -149,42 +151,49 @@ public:
     }
 };
 
-class BackupOutput
+inline DWORD CreateAlternateStream(HANDLE directory, std::wstring& streamName, HANDLE& stream)
 {
-    HANDLE File;
-    LPVOID Context = nullptr;
+    UNICODE_STRING name{};
+    if (streamName.size() > USHRT_MAX / sizeof(wchar_t))
+        return ERROR_FILENAME_EXCED_RANGE;
+    name.Buffer = streamName.data();
+    name.Length = name.MaximumLength = static_cast<USHORT>(streamName.size() * sizeof(wchar_t));
+    OBJECT_ATTRIBUTES object{};
+    object.Length = sizeof(object);
+    object.RootDirectory = directory;
+    object.ObjectName = &name;
+    object.Attributes = OBJ_CASE_INSENSITIVE | OBJ_DONT_REPARSE;
 
-public:
-    explicit BackupOutput(HANDLE file) noexcept : File(file) {}
-    BackupOutput(const BackupOutput&) = delete;
-    BackupOutput& operator=(const BackupOutput&) = delete;
-    ~BackupOutput() { Finish(); }
+    const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    const auto open = reinterpret_cast<decltype(&NtCreateFile)>(GetProcAddress(ntdll, "NtCreateFile"));
+    const auto winError = reinterpret_cast<decltype(&RtlNtStatusToDosError)>(
+        GetProcAddress(ntdll, "RtlNtStatusToDosError"));
+    if (!open || !winError)
+        return ERROR_PROC_NOT_FOUND;
 
-    DWORD Finish() noexcept
+    // FILE_CREATE can report a collision with the base directory even for
+    // an absent stream. FILE_OPEN_IF never truncates an existing stream and
+    // the same operation tells us whether we created it.
+    IO_STATUS_BLOCK status{};
+    HANDLE opened = nullptr;
+    const NTSTATUS result = open(&opened, FILE_WRITE_DATA | SYNCHRONIZE, &object, &status,
+        nullptr, FILE_ATTRIBUTE_NORMAL, 0, FILE_OPEN_IF, FILE_SYNCHRONOUS_IO_NONALERT, nullptr, 0);
+    if (result != 0)
+        return winError(result);
+    if (status.Information != FILE_CREATED)
     {
-        if (!Context)
-            return ERROR_SUCCESS;
-        DWORD ignored = 0;
-        const BOOL ok = BackupWrite(File, nullptr, 0, &ignored, TRUE, FALSE, &Context);
-        Context = nullptr;
-        return ok ? ERROR_SUCCESS : GetLastError();
+        CloseHandle(opened);
+        return ERROR_ALREADY_EXISTS;
     }
-
-    DWORD Write(BYTE* bytes, DWORD count) noexcept
-    {
-        DWORD written = 0;
-        if (!BackupWrite(File, bytes, count, &written, FALSE, FALSE, &Context))
-            return GetLastError();
-        return written == count ? ERROR_SUCCESS : ERROR_WRITE_FAULT;
-    }
-};
+    stream = opened;
+    return ERROR_SUCCESS;
+}
 
 inline DWORD Copy(HANDLE original, HANDLE staging, const Inventory& expected)
 {
     constexpr DWORD prefix = static_cast<DWORD>(offsetof(WIN32_STREAM_ID, cStreamName));
     static_assert(prefix == 20, "Unexpected Win32 backup stream header layout");
     BackupInput input(original);
-    BackupOutput output(staging);
     Inventory copied;
     std::vector<BYTE> header(prefix);
     BYTE data[64 * 1024];
@@ -229,11 +238,17 @@ inline DWORD Copy(HANDLE original, HANDLE staging, const Inventory& expected)
             !copied.emplace(name, info.Size.QuadPart).second)
             return ERROR_NOT_SUPPORTED;
 
-        // Supply header and name together, even for an empty named stream.
-        // No BACKUP_DATA header is ever passed to the output context.
-        error = output.Write(header.data(), static_cast<DWORD>(header.size()));
+        // The inventory has already validated this as a single named $DATA
+        // stream. Create it from the pinned directory, even if it is empty.
+        HANDLE stream = INVALID_HANDLE_VALUE;
+        error = CreateAlternateStream(staging, name, stream);
         if (error != ERROR_SUCCESS)
             return error;
+        struct CloseStream
+        {
+            HANDLE handle;
+            ~CloseStream() { CloseHandle(handle); }
+        } closeStream{stream};
         while (left)
         {
             const DWORD count = left < sizeof(data) ? static_cast<DWORD>(left) :
@@ -241,18 +256,17 @@ inline DWORD Copy(HANDLE original, HANDLE staging, const Inventory& expected)
             error = input.Exact(data, count);
             if (error != ERROR_SUCCESS)
                 return error;
-            error = output.Write(data, count);
-            if (error != ERROR_SUCCESS)
-                return error;
+            DWORD written = 0;
+            if (!WriteFile(stream, data, count, &written, nullptr))
+                return GetLastError();
+            if (written != count)
+                return ERROR_WRITE_FAULT;
             left -= count;
         }
     }
     const DWORD readError = input.Finish();
-    const DWORD writeError = output.Finish();
     if (readError != ERROR_SUCCESS)
         return readError;
-    if (writeError != ERROR_SUCCESS)
-        return writeError;
     return copied == expected ? ERROR_SUCCESS : ERROR_INVALID_DATA;
 }
 } // namespace NamedStreamsDetail

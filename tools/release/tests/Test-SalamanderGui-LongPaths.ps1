@@ -3271,9 +3271,9 @@ function Focus-TestProcess {
            $foreground, $windows)
 }
 
-# WaitForInputIdle can return while Salamander's main GUI thread is still
-# executing startup work. Probe its verified HWND using only a read-only WM_NULL
-# until it pumps messages; do not mutate the clipboard or send keys beforehand.
+# Probe Salamander's verified HWND using a read-only WM_NULL until its main
+# GUI thread pumps messages. Keep clipboard and keyboard operations behind
+# this readiness check.
 function Wait-ForGuiResponsive {
     param(
         [ValidateSet('Startup', 'BeforeClipboard', 'PreCommand775', 'AfterDirectoryDelete', 'DuringDirectoryDelete')]
@@ -5206,21 +5206,8 @@ try {
         throw ($startupMessage + "; isolated startup: $(Get-IsolatedStartupDiagnostics)")
     }
     # A visible top-level window is not evidence that startup has finished.
-    # The isolated upgrade gate above and the HWND probe below establish
-    # readiness without relying on the process-wide input-idle result.
-    if (-not $IsolatedConfiguration -and -not $process.WaitForInputIdle(10000)) {
-        [uint32]$windowOwner = 0
-        $windowThread = [SalamanderGuiNative]::GetWindowThreadProcessId(
-            $mainWindowHandle, [ref]$windowOwner)
-        $waitChain = '<not collected>'
-        try { $waitChain = [SalamanderGuiWaitChain]::Describe([uint32]$windowThread) }
-        catch { $waitChain = "WCT unavailable: $($_.Exception.Message)" }
-        $windowSummary = Get-ProcessWindowSummary -OwnerProcessId ([uint32]$process.Id)
-        throw ("Test Salamander did not become input-idle within 10 seconds; " +
-               "PID={0}; GUI thread={1}; windows=[{2}]; wait chain=[{3}]. " +
-               "No GUI input was sent." -f
-               $process.Id, $windowThread, $windowSummary, $waitChain)
-    }
+    # WaitForInputIdle can report no graphical interface even when the main
+    # HWND is present. Verify that exact window's readiness and title instead.
     Wait-ForGuiResponsive
     Wait-ForGuiTitle
     if ($LegacyFindScenario -eq 'Baseline') {

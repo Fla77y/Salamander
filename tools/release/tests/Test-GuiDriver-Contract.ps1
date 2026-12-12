@@ -78,7 +78,8 @@ if ($navigationStart -le $startupStart) {
     throw 'GUI startup acceptance block is missing.'
 }
 $startupText = $driverText.Substring($startupStart, $navigationStart - $startupStart)
-if ($startupText -notmatch '(?s)-not \$IsolatedConfiguration -and -not \$process\.WaitForInputIdle\(10000\).*?Wait-ForGuiResponsive.*?Focus-TestProcess' -or
+if ($startupText -match '\.WaitForInputIdle\(' -or
+    $startupText -notmatch '(?s)Wait-ForGuiResponsive.*?Wait-ForGuiTitle.*?Focus-TestProcess' -or
     $readinessText -notmatch 'SendMessageTimeout' -or
     $readinessText -notmatch 'GetLastWin32Error' -or
     $readinessText -notmatch 'Get-TestDialog' -or
@@ -182,8 +183,7 @@ if (-not $mainWindowMethod.Success -or
     $titleGate.Extent.Text -notmatch 'GetWindowCaption' -or
     $titleGate.Extent.Text -notmatch 'Get-TestDialog' -or
     $titleGate.Extent.Text -notmatch 'SalamanderGuiWaitChain' -or
-    $titleGate.Extent.Text -notmatch 'GUI startup did not publish its main window title' -or
-    $startupText -notmatch '(?s)WaitForInputIdle\(10000\).*?SalamanderGuiWaitChain.*?Wait-ForGuiResponsive') {
+    $titleGate.Extent.Text -notmatch 'GUI startup did not publish its main window title') {
     throw 'GUI startup must identify the exact app class without a caption, then require verified title and responsiveness before input.'
 }
 Write-Host 'PASS: empty-caption startup window is identified by app class and diagnosed before any destructive input.'

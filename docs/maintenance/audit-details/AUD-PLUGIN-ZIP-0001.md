@@ -6,6 +6,8 @@
 
 <a id="aud-plugin-zip-0001"></a>
 
+**12.12., Basis `24700ea0`:** Debug-UnicodeCreate laut Nutzertranskript GREEN. Regulärer Release-Gegenlauf GREEN nach Korrektur der gemeinsamen GUI-Startprüfung. Session-Release erreichte die HWND-Bereitschaft und stoppte danach an fehlender Vordergrundaktivierung. Volltest und Restparität offen. [Nachweise](../Entwicklungsjournal.md#nachweis-2026-12-12-test-all).
+
 ## AUD-PLUGIN-ZIP-0001 – ZIP-Listing verliert den Namen bereits im zentralen Verzeichniseintrag
 
 ### Arbeitsstand und Restrisiko (09.12.2026)

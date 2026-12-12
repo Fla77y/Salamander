@@ -450,52 +450,14 @@ BOOL PrepareUnicodeFileCopy(COperations* script, const Salamander::Utf16DiskPath
                             Salamander::WorkerCopyPaths* moveParent = nullptr,
                             const std::wstring* existingTargetParent = nullptr);
 
-//
-// File information classes and Io Status block (see NTDDK.H)
-//
-typedef enum _FILE_INFORMATION_CLASS
+// Keep the legacy native declarations private to the worker. The user-mode
+// SDK's FILE_INFORMATION_CLASS does not declare the stream query selector.
+enum class WorkerFileInformationClass : int
 {
-    FileDirectoryInformation = 1,
-    FileFullDirectoryInformation, // 2
-    FileBothDirectoryInformation, // 3
-    FileBasicInformation,         // 4  wdm
-    FileStandardInformation,      // 5  wdm
-    FileInternalInformation,      // 6
-    FileEaInformation,            // 7
-    FileAccessInformation,        // 8
-    FileNameInformation,          // 9
-    FileRenameInformation,        // 10
-    FileLinkInformation,          // 11
-    FileNamesInformation,         // 12
-    FileDispositionInformation,   // 13
-    FilePositionInformation,      // 14 wdm
-    FileFullEaInformation,        // 15
-    FileModeInformation,          // 16
-    FileAlignmentInformation,     // 17
-    FileAllInformation,           // 18
-    FileAllocationInformation,    // 19
-    FileEndOfFileInformation,     // 20 wdm
-    FileAlternateNameInformation, // 21
-    FileStreamInformation,        // 22
-    FilePipeInformation,          // 23
-    FilePipeLocalInformation,     // 24
-    FilePipeRemoteInformation,    // 25
-    FileMailslotQueryInformation, // 26
-    FileMailslotSetInformation,   // 27
-    FileCompressionInformation,   // 28
-    FileObjectIdInformation,      // 29
-    FileCompletionInformation,    // 30
-    FileMoveClusterInformation,   // 31
-    FileQuotaInformation,         // 32
-    FileReparsePointInformation,  // 33
-    FileNetworkOpenInformation,   // 34
-    FileAttributeTagInformation,  // 35
-    FileTrackingInformation,      // 36
-    FileMaximumInformation
-} FILE_INFORMATION_CLASS,
-    *PFILE_INFORMATION_CLASS;
+    Stream = 22,
+};
 
-typedef struct _IO_STATUS_BLOCK
+struct WorkerIoStatusBlock
 {
     union
     {
@@ -503,28 +465,25 @@ typedef struct _IO_STATUS_BLOCK
         PVOID Pointer;
     };
     ULONG_PTR Information;
-} IO_STATUS_BLOCK, *PIO_STATUS_BLOCK;
+};
 
 typedef NTSTATUS(__stdcall* NTQUERYINFORMATIONFILE)(
     IN HANDLE FileHandle,
-    OUT PIO_STATUS_BLOCK IoStatusBlock,
+    OUT WorkerIoStatusBlock* IoStatusBlock,
     OUT PVOID FileInformation,
     IN ULONG Length,
-    IN FILE_INFORMATION_CLASS FileInformationClass);
+    IN WorkerFileInformationClass FileInformationClass);
 
 extern NTQUERYINFORMATIONFILE DynNtQueryInformationFile;
 
-typedef VOID(__stdcall* PIO_APC_ROUTINE)(
-    IN PVOID ApcContext,
-    IN PIO_STATUS_BLOCK IoStatusBlock,
-    IN ULONG Reserved);
+using WorkerIoApcRoutine = VOID(__stdcall*)(PVOID, WorkerIoStatusBlock*, ULONG);
 
 typedef NTSTATUS(__stdcall* NTFSCONTROLFILE)(
     _In_ HANDLE FileHandle,
     _In_opt_ HANDLE Event,
-    _In_opt_ PIO_APC_ROUTINE ApcRoutine,
+    _In_opt_ WorkerIoApcRoutine ApcRoutine,
     _In_opt_ PVOID ApcContext,
-    _Out_ PIO_STATUS_BLOCK IoStatusBlock,
+    _Out_ WorkerIoStatusBlock* IoStatusBlock,
     _In_ ULONG FsControlCode,
     _In_opt_ PVOID InputBuffer,
     _In_ ULONG InputBufferLength,

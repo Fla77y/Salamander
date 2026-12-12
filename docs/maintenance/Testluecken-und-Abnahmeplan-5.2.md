@@ -90,7 +90,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 
 ### [ ] UP-04 – Kopieren/Bewegen über Volume- und Worker-Grenzen (**P0**, TEILBELEGT)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [UP-04](abnahme-details/UP-04.md#up-04). Volltest 09.12. RED; sechs Filter-Gegenläufe GREEN, kumulativ 36/36 Filterplätze; weitere Abnahme offen, siehe [Übergabe](Arbeitsstand-und-Uebergabe.md).
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [UP-04](abnahme-details/UP-04.md#up-04). Native ADS-Regression samt direkter Kollisionsprobe am 12.12. x64 und Win32 GREEN. Filtergegenläufe vom 09.12. kumulativ 36/36. Weitere Abnahme offen, siehe [Übergabe](Arbeitsstand-und-Uebergabe.md).
 
 <a id="up-05"></a>
 
@@ -102,7 +102,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 
 ### [ ] UP-06 – Shell, Zwischenablage, externe Programme, Dateiattribute (**P1**, OFFEN)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [UP-06](abnahme-details/UP-06.md#up-06).
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [UP-06](abnahme-details/UP-06.md#up-06). Native 8.3-Papierkorbregression auf x64 und Win32 gezielt GREEN. GUI-Abnahme offen.
 
 <a id="up-07"></a>
 
@@ -142,7 +142,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 
 ### [ ] MGMT-03 – Test-Registry gegen unbemerkte Auslassungen (**P2**, TEILBELEGT)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [MGMT-03](abnahme-details/MGMT-03.md#mgmt-03). Registry (163 Quellen), Session --check und --list auf 3395b18e PASS; isolierter Environment-Fall je Variante erwartungsgemäß BLOCKED. Volltest/CI offen.
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [MGMT-03](abnahme-details/MGMT-03.md#mgmt-03). Registry (169 Quellen), Session `--check` und `--list` PASS. Volltest auf `24700ea0` an EFS-Vorprüfung blockiert. CI offen.
 
 ## 7. A5 – Release-7z/Setup/saubere VM
 
@@ -188,7 +188,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 
 ### [ ] FIND-02 – Positiver EFS-Fall (**P1**, TEILBELEGT)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [FIND-02](abnahme-details/FIND-02.md#find-02).
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [FIND-02](abnahme-details/FIND-02.md#find-02). EFS-Gegenlauf am 12.12. vor Planerstellung blockiert. Die Testdatei konnte nicht verschlüsselt werden.
 
 <a id="find-03"></a>
 

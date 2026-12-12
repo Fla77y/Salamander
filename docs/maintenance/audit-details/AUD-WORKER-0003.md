@@ -18,6 +18,8 @@
 
 > 09.12.2026: DirectoryStreams Release isoliert GREEN, 6/18 Filterfälle belegt; Status/Abnahmekriterien unverändert. [Journalnachweis](../Entwicklungsjournal.md#nachweis-2026-12-09-directory-streams-green).
 
+**12.12., Basis `24700ea0`.** Rekursiver ADS-RED auf den ersten leeren Stream eingegrenzt. Beim Kopieren legt `FILE_OPEN_IF` den Stream relativ zum bereits gehaltenen Zielverzeichnishandle an. Schreiben ist nur bei `FILE_CREATED` zulässig. Der native x64-/Win32-Gegenlauf belegt exakte Bytes, Budget und Kollisionsschutz. F5-GUI, SMB und übrige Worker-Parität bleiben offen. [Journalnachweis](../Entwicklungsjournal.md#nachweis-2026-12-12-test-all).
+
 > Vollständige ursprüngliche Karte: [Zeilen 1494–1561](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Code-Audit-und-Massnahmenkatalog-5.2.md?plain=1#L1494-L1561). Historische Zustände/Verifikationsgrenzen mit den jüngeren Fundstellen und HEAD abgleichen.
 
 **09.12.2026 – CopyAttributes/CopySecurity GUI GREEN:** 4/4 auf `f833e1d3` (Produktstand `600f71a1`), Debug/Release x64, kleine Einzel-/Mehrfachdateikopien, ACL- und Kollisionsschutz bestätigt. Weitere Worker-/Filter-/Clipboard- und vollständige Abnahme ausstehend; siehe Dokumentkopf. OPEN.

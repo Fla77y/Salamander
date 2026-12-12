@@ -416,13 +416,13 @@ $sendKeysBlock = [regex]::Match(
     '(?s)function Send-Keys\s*\{(.*?)\n\}'
 ).Groups[1].Value
 if ([string]::IsNullOrEmpty($startupBlock) -or
-    $startupBlock -notmatch '\.WaitForInputIdle\(' -or
+    $startupBlock -notmatch '(?s)FindMainWindow\(.*?Wait-ForGuiResponsive.*?Wait-ForGuiTitle' -or
     [string]::IsNullOrEmpty($sendKeysBlock) -or
     $sendKeysBlock -notmatch 'Get-TestDialog' -or
     $sendKeysBlock -notmatch 'Focus-TestProcess' -or
     $sendKeysBlock -notmatch 'Refusing to send input' -or
     $sendKeysBlock -notmatch '\[Windows\.Forms\.SendKeys\]::SendWait') {
-    throw 'Unattended GUI tests require startup idle verification and guarded foreground recovery.'
+    throw 'Unattended GUI tests require verified HWND readiness and guarded foreground recovery.'
 }
 
 

@@ -1990,9 +1990,9 @@ BOOL CheckFileOrDirADS(const char* fileName, BOOL isDir, CQuadWord* adsSize, wch
 
         // get stream info
         NTSTATUS uStatus;
-        IO_STATUS_BLOCK ioStatus;
+        WorkerIoStatusBlock ioStatus;
         BYTE buffer[65535]; // Windows XP cannot handle more than 65535 (no idea why)
-        uStatus = DynNtQueryInformationFile(file, &ioStatus, buffer, sizeof(buffer), FileStreamInformation);
+        uStatus = DynNtQueryInformationFile(file, &ioStatus, buffer, sizeof(buffer), WorkerFileInformationClass::Stream);
         HANDLES(CloseHandle(file));
         if (uStatus != 0 /* anything other than success is an error (including warnings) */)
         {
@@ -2115,9 +2115,9 @@ BOOL DeleteAllADS(HANDLE file, const char* fileName)
     {
         // get stream info
         NTSTATUS uStatus;
-        IO_STATUS_BLOCK ioStatus;
+        WorkerIoStatusBlock ioStatus;
         BYTE buffer[65535]; // Windows XP cannot handle more than 65535 (no idea why)
-        uStatus = DynNtQueryInformationFile(file, &ioStatus, buffer, sizeof(buffer), FileStreamInformation);
+        uStatus = DynNtQueryInformationFile(file, &ioStatus, buffer, sizeof(buffer), WorkerFileInformationClass::Stream);
         if (uStatus != 0 /* anything other than success is an error (including warnings) */)
         {
             DWORD err;
@@ -3818,7 +3818,7 @@ BOOL DisableLocalBuffering(CAsyncCopyParams* asyncPar, HANDLE file, DWORD* err)
     CALL_STACK_MESSAGE1("DisableLocalBuffering()");
     if (DynNtFsControlFile != NULL) // "always true"
     {
-        IO_STATUS_BLOCK ioStatus;
+        WorkerIoStatusBlock ioStatus;
         ResetEvent(asyncPar->Overlapped[0].hEvent);
         ULONG status = DynNtFsControlFile(file, asyncPar->Overlapped[0].hEvent, NULL,
                                           0, &ioStatus, 0x00140390 /* IOCTL_LMR_DISABLE_LOCAL_BUFFERING */,
@@ -8215,9 +8215,9 @@ bool CheckMoveDirectoryStreams(HANDLE directory, DWORD& error)
     // FileStreamInformation requires 8-byte alignment even though the
     // legacy FILE_STREAM_INFORMATION declaration is packed to 4 bytes.
     alignas(8) BYTE buffer[65535];
-    IO_STATUS_BLOCK status{};
+    WorkerIoStatusBlock status{};
     const NTSTATUS result = DynNtQueryInformationFile(
-        directory, &status, buffer, sizeof(buffer), FileStreamInformation);
+        directory, &status, buffer, sizeof(buffer), WorkerFileInformationClass::Stream);
     if (result != 0)
     {
         error = LsaNtStatusToWinError(result);

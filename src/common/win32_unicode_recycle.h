@@ -62,7 +62,6 @@ inline bool IsExactShellPath(const wchar_t* resolved, const std::wstring& path,
         return true;
 
     // Explorer can expose a long shell item through its 8.3 spelling.
-    // Expand that spelling to the complete original path before trusting it.
     const std::wstring_view spelling(resolved);
     if (spelling.substr(0, 4) == L"\\\\?\\")
         resolved += 4;
@@ -70,6 +69,20 @@ inline bool IsExactShellPath(const wchar_t* resolved, const std::wstring& path,
     DWORD error;
     if (!TryMakeExtendedLengthPath(resolved, extendedResolved, error))
         return false;
+
+    // Windows can return the exact 8.3 spelling of the selected entry even
+    // when it cannot expand that spelling through one of its parents.
+    const DWORD shortCapacity = GetShortPathNameW(extendedPath.c_str(), nullptr, 0);
+    if (shortCapacity != 0 && shortCapacity <= 32767)
+    {
+        std::wstring shortPath(shortCapacity, L'\0');
+        const DWORD shortLength = GetShortPathNameW(extendedPath.c_str(), shortPath.data(), shortCapacity);
+        if (shortLength != 0 && shortLength < shortCapacity &&
+            std::wstring_view(shortPath.data(), shortLength) == extendedResolved)
+            return true;
+    }
+
+    // Accept a partially abbreviated spelling only after exact expansion.
     const DWORD capacity = GetLongPathNameW(extendedResolved.c_str(), nullptr, 0);
     if (capacity == 0 || capacity > 32767)
         return false;
