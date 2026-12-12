@@ -385,6 +385,101 @@ void VerifyExtendedLayouts(const WCHAR* archivePath, UnicodeArchiveListingV1& li
     run(true, true, true, ExtendedFault::ExtraSize);
     std::puts("PASS: actual ZIP SPL signed/unsigned 32/64-bit descriptors and ZIP64 local sizes, malformed layouts rejected before output.");
 }
+
+enum class TraditionalFault { None, Header, Payload, ShortHeader, StrongFlag };
+
+std::string TraditionalZip(bool descriptor, TraditionalFault fault)
+{
+    const std::string name = "\xe6\x9d\xb1\xe4\xba\xac.txt";
+    const std::string plain = "123456789";
+    const unsigned char stored[] = {0x19,0x57,0x4e,0x4d,0x8e,0xbd,0x97,0x73,0x4c,0x7d,0x10,0x62,
+                                    0x64,0x36,0x89,0x8a,0xa0,0x40,0xb1,0x74,0x65};
+    const unsigned char deflated[] = {0x19,0x57,0x4e,0x4d,0x8e,0xbd,0x97,0x73,0x4c,0x7d,0x10,0xbb,
+                                      0x92,0xc9,0x62,0x3d,0x71,0xff,0x2d,0x9a,0x1e,0xab,0x35};
+    std::string packed = descriptor ? std::string(reinterpret_cast<const char*>(deflated), sizeof(deflated)) :
+                                      std::string(reinterpret_cast<const char*>(stored), sizeof(stored));
+    if (fault == TraditionalFault::Header) packed[11] ^= 1;
+    if (fault == TraditionalFault::Payload) packed.back() ^= 1;
+    if (fault == TraditionalFault::ShortHeader) packed.resize(11);
+    const auto crc = Checksum(plain);
+    const auto size = static_cast<unsigned>(packed.size());
+    const unsigned flags = (descriptor ? 0x0809u : 0x0801u) | (fault == TraditionalFault::StrongFlag ? 0x40u : 0u);
+    const unsigned method = descriptor ? 8u : 0u;
+    std::string bytes;
+    U32(bytes, 0x04034b50); U16(bytes, 20); U16(bytes, flags); U16(bytes, method);
+    U16(bytes, 0x1200); U16(bytes, 0x5821); U32(bytes, descriptor ? 0u : crc);
+    U32(bytes, descriptor ? 0u : size); U32(bytes, descriptor ? 0u : 9u);
+    U16(bytes, static_cast<unsigned>(name.size())); U16(bytes, 0);
+    bytes += name; bytes += packed;
+    if (descriptor)
+    {
+        U32(bytes, 0x08074b50); U32(bytes, crc); U32(bytes, size); U32(bytes, 9);
+    }
+    const auto central = static_cast<unsigned>(bytes.size());
+    U32(bytes, 0x02014b50); U16(bytes, 20); U16(bytes, 20); U16(bytes, flags); U16(bytes, method);
+    U16(bytes, 0x1200); U16(bytes, 0x5821); U32(bytes, crc); U32(bytes, size); U32(bytes, 9);
+    U16(bytes, static_cast<unsigned>(name.size())); U16(bytes, 0); U16(bytes, 0);
+    U16(bytes, 0); U16(bytes, 0); U32(bytes, FILE_ATTRIBUTE_ARCHIVE); U32(bytes, 0);
+    bytes += name;
+    const auto centralSize = static_cast<unsigned>(bytes.size()) - central;
+    U32(bytes, 0x06054b50); U16(bytes, 0); U16(bytes, 0); U16(bytes, 1); U16(bytes, 1);
+    U32(bytes, centralSize); U32(bytes, central); U16(bytes, 0);
+    return "unrelated-prefix:" + bytes;
+}
+
+using PasswordProbe = DWORD (WINAPI*)(const WCHAR*, const UnicodeArchiveMemberV1*, DWORD,
+    const UnicodeArchiveOutputV1*, CSalamanderZLIBAbstract*, BOOL (*)(void*, int), void*, const char*, DWORD);
+
+void VerifyTraditionalEncryption(const WCHAR* archivePath, UnicodeArchiveListingV1& listing, PasswordProbe probe)
+{
+    const std::filesystem::path file(L"\\\\?\\" + std::wstring(archivePath));
+    Decoder decoder;
+    auto run = [&](bool descriptor, TraditionalFault fault, const char* password, DWORD expected) {
+        const auto original = TraditionalZip(descriptor, fault);
+        {
+            std::ofstream out(file, std::ios::binary | std::ios::trunc);
+            out.write(original.data(), static_cast<std::streamsize>(original.size()));
+            out.close();
+            Require(static_cast<bool>(out), "encrypted fixture write");
+        }
+        Listing listed;
+        Require(listing.ListMembersW(archivePath, Listing::Collect, &listed) != FALSE &&
+                listed.Rows.size() == 1 && listed.Names == std::vector<std::wstring>{L"\u6771\u4eac.txt"} &&
+                listed.Rows[0].IsEncrypted, "encrypted exact listed identity");
+        listed.Rows[0].Path = listed.Names[0].c_str();
+        Output output(1);
+        const UnicodeArchiveOutputV1 sink{sizeof(UnicodeArchiveOutputV1), &output, Output::Write, Output::Complete};
+        const DWORD length = password ? static_cast<DWORD>(std::strlen(password)) : 0;
+        const DWORD actual = probe(archivePath, listed.Rows.data(), 1, &sink, &decoder, Output::Progress, &output, password, length);
+        if (actual != expected)
+            std::fprintf(stderr, "Traditional layout descriptor=%d fault=%d: expected %lu got %lu\n",
+                         static_cast<int>(descriptor), static_cast<int>(fault), expected, actual);
+        Require(actual == expected && decoder.Idle(), "traditional encryption result and decoder release");
+        if (expected == ERROR_SUCCESS)
+            Require(output.Data[0] == "123456789" && output.Completions[0] == 1, "encrypted exact output");
+        else
+        {
+            Require(output.Completions[0] == 0, "encrypted failure never completes");
+            if (expected != ERROR_CRC)
+                Require(output.Writes == 0, "encrypted preflight failure before output");
+        }
+        std::ifstream in(file, std::ios::binary);
+        Require(static_cast<bool>(in), "encrypted source reopen");
+        const std::string after((std::istreambuf_iterator<char>(in)), {});
+        Require(after == original, "encrypted source unchanged");
+    };
+    for (const bool descriptor : {false, true})
+    {
+        run(descriptor, TraditionalFault::None, "fixture-password", ERROR_SUCCESS);
+        run(descriptor, TraditionalFault::None, nullptr, ERROR_INVALID_PASSWORD);
+        run(descriptor, TraditionalFault::Header, "fixture-password", ERROR_INVALID_PASSWORD);
+        run(descriptor, TraditionalFault::ShortHeader, "fixture-password", ERROR_BAD_FORMAT);
+        run(descriptor, TraditionalFault::StrongFlag, "fixture-password", ERROR_NOT_SUPPORTED);
+    }
+    run(false, TraditionalFault::None, "wrong", ERROR_INVALID_PASSWORD);
+    run(false, TraditionalFault::Payload, "fixture-password", ERROR_CRC);
+    std::puts("PASS: actual ZIP SPL ZipCrypto stored/deflate, password and header checks, CRC, exact bytes and unchanged archive.");
+}
 } // namespace
 
 int wmain(int argc, WCHAR** argv)
@@ -399,6 +494,7 @@ int wmain(int argc, WCHAR** argv)
         Require(NegotiateUnicodeArchiveListingV1(Symbol<QueryUnicodeArchiveListing>(module.Handle, UnicodeArchiveListingExportName), listing), "listing negotiation");
         Verify(argv[2], listing, Symbol<Probe>(module.Handle, "OpenSalZipWideExtractionProbeV1"));
         VerifyExtendedLayouts(argv[2], listing, Symbol<Probe>(module.Handle, "OpenSalZipWideExtractionProbeV1"));
+        VerifyTraditionalEncryption(argv[2], listing, Symbol<PasswordProbe>(module.Handle, "OpenSalZipWideExtractionPasswordProbeV1"));
         return 0;
     }
     catch (const std::exception& e)

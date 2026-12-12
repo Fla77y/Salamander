@@ -266,6 +266,7 @@
     <ClInclude Include="..\zip_wide_preflight.h" />
     <ClInclude Include="..\zip_wide_payload.h" />
     <ClInclude Include="..\zip_wide_extended_layout.h" />
+    <ClInclude Include="..\zip_wide_zipcrypto.h" />
     <ClInclude Include="..\unbzip2.h">
     </ClInclude>
     <ClInclude Include="..\unreduce.h">

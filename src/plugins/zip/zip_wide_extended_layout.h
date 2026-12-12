@@ -3,6 +3,7 @@
 #pragma once
 
 #include "zip_wide_preflight.h"
+#include "zip_wide_zipcrypto.h"
 
 namespace ZipWide
 {
@@ -26,14 +27,16 @@ inline std::uint64_t ReadLayoutLE(std::string_view bytes)
 inline LayoutResult ResolveExtendedLayout(const MemberLayout& central, const MemberLayout& local,
                                            std::string_view extra, bool centralZip64Sizes,
                                            std::uint64_t prefix, std::uint64_t headerOffset,
-                                           std::uint64_t centralOffset, ExtendedLayout& output)
+                                           std::uint64_t centralOffset, ExtendedLayout& output,
+                                           bool allowTraditionalEncryption = false)
 {
     constexpr std::uint64_t marker = 0xffffffffu;
     const bool descriptor = (central.Flags & 8u) != 0;
+    const bool encrypted = (central.Flags & 1u) != 0;
     const bool localMarker = local.Packed == marker || local.Unpacked == marker;
     if (extra.size() > 0xffffu)
         return LayoutResult::Invalid;
-    if (!descriptor && !localMarker)
+    if (!descriptor && !localMarker && !encrypted)
     {
         std::uint64_t offset = 0;
         const auto result = ValidateLocalMember(central, local, prefix, headerOffset,
@@ -48,10 +51,13 @@ inline LayoutResult ResolveExtendedLayout(const MemberLayout& central, const Mem
         central.Flags != local.Flags || central.Method != local.Method ||
         headerOffset < prefix || headerOffset > centralOffset)
         return LayoutResult::Invalid;
-    if ((central.Method != 0 && central.Method != 8) ||
-        (central.Flags & ~(central.Method == 8 ? 0x080eu : 0x0808u)) != 0)
+    const unsigned allowed = (central.Method == 8 ? 0x080eu : 0x0808u) |
+                             (allowTraditionalEncryption ? 1u : 0u);
+    if ((central.Method != 0 && central.Method != 8) || (central.Flags & ~allowed) != 0)
         return LayoutResult::Unsupported;
-    if (central.Method == 0 && central.Packed != central.Unpacked)
+    const std::uint64_t overhead = encrypted ? ZipCrypto::HeaderSize : 0;
+    if (central.Packed < overhead ||
+        (central.Method == 0 && central.Packed - overhead != central.Unpacked))
         return LayoutResult::Invalid;
 
     const std::uint64_t headerSize = 30 + local.RawName.size() + extra.size();

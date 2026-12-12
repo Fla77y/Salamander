@@ -278,7 +278,7 @@ DWORD CZipList::PrepareWideExtraction(const WCHAR* path,
         ZipWide::ExtendedLayout resolved{};
         const bool centralZip64Sizes = header.CompSize == 0xffffffffu || header.Size == 0xffffffffu;
         const auto layout = ZipWide::ResolveExtendedLayout(central, localLayout, localExtra, centralZip64Sizes,
-                                                           ExtraBytes, localOffset, centralStart, resolved);
+                                                           ExtraBytes, localOffset, centralStart, resolved, true);
         if (layout != ZipWide::LayoutResult::Valid)
             return layout == ZipWide::LayoutResult::Unsupported ? ERROR_NOT_SUPPORTED : ERROR_BAD_FORMAT;
         QWORD recordEnd = resolved.PayloadEnd;
@@ -300,8 +300,12 @@ DWORD CZipList::PrepareWideExtraction(const WCHAR* path,
                 return ERROR_BAD_FORMAT;
             recordEnd += consumed;
         }
+        const bool encrypted = (header.Flag & GPF_ENCRYPTED) != 0;
+        if (encrypted && resolved.Descriptor && local.Time != header.Time)
+            return ERROR_BAD_FORMAT;
+        const auto check = static_cast<unsigned char>(resolved.Descriptor ? local.Time >> 8 : header.Crc >> 24);
         candidate.push_back({member.Index, localOffset, resolved.DataOffset, recordEnd,
-                             info.CompSize, info.Size, header.Crc, header.Method});
+                             info.CompSize, info.Size, header.Crc, header.Method, encrypted, check});
     }
     if (index != CentralEntryCount || candidate.size() != count)
         return ERROR_BAD_FORMAT;
@@ -405,7 +409,8 @@ DWORD CZipList::TransferWideFiles(CSalamanderForOperationsAbstract* operations, 
 DWORD CZipList::TransferWideFilesWithServices(const WCHAR* path,
                                                const SalamanderSdk::UnicodeArchiveMemberV1* expected, DWORD count,
                                                const SalamanderSdk::UnicodeArchiveOutputV1* output,
-                                               CSalamanderZLIBAbstract* library, WideProgress progress, void* progressContext)
+                                               CSalamanderZLIBAbstract* library, WideProgress progress, void* progressContext,
+                                               const std::string_view* password)
 {
     if (!progress || !output || output->Size != sizeof(*output) || !output->WriteMember || !output->CompleteMember)
         return ERROR_INVALID_PARAMETER;
@@ -424,8 +429,39 @@ DWORD CZipList::TransferWideFilesWithServices(const WCHAR* path,
     if (!library && std::any_of(selection.begin(), selection.end(), [](const auto& member) { return member.Method == 8; }))
         return ERROR_NOT_SUPPORTED;
 
-    for (const auto& member : selection)
+    // Validate every selected encryption header before the first output
+    // callback. The single check byte is not authentication; CRC and exact
+    // byte counts remain mandatory after decoding. No secret is logged.
+    if (password && password->size() > 4096)
+        return ERROR_INVALID_PARAMETER;
+    std::vector<std::unique_ptr<ZipWide::ZipCrypto>> decryptors(selection.size());
+    for (std::size_t i = 0; i < selection.size(); ++i)
     {
+        const auto& member = selection[i];
+        if (!member.Encrypted)
+            continue;
+        if (!password)
+            return ERROR_INVALID_PASSWORD;
+        if (!progress(progressContext, 0))
+            return ERROR_CANCELLED;
+        unsigned char encryptedHeader[ZipWide::ZipCrypto::HeaderSize];
+        ZipFile->FilePointer = member.DataOffset;
+        if (Read(ZipFile, encryptedHeader, sizeof(encryptedHeader), NULL, NULL))
+        {
+            const DWORD error = GetLastError();
+            return error ? error : ERROR_READ_FAULT;
+        }
+        auto crypto = std::make_unique<ZipWide::ZipCrypto>();
+        if (!crypto->Open(*password, encryptedHeader, member.PasswordCheck))
+            return ERROR_INVALID_PASSWORD;
+        decryptors[i] = std::move(crypto);
+    }
+
+    for (std::size_t i = 0; i < selection.size(); ++i)
+    {
+        const auto& member = selection[i];
+        auto* crypto = decryptors[i].get();
+        const QWORD overhead = crypto ? ZipWide::ZipCrypto::HeaderSize : 0;
         WideRawInflater inflater(library);
         if (member.Method == 8)
         {
@@ -433,13 +469,18 @@ DWORD CZipList::TransferWideFilesWithServices(const WCHAR* path,
             if (result != ERROR_SUCCESS)
                 return result;
         }
-        ZipFile->FilePointer = member.DataOffset;
+        ZipFile->FilePointer = member.DataOffset + overhead;
         DWORD ioError = ERROR_SUCCESS;
-        const auto result = ZipWide::TransferPayload(member.Method, member.PackedSize, member.UnpackedSize,
+        const auto result = ZipWide::TransferPayload(member.Method, member.PackedSize - overhead, member.UnpackedSize,
             member.Crc,
             [&](unsigned char* data, std::uint32_t size) {
                 if (!Read(ZipFile, data, size, NULL, NULL))
-                    return true;
+                {
+                    if (!crypto || crypto->Decode(data, size))
+                        return true;
+                    ioError = ERROR_INVALID_DATA;
+                    return false;
+                }
                 ioError = GetLastError();
                 if (ioError == ERROR_SUCCESS)
                     ioError = ERROR_READ_FAULT;
@@ -485,6 +526,7 @@ DWORD CZipList::TransferWideFilesWithServices(const WCHAR* path,
         const HRESULT complete = output->CompleteMember(output->Context, member.Index);
         if (complete != S_OK)
             return WideSinkError(complete);
+        decryptors[i].reset();
     }
     return ERROR_SUCCESS;
 }

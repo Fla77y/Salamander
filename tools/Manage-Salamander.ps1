@@ -632,6 +632,7 @@ function Run-Tests {
         'tools\tests\zip_wide_preflight.cpp',
         'tools\tests\zip_wide_payload.cpp',
         'tools\tests\zip_wide_extended_layout.cpp',
+        'tools\tests\zip_wide_zipcrypto.cpp',
         'tools\tests\archive_mutation_parents.cpp',
         'tools\tests\archive_mutation_recovery.cpp',
         'tools\tests\archive_mutation_rollback.cpp',

@@ -5,6 +5,7 @@
 
 #include "spl_unicode.h"
 #include <vector>
+#include <string_view>
 
 class CZipList : public CZipCommon
 {
@@ -22,6 +23,8 @@ public:
         QWORD UnpackedSize;
         DWORD Crc;
         unsigned Method;
+        bool Encrypted;
+        unsigned char PasswordCheck;
     };
 
     // Internal preflight. The retained ZipFile owns the source until this
@@ -37,7 +40,8 @@ public:
     DWORD TransferWideFilesWithServices(const WCHAR* path,
                                         const SalamanderSdk::UnicodeArchiveMemberV1* expected, DWORD count,
                                         const SalamanderSdk::UnicodeArchiveOutputV1* output,
-                                        CSalamanderZLIBAbstract* library, WideProgress progress, void* progressContext);
+                                        CSalamanderZLIBAbstract* library, WideProgress progress, void* progressContext,
+                                        const std::string_view* password = nullptr);
 
     CZipList(const char* zipName, CSalamanderForOperationsAbstract* salamander) : CZipCommon(zipName, "", salamander, NULL)
     {
