@@ -200,3 +200,7 @@ Ausgangsbranch `bugfix/v5.2`, HEAD `7c88f5494c1fea4ae5f34ca0ceb4a6a917ee79f2`. [
 ## 12.12.2026 – Journalrotation
 
 Ausgangs-HEAD `db45574f505a03fc5baef2deb7997b363e566b3b`; [Originaljournal](2026-12-12-db45574f/Entwicklungsjournal.md), Originalpfad `docs/maintenance/Entwicklungsjournal.md`, Git-Blob `46d774dc590d242d66de289581d5e2830d7a7a26`, 34853 UTF-16-Zeichen. Historische Chronologie zwischen `nachweis-2026-12-09-directory-streams-green` und vor `nachweis-2026-12-09-volltest-fokus-red` in die unveränderte Originaldatei ausgelagert, aktive Anker führen zu den exakten Einträgen. Aktuelle Nachweise/Entscheidungen und Gap-Verträge bleiben erhalten.
+
+## 12.12.2026 – Journalrotation beim ZipCrypto-RTC-RED
+
+Ausgangs-HEAD `e72c9411a1ec95abe7d5f93d1f097020a12daf65`; [byteidentisches Originaljournal](2026-12-12-e72c9411/Entwicklungsjournal.md), Originalpfad `docs/maintenance/Entwicklungsjournal.md`, Git-Blob `202092aa192c807bb7d9394e165d5df6ecf35cbe`, 27491 UTF-16-Zeichen. Vier Fokus-Nachweise von `nachweis-2026-12-12-fokus-isolation` bis `nachweis-2026-12-12-fokus-begleitlogging` auf Kurzbefund, Originalanker und exakte Verweise reduziert. Aktueller Fokus-Smoke und Nutzerentscheidung in aktiver Übergabe erhalten; keine Änderung von Nachweisen oder Gap-Verträgen.

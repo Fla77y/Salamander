@@ -51,7 +51,9 @@ class ZipCrypto
     unsigned char DecodeByte(unsigned char encrypted) noexcept
     {
         const std::uint32_t temp = (Keys[2] & 0xffffu) | 2u;
-        const auto plain = static_cast<unsigned char>(encrypted ^ ((temp * (temp ^ 1u)) >> 8));
+        // ZipCrypto uses only the low byte of the shifted product. Mask it
+        // explicitly before narrowing, including in MSVC /RTCc builds.
+        const auto plain = static_cast<unsigned char>((encrypted ^ ((temp * (temp ^ 1u)) >> 8)) & 0xffu);
         UpdateKeys(plain);
         return plain;
     }

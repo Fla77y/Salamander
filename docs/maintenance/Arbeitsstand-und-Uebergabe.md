@@ -44,7 +44,9 @@ Vollständige Nachweise einschließlich Logs, Hashes, Varianten, Assertions und 
 
 **Begleitlogging:** Lesender Smoke auf `b250518a` GREEN (visible=1 focused=1); Registry 163 Quellen und Session --check inkl. Matrix/Exitcode/Adapter GREEN. Keine erneute GUI-Sonderdiagnose. Laufzeitprotokollierung an realen Fallgrenzen bleibt in regulären Folgeläufen zu beobachten. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-fokus-smoke-zip-abgleich).
 
-**Nächster Schritt (UP-03 / AUD-PLUGIN-ZIP-0001):** Instrumentierte ZIP-SPL-Extraktion einschließlich 17 Descriptor-/ZIP64-Lokal-Fixtures Debug x64 auf `a83483dc` GREEN. Interne ZipCrypto-Stufe für Store/Deflate mit expliziten Passwortbytes, 12-Byte-Headerprüfung für alle ausgewählten verschlüsselten Mitglieder vor Ausgabe, CRC/Bytezahl und RAII-Schlüsselbereinigung; kein Passwort-Trace, keine implizite ACP/OEM-Konvertierung. Portable Referenzvektoren GCC/Clang GREEN, 12 neue SPL-Fixtures implementiert, Windows-Ausführung offen. Normale SDK-Exporte und Host-Passworteingabe nicht freigeschaltet. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-zip-zipcrypto).
+**Aktiver RED (UP-03 / AUD-PLUGIN-ZIP-0001):** Nutzerlauf auf `e72c9411`: Debug-x64-SPL-Build und bisherige Extraktions-/Descriptor-/ZIP64-Blöcke GREEN; neuer ZipCrypto-Block durch RTC #1 (smaller type cast, Modul zip.spl) abgebrochen, Probe-Exit -2147483645 (0x80000003). Quellbefund: `ZipCrypto::DecodeByte` verengt unmaskiertes 32-Bit-XOR auf Byte, erster Fixture-Header ergibt 0xC00 statt explizit 0. Produktkorrektur: Low-Byte-Maske 0xffu vor Cast, Algorithmus unverändert; GCC/Clang unveränderte Referenzprobe GREEN, MSVC-RTC-Gegenlauf offen. Kein Debugger-Stack übermittelt, keine exakte Laufzeitzeile nachgewiesen. Keine Test- oder Buildoption geändert. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-zip-zipcrypto-rtc-red).
+
+**Nächster Schritt:** Nur den fehlgeschlagenen registrierten SPL-Extraktionstest erneut ausführen (der vorhandene Test besitzt keinen Teilfallselektor; unveränderte Assertions einschließlich der integrierten Baseline). Kein sonstiger Test, keine AES-Entwicklung vor GREEN.
 
 ```powershell
 git pull --ff-only origin bugfix/v5.2
@@ -53,7 +55,7 @@ pwsh -NoProfile -File .\tools\release\tests\Test-ZipWideExtraction.ps1 -Configur
 if ($LASTEXITCODE -ne 0) { throw 'ZIP SPL Extraktionsprobe fehlgeschlagen' }
 ```
 
-Danach AES (Authentifizierung vor CompleteMember), expliziter Passwortdialog/Encoding-Vertrag, weitere Methoden und Host-/Panelintegration. ZipCrypto ist schwach, kein kryptographischer Integritätsnachweis. Echte >4-GiB-/vollständige ZIP64-Endverzeichnisse weiterhin offen. Neue Native-Prüfung automatisch im regulären Manager registriert; keine bisherigen Assertions geändert. Kein Volltest.
+Danach AES, Passwortdialog/Encoding-Vertrag, weitere Methoden und Host-/Panelintegration. ZipCrypto ist schwach, kein kryptographischer Integritätsnachweis. Echte >4-GiB-/vollständige ZIP64-Endverzeichnisse weiterhin offen. Kein produktiver Extraktions-/Panel-Export. Kein Volltest.
 
 Bei normalen Folgetests Fokuszeilen auswerten, bei Wertänderung Fallgrenze/Host-Identität und zugehörigen Logkontext sichern. Gleicher Wert beweist keine Schreibfreiheit; keine kausale Zuordnung allein aus Snapshot-Korrelation, kein PASS für Diagnose. Separates Testprofil/VM mit kontrolliertem Fokus 0 bleibt spätere Option; keine produktive Registry verändern. Sechs separate Gates, Volltest/Setup, reguläre Build-/Win32-/Reload-Fehlerfallparität, weitere Worker-/Kollisions-/Metadaten-/Clipboard-, rekursive/privilegierte ACL-/Owner-Recovery-/EFS-/Dateisystemmatrix und Legacy-Parität offen. Nutzerentscheidung 08.12. zu Clipboard-Serien bleibt bestehen. Release NO-GO.
 

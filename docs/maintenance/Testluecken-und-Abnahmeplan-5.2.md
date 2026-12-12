@@ -84,7 +84,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 
 ### [ ] UP-03 – Archive und externe/virtuelle Dateisysteme (**P0**, OFFEN)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [UP-03](abnahme-details/UP-03.md#up-03). Instrumentierte ZIP-SPL-Extraktion inkl. Descriptor/ZIP64-Lokalgrößen Debug x64 GREEN auf a83483dc; ZipCrypto intern implementiert, portable Referenzvektoren GREEN, neue SPL-Fixtures/MSVC und Host-/Panelintegration offen. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-zip-zipcrypto).
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [UP-03](abnahme-details/UP-03.md#up-03). ZIP-SPL-Baseline/Descriptor/ZIP64 GREEN auf e72c9411; ZipCrypto Debug-SPL RED (RTC #1), explizite Low-Byte-Maske im Produktcode, portable Referenzprobe GREEN, isolierter MSVC-Gegenlauf und Host-/Panelintegration offen. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-zip-zipcrypto-rtc-red).
 
 <a id="up-04"></a>
 
