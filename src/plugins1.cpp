@@ -4158,8 +4158,10 @@ DWORD CPluginData::TryListArchivePanelOrLegacy(const char* archivePath, CSalaman
     EnterPlugin();
     try
     {
+        SalamanderSdk::UnicodeArchivePanelListingV3 selection{};
+        const bool canSelect = SalamanderSdk::NegotiateUnicodeArchivePanelListingV3(query, selection);
         SalamanderSdk::UnicodeArchivePanelListingV2 extension{};
-        if (SalamanderSdk::NegotiateUnicodeArchivePanelListingV2(query, extension))
+        if (canSelect || SalamanderSdk::NegotiateUnicodeArchivePanelListingV2(query, extension))
         {
             std::wstring nativePath;
             if (!Salamander::TryGetUnicodePanelDirectory(archivePath, nativePath))
@@ -4170,8 +4172,11 @@ DWORD CPluginData::TryListArchivePanelOrLegacy(const char* archivePath, CSalaman
                     [&](const WCHAR*, SalamanderSdk::UnicodeArchiveMemberSinkV1 sink, void* context)
                     {
                         CUnicodePanelListingCollector collector{sink, context, candidateMetadata};
-                        const BOOL complete = extension.ListPanelOrLegacy(archivePath, &dir,
-                            CUnicodePanelListingCollector::Collect, &collector, &useWide, &candidateInterface);
+                        const BOOL complete = canSelect
+                            ? selection.ListPanelIfRequiredW(nativePath.c_str(), CUnicodePanelListingCollector::Collect,
+                                &collector, &useWide, &candidateInterface)
+                            : extension.ListPanelOrLegacy(archivePath, &dir,
+                                CUnicodePanelListingCollector::Collect, &collector, &useWide, &candidateInterface);
                         collectionError = collector.Error;
                         return complete;
                     });
@@ -4183,7 +4188,13 @@ DWORD CPluginData::TryListArchivePanelOrLegacy(const char* archivePath, CSalaman
                     result = collectionError;
                 if (result == ERROR_SUCCESS)
                 {
-                    if (!candidateInterface || candidateMetadata.size() != snapshot.Members().size() ||
+                    // Only an explicit successful V3 decline with no
+                    // provisional output authorizes the legacy listing.
+                    if (canSelect && !useWide && !candidateInterface && candidateMetadata.empty() &&
+                        snapshot.Members().empty() && !dir.GetFilesCount() && !dir.GetDirsCount())
+                        result = ERROR_REVISION_MISMATCH;
+                    else if (!candidateInterface || (canSelect && !useWide) ||
+                        candidateMetadata.size() != snapshot.Members().size() ||
                         (useWide && (dir.GetFilesCount() || dir.GetDirsCount())) ||
                         (!useWide && !candidateMetadata.empty()))
                         result = ERROR_INVALID_DATA;

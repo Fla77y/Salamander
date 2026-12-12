@@ -38,7 +38,8 @@ public:
                                 WideProgress progress = nullptr, void* progressContext = nullptr);
     DWORD TransferWideFiles(CSalamanderForOperationsAbstract* operations, const WCHAR* path,
                             const SalamanderSdk::UnicodeArchiveMemberV1* expected, DWORD count,
-                            const SalamanderSdk::UnicodeArchiveOutputV1* output);
+                            const SalamanderSdk::UnicodeArchiveOutputV1* output,
+                            const std::string_view* password = nullptr);
 
     // Internal service boundary, shared by the host adapter and isolated SPL probe.
     DWORD TransferWideFilesWithServices(const WCHAR* path,
@@ -55,7 +56,12 @@ public:
     {
         Extract = false;
     }
-    DWORD ListMembersW(const WCHAR* path, SalamanderSdk::UnicodeArchiveMemberSinkV1 sink, void* context);
+    using WideNativeMemberSink = BOOL (*)(void*, const SalamanderSdk::UnicodeArchiveMemberV1*,
+                                          DWORD attributes, const FILETIME&, BOOL unix);
+    DWORD ListMembersW(const WCHAR* path, SalamanderSdk::UnicodeArchiveMemberSinkV1 sink, void* context,
+                       WideNativeMemberSink nativeSink = nullptr, bool* opened = nullptr);
+    DWORD VisitOpenedWideMembers(SalamanderSdk::UnicodeArchiveMemberSinkV1 sink, void* context,
+                                 WideNativeMemberSink nativeSink = nullptr);
     int ListArchive(CSalamanderDirectoryAbstract* dir, BOOL& haveFiles);
     int List(CSalamanderDirectoryAbstract* dir, BOOL& haveFiles);
 };

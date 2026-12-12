@@ -32,7 +32,7 @@ $sessionRepo = $PSScriptRoot
 $sessionDriverRelative = 'tools/release/tests/Test-SalamanderGui-LongPaths.ps1'
 $sessionDriver = Join-Path $sessionRepo $sessionDriverRelative
 $sessionDriverRoot = Split-Path -Parent $sessionDriver
-$sessionExpectedBlob = 'bb00a91818109dffd9b5d87f30dd2b3da1f6a281'
+$sessionExpectedBlob = 'ef80be7aaf19cfcd7d653c7d8091cc631f5b5765'
 
 function Replace-SessionLiteral([string]$Text,[string]$Old,[string]$New) {
     # Get-SessionDriver normalizes the source to LF. Multiline literals in
@@ -778,7 +778,7 @@ foreach ($mode in $sessionModes) {
         foreach ($case in @(Get-ValidatedCases UnicodeOpenCase)) { Add-SessionCase $mode "$mode --test-gui-unicode-open $case" @{UnicodeOpenCase=$case} }
     }
     if ($sessionSet.Contains('--test-gui-zip-host')) {
-        foreach ($case in @('None','ZipCrypto')) { Add-SessionCase $mode "$mode ZIP Deflate $case" @{ZipHostEncryption=$case} }
+        foreach ($case in @(Get-ValidatedCases ZipHostEncryption)) { Add-SessionCase $mode "$mode ZIP Deflate $case" @{ZipHostEncryption=$case} }
     }
     if ($sessionSet.Contains('--test-gui-zip-mutation')) {
         foreach ($case in @(Get-ValidatedCases ZipHostMutation)) { Add-SessionCase $mode "$mode ZIP $case" @{ZipHostEncryption='None';ZipHostMutation=$case} }

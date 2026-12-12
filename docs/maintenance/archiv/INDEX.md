@@ -204,3 +204,7 @@ Ausgangs-HEAD `db45574f505a03fc5baef2deb7997b363e566b3b`; [Originaljournal](2026
 ## 12.12.2026 – Journalrotation beim ZipCrypto-RTC-RED
 
 Ausgangs-HEAD `e72c9411a1ec95abe7d5f93d1f097020a12daf65`; [byteidentisches Originaljournal](2026-12-12-e72c9411/Entwicklungsjournal.md), Originalpfad `docs/maintenance/Entwicklungsjournal.md`, Git-Blob `202092aa192c807bb7d9394e165d5df6ecf35cbe`, 27491 UTF-16-Zeichen. Vier Fokus-Nachweise von `nachweis-2026-12-12-fokus-isolation` bis `nachweis-2026-12-12-fokus-begleitlogging` auf Kurzbefund, Originalanker und exakte Verweise reduziert. Aktueller Fokus-Smoke und Nutzerentscheidung in aktiver Übergabe erhalten; keine Änderung von Nachweisen oder Gap-Verträgen.
+
+## 12.12.2026 – Journalrotation beim ZIP-Hostanschluss
+
+Ausgangs-HEAD `cf2e4a716085e27598a8782500208d4b140d986b`; [byteidentisches Originaljournal](2026-12-12-cf2e4a71/Entwicklungsjournal.md), Originalpfad `docs/maintenance/Entwicklungsjournal.md`, Git-Blob `2bbcae7e141398b2f3b2eabe9680029480bb8328`, 28572 UTF-16-Zeichen. Fünf historische ZIP-Stufennachweise zwischen `nachweis-2026-12-12-zip-preflight` und `nachweis-2026-12-12-zip-zipcrypto` durch Originalverweise erschlossen. Aktuelle RED/GREEN-, AES- und Hostanschlussnachweise bleiben aktiv.

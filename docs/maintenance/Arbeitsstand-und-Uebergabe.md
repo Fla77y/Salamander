@@ -44,16 +44,16 @@ Vollständige Nachweise einschließlich Logs, Hashes, Varianten, Assertions und 
 
 **Begleitlogging:** Lesender Smoke auf `b250518a` GREEN (visible=1 focused=1); Registry 163 Quellen und Session --check inkl. Matrix/Exitcode/Adapter GREEN. Keine erneute GUI-Sonderdiagnose. Laufzeitprotokollierung an realen Fallgrenzen bleibt in regulären Folgeläufen zu beobachten. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-fokus-smoke-zip-abgleich).
 
-**Nächster Schritt (UP-03 / AUD-PLUGIN-ZIP-0001):** Debug-x64-SPL-Extraktion auf `88c59639` einschließlich aller 22 AES-Fixtures GREEN, bisherige drei Blöcke ebenfalls GREEN. Produktcode unterstützt kombinierte AES-/Descriptor-/ZIP64-Lokal-Layouts bereits; neuer additiver Abnahmeblock (60 positive/18 negative Fälle) für AE-1/AE-2, alle drei Stärken, Store/Deflate, ZIP64-Lokalgrößen ohne Descriptor sowie 32-/64-Bit-Descriptor mit/ohne Signatur; falsche Descriptorgrößen/CRC, abgeschnittene Descriptoren, MAC-Fehler, widersprüchliche ZIP64-Lokalgrößen. Unabhängige Header-Fixtures, vorhandene feste AES-Payload-Vektoren wiederverwendet. Keine Änderung bisheriger Tests/Assertions oder Produktcode. Windows-Gegenlauf offen. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-zip-aes-kombination).
+**Nächster Schritt (UP-03 / AUD-PLUGIN-ZIP-0001):** Alle fünf instrumentierten ZIP-SPL-Blöcke einschließlich 78 kombinierter AES-Fixtures auf `cf2e4a71` Debug x64 GREEN. Nutzer fordert größere produktive Entwicklungsschritte statt weiterer isolierter Mikrotests. Normales ZIP-SPL exportiert nun W-Panel V1/V3 und W-Extraktion V1; Host-V3 erlaubt ausschließlich expliziten erfolgreichen Decline ohne Zeile/Interface zum unveränderten Legacy-Listing. Bei nicht exakt ACP-darstellbaren oder langen Mitgliedspfaden W-Panel mit nativen ZIP-Metadaten, F5 über vorhandene W-Staging-/Publikationsgrenze; gewöhnliche Archive/Legacy-Operationen bleiben auf SDK-103. W-Passwortdialog mit expliziten UTF-8-Bytes und Secret-Cleanup, ein Passwort je Auswahl, keine Teilpublikation. Separate instrumentierte Probe behält alte Exporte/Assertions. Neue reale Unicode-/AES-F5-Fälle in beiden Runnern. Windows-Build und Hostlauf offen. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-zip-host-anbindung).
 
 ```powershell
 git pull --ff-only origin bugfix/v5.2
 if ($LASTEXITCODE -ne 0) { throw 'Fast-forward fehlgeschlagen' }
-pwsh -NoProfile -File .\tools\release\tests\Test-ZipWideExtraction.ps1 -Configuration Debug
-if ($LASTEXITCODE -ne 0) { throw 'ZIP SPL Extraktionsprobe fehlgeschlagen' }
+.\manage.cmd --build-delta --debug --test-gui-zip-host
+if ($LASTEXITCODE -ne 0) { throw 'ZIP Host-Gegenlauf fehlgeschlagen' }
 ```
 
-Danach weitere Methoden/Passwortdialog/Host-/Panelintegration. Ausgabe bis MAC-/CRC-/Größenprüfung provisorisch, fehlgeschlagene Gesamtoperation muss der Host verwerfen. Große AES-Payloads, echte >4-GiB-/vollständige ZIP64-Endverzeichnisse weiterhin offen. Keine produktive Extraktions-/Panel-Freischaltung. Kein Volltest.
+Der nächste Lauf prüft zusammen den echten Host-/Plugin-Build, die zwei neuen W-Fälle und die zwei unveränderten Legacy-Baselines. Kein Volltest. Nach GREEN produktive W-Mutationen und Restparität (weitere Kompressionsmethoden, Mehrvolumen, nicht-UTF8-Passwörter/mehrere Passwörter, lange physische Containerpfade, weitere Hostoperationen, Release/Win32 und >4 GiB). W-Pfad ist noch keine vollständige ZIP-Abnahme; kein Legacy-Fallback nach fehlgeschlagenem W-Transfer.
 
 Bei normalen Folgetests Fokuszeilen auswerten, bei Wertänderung Fallgrenze/Host-Identität und zugehörigen Logkontext sichern. Gleicher Wert beweist keine Schreibfreiheit; keine kausale Zuordnung allein aus Snapshot-Korrelation, kein PASS für Diagnose. Separates Testprofil/VM mit kontrolliertem Fokus 0 bleibt spätere Option; keine produktive Registry verändern. Sechs separate Gates, Volltest/Setup, reguläre Build-/Win32-/Reload-Fehlerfallparität, weitere Worker-/Kollisions-/Metadaten-/Clipboard-, rekursive/privilegierte ACL-/Owner-Recovery-/EFS-/Dateisystemmatrix und Legacy-Parität offen. Nutzerentscheidung 08.12. zu Clipboard-Serien bleibt bestehen. Release NO-GO.
 

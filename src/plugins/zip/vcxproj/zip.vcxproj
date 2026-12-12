@@ -124,6 +124,9 @@
     <ClCompile>
       <PreprocessorDefinitions>OPENSAL_ZIP_WIDE_PROBE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
+    <Link>
+      <ModuleDefinitionFile>..\zip_probe.def</ModuleDefinitionFile>
+    </Link>
   </ItemDefinitionGroup>
   <Target Name="ValidateZipWideProbeBuild" BeforeTargets="PrepareForBuild" Condition="'$(OpenSalZipWideProbe)'=='true'">
     <Error Condition="'$(Platform)'!='x64'" Text="ZIP wide extraction probe requires x64." />
@@ -293,6 +296,7 @@
     </None>
     <None Include="..\zip.def">
     </None>
+    <None Include="..\zip_probe.def" />
     <None Include="..\zip.rc2">
     </None>
     <None Include="..\zip.rh">

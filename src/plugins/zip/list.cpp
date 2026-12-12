@@ -137,13 +137,26 @@ bool SameWideMember(const SalamanderSdk::UnicodeArchiveMemberV1& a,
 }
 } // namespace
 
-DWORD CZipList::ListMembersW(const WCHAR* path, SalamanderSdk::UnicodeArchiveMemberSinkV1 sink, void* context)
+DWORD CZipList::ListMembersW(const WCHAR* path, SalamanderSdk::UnicodeArchiveMemberSinkV1 sink, void* context,
+                             WideNativeMemberSink nativeSink, bool* opened)
 {
-    if (!sink)
+    if (opened)
+        *opened = false;
+    if ((!sink && !nativeSink) || (sink && nativeSink))
         return ERROR_INVALID_PARAMETER;
     const DWORD openError = OpenWideArchive(path);
     if (openError != ERROR_SUCCESS)
         return openError;
+    if (opened)
+        *opened = true;
+    return VisitOpenedWideMembers(sink, context, nativeSink);
+}
+
+DWORD CZipList::VisitOpenedWideMembers(SalamanderSdk::UnicodeArchiveMemberSinkV1 sink, void* context,
+                                       WideNativeMemberSink nativeSink)
+{
+    if (!ZipFile || !ReadOnlyWide || (!sink && !nativeSink) || (sink && nativeSink))
+        return ERROR_INVALID_PARAMETER;
 
     const std::unique_ptr<CentralHeaderBuffer> buffer(new CentralHeaderBuffer);
     if (!buffer)
@@ -168,15 +181,18 @@ DWORD CZipList::ListMembersW(const WCHAR* path, SalamanderSdk::UnicodeArchiveMem
         const DWORD memberError = DescribeWideMember(*this, header, index++, name, info, member);
         if (memberError != ERROR_SUCCESS)
             return memberError;
-        if (!sink(context, &member))
+        const BOOL accepted = nativeSink
+            ? nativeSink(context, &member, info.FileAttr, info.LastWrite, (header.Version >> 8) == HS_UNIX)
+            : sink(context, &member);
+        if (!accepted)
             return ERROR_CANCELLED;
     }
     return index == CentralEntryCount ? ERROR_SUCCESS : ERROR_BAD_FORMAT;
 }
 
 // Internal first stage only: prepare all selected ranges on the SAME retained
-// read handle before a decoder can emit anything. No extraction ABI is exposed
-// until the payload transport and host integration are independently proven.
+// read handle before a decoder can emit anything. The host owns the output
+// staging and publication; this reader never opens a destination.
 DWORD CZipList::PrepareWideExtraction(const WCHAR* path,
                                       const SalamanderSdk::UnicodeArchiveMemberV1* expected,
                                       DWORD count, std::vector<WideExtractionMember>& output,
@@ -474,17 +490,17 @@ DWORD WideSinkError(HRESULT result)
 
 // Internal only. The caller owns all provisional output and must discard the
 // entire failed batch. No destination path, file handle, or overwrite logic
-// is owned by this decoder. The optional SDK export is deliberately absent.
+// is owned by this decoder. The SDK wrapper is responsible for error reporting.
 DWORD CZipList::TransferWideFiles(CSalamanderForOperationsAbstract* operations, const WCHAR* path,
                                   const SalamanderSdk::UnicodeArchiveMemberV1* expected, DWORD count,
-                                  const SalamanderSdk::UnicodeArchiveOutputV1* output)
+                                  const SalamanderSdk::UnicodeArchiveOutputV1* output, const std::string_view* password)
 {
     if (!operations || !operations->ProgressGetHWND() || !SalamanderGeneral)
         return ERROR_INVALID_PARAMETER;
     return TransferWideFilesWithServices(path, expected, count, output, SalamanderGeneral->GetSalamanderZLIB(),
         [](void* context, int size) -> BOOL {
             return static_cast<CSalamanderForOperationsAbstract*>(context)->ProgressAddSize(size, TRUE);
-        }, operations, nullptr, SalamanderGeneral->GetSalamanderCrypt());
+        }, operations, password, SalamanderGeneral->GetSalamanderCrypt());
 }
 
 DWORD CZipList::TransferWideFilesWithServices(const WCHAR* path,

@@ -495,4 +495,35 @@ inline bool NegotiateUnicodeArchivePanelListingV2(QueryUnicodeArchivePanelListin
     return true;
 }
 
+// V3 is a read-only selection contract. A plugin that cannot preserve its
+// legacy listing through V2 can explicitly decline BEFORE publishing any
+// row or interface. The host then invokes the original SDK-103 listing.
+// No fallback is allowed after a failed enumeration or a published row.
+constexpr DWORD UnicodeArchivePanelListingVersion3 = 3;
+#pragma pack(push, 4)
+struct UnicodeArchivePanelListingV3
+{
+    DWORD Size;
+    DWORD Version;
+    BOOL (WINAPI* ListPanelIfRequiredW)(const WCHAR*, UnicodeArchivePanelMemberSinkV1,
+                                       void*, BOOL* useWide, CPluginDataInterfaceAbstract** pluginData);
+};
+#pragma pack(pop)
+inline bool NegotiateUnicodeArchivePanelListingV3(QueryUnicodeArchivePanelListing query,
+                                                  UnicodeArchivePanelListingV3& output)
+{
+    output = {};
+    if (!query)
+        return false;
+    UnicodeArchivePanelListingV3 candidate{};
+    if (!query(UnicodeArchivePanelListingVersion3, static_cast<DWORD>(sizeof(candidate)),
+               reinterpret_cast<UnicodeArchivePanelListingV1*>(&candidate)) ||
+        candidate.Size != sizeof(candidate) ||
+        candidate.Version != UnicodeArchivePanelListingVersion3 ||
+        !candidate.ListPanelIfRequiredW)
+        return false;
+    output = candidate;
+    return true;
+}
+
 } // namespace SalamanderSdk

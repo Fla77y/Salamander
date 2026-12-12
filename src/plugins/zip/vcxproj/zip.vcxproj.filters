@@ -255,6 +255,9 @@
     <None Include="..\zip.def">
       <Filter>rc</Filter>
     </None>
+    <None Include="..\zip_probe.def">
+      <Filter>rc</Filter>
+    </None>
     <None Include="..\zip.rc2">
       <Filter>rc</Filter>
     </None>

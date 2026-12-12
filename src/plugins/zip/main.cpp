@@ -8,6 +8,11 @@
 #include <ostream>
 #include <commctrl.h>
 #include <stdio.h>
+#include <memory>
+#include <vector>
+#include <algorithm>
+#include <climits>
+#include "zip_utf8.h"
 
 #include "versinfo.rh2"
 
@@ -120,6 +125,316 @@ extern "C" __declspec(dllexport) DWORD WINAPI OpenSalZipWideExtractionAesProbeV1
     catch (...) { return ERROR_INVALID_DATA; }
 }
 #endif
+
+namespace
+{
+struct WideSelection
+{
+    bool Required = false;
+    std::size_t ArchiveLength = 0;
+
+    explicit WideSelection(const WCHAR* path)
+    {
+        std::string encoded;
+        Required = !ZipName::ToLegacyNameExact(path, encoded);
+        ArchiveLength = encoded.size();
+    }
+
+    static BOOL WINAPI Inspect(void* context, const SalamanderSdk::UnicodeArchiveMemberV1* member)
+    {
+        auto& self = *static_cast<WideSelection*>(context);
+        std::wstring name = member->Path;
+        std::replace(name.begin(), name.end(), L'/', L'\\');
+        if (member->IsDirectory && !name.empty() && name.back() == L'\\')
+            name.pop_back();
+        std::string encoded;
+        if (!ZipName::ToLegacyNameExact(name, encoded) || encoded.size() > MAX_PATH - 5 ||
+            encoded.size() + self.ArchiveLength + 1 >= MAX_PATH)
+            self.Required = true;
+        return TRUE;
+    }
+};
+
+// Native ZIP column data are owned by the interface, not by individual W
+// panel rows. The legacy interface continues to free each ordinary row.
+class CZipWidePanelData final : public CPluginDataInterface
+{
+    SalamanderSdk::UnicodeArchivePanelMemberSinkV1 Sink;
+    void* Context;
+    std::vector<std::unique_ptr<CZIPFileData>> Records;
+
+public:
+    DWORD Error = ERROR_SUCCESS;
+    CZipWidePanelData(SalamanderSdk::UnicodeArchivePanelMemberSinkV1 sink, void* context)
+        : Sink(sink), Context(context) {}
+    BOOL WINAPI CallReleaseForFiles() override { return FALSE; }
+    BOOL WINAPI CallReleaseForDirs() override { return FALSE; }
+    void WINAPI ReleasePluginData(CFileData&, BOOL) override {}
+    void DetachSink() { Sink = nullptr; Context = nullptr; }
+
+    static BOOL Collect(void* context, const SalamanderSdk::UnicodeArchiveMemberV1* member,
+                        DWORD attributes, const FILETIME& time, BOOL unix)
+    {
+        auto& self = *static_cast<CZipWidePanelData*>(context);
+        if (member->Index > INT_MAX)
+        {
+            self.Error = ERROR_NOT_SUPPORTED;
+            return FALSE;
+        }
+        auto native = std::make_unique<CZIPFileData>(member->PackedSize, static_cast<int>(member->Index), unix);
+        CFileData row{};
+        row.Size.SetUI64(member->IsDirectory ? 0 : member->UnpackedSize);
+        row.Attr = attributes & FILE_ATTTRIBUTE_MASK;
+        if (member->IsDirectory)
+            row.Attr |= FILE_ATTRIBUTE_DIRECTORY;
+        else
+            row.Attr &= ~FILE_ATTRIBUTE_DIRECTORY;
+        if (member->IsEncrypted)
+            row.Attr |= FILE_ATTRIBUTE_ENCRYPTED;
+        row.LastWrite = time;
+        row.Hidden = (row.Attr & FILE_ATTRIBUTE_HIDDEN) ? 1 : 0;
+        row.IsLink = !member->IsDirectory && unix && ((member->Attributes >> 16) & 0170000u) == 0120000u;
+        row.IconOverlayIndex = ICONOVERLAYINDEX_NOTUSED;
+        row.PluginData = reinterpret_cast<DWORD_PTR>(native.get());
+        self.Records.push_back(std::move(native));
+        return self.Sink(self.Context, member, &row);
+    }
+};
+
+DWORD ListZipPanel(const WCHAR* path, SalamanderSdk::UnicodeArchivePanelMemberSinkV1 sink,
+                   void* context, bool choose, BOOL& useWide, CPluginDataInterfaceAbstract*& pluginData)
+{
+    useWide = FALSE;
+    pluginData = nullptr;
+    if (!SalamanderGeneral || !path || !*path || !sink)
+        return ERROR_INVALID_PARAMETER;
+
+    CZipList zip;
+    bool opened = false;
+    WideSelection selection(path);
+    auto data = std::make_unique<CZipWidePanelData>(sink, context);
+    DWORD error;
+    if (choose)
+    {
+        error = zip.ListMembersW(path, WideSelection::Inspect, &selection, nullptr, &opened);
+        if (error != ERROR_SUCCESS)
+        {
+            // The strict reader cannot open all split/legacy repair layouts.
+            // Selection may decline before any W enumeration was delivered
+            // to the host. The explicit W endpoint never falls back.
+            if (!opened && (error == ERROR_BAD_FORMAT || error == ERROR_NOT_SUPPORTED ||
+                            error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND ||
+                            error == ERROR_ACCESS_DENIED || error == ERROR_SHARING_VIOLATION))
+                return ERROR_SUCCESS;
+            return error;
+        }
+        if (!selection.Required)
+            return ERROR_SUCCESS; // no row or interface published
+        // Same retained, read-only handle: no stale metadata from a probe
+        // of a different file, and no password dialogs during selection.
+        error = zip.VisitOpenedWideMembers(nullptr, data.get(), CZipWidePanelData::Collect);
+    }
+    else
+        error = zip.ListMembersW(path, nullptr, data.get(), CZipWidePanelData::Collect);
+    if (data->Error != ERROR_SUCCESS)
+        return data->Error;
+    if (error != ERROR_SUCCESS)
+        return error;
+    data->DetachSink();
+    useWide = TRUE;
+    pluginData = data.release();
+    return ERROR_SUCCESS;
+}
+
+BOOL WINAPI ListZipPanelIfRequiredW(const WCHAR* path, SalamanderSdk::UnicodeArchivePanelMemberSinkV1 sink,
+                                    void* context, BOOL* useWide, CPluginDataInterfaceAbstract** pluginData)
+{
+    if (!useWide || !pluginData)
+    {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    *useWide = FALSE;
+    *pluginData = nullptr;
+    DWORD error;
+    try { error = ListZipPanel(path, sink, context, true, *useWide, *pluginData); }
+    catch (const std::bad_alloc&) { error = ERROR_NOT_ENOUGH_MEMORY; }
+    catch (...) { error = ERROR_INVALID_DATA; }
+    SetLastError(error);
+    return error == ERROR_SUCCESS;
+}
+
+BOOL WINAPI ListZipPanelW(const WCHAR* path, SalamanderSdk::UnicodeArchivePanelMemberSinkV1 sink,
+                          void* context, CPluginDataInterfaceAbstract** pluginData)
+{
+    if (!pluginData)
+    {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    *pluginData = nullptr;
+    BOOL useWide = FALSE;
+    DWORD error;
+    try { error = ListZipPanel(path, sink, context, false, useWide, *pluginData); }
+    catch (const std::bad_alloc&) { error = ERROR_NOT_ENOUGH_MEMORY; }
+    catch (...) { error = ERROR_INVALID_DATA; }
+    SetLastError(error);
+    return error == ERROR_SUCCESS && useWide;
+}
+
+// Reuse the localized password dialog resource with a Unicode dialog proc.
+// Unlike the legacy dialog no secret or member name is passed to ANSI traces.
+// The W route uses explicit UTF-8 bytes; the legacy route remains unchanged.
+struct WidePassword
+{
+    const WCHAR* Member;
+    WCHAR Text[129]{};
+    char Bytes[4 * 128 + 1]{};
+    std::size_t Length = 0;
+    explicit WidePassword(const WCHAR* member) : Member(member) {}
+    ~WidePassword()
+    {
+        SecureZeroMemory(Text, sizeof(Text));
+        SecureZeroMemory(Bytes, sizeof(Bytes));
+    }
+    WidePassword(const WidePassword&) = delete;
+    WidePassword& operator=(const WidePassword&) = delete;
+};
+
+INT_PTR CALLBACK WidePasswordProc(HWND dialog, UINT message, WPARAM wParam, LPARAM lParam)
+{
+    auto* value = reinterpret_cast<WidePassword*>(GetWindowLongPtrW(dialog, DWLP_USER));
+    if (message == WM_INITDIALOG)
+    {
+        value = reinterpret_cast<WidePassword*>(lParam);
+        SetWindowLongPtrW(dialog, DWLP_USER, reinterpret_cast<LONG_PTR>(value));
+        if (!value || !SetDlgItemTextW(dialog, IDC_FILE, value->Member))
+        {
+            EndDialog(dialog, IDCANCEL);
+            return TRUE;
+        }
+        SendDlgItemMessageW(dialog, IDC_PASSWORD, EM_SETLIMITTEXT, 128, 0);
+        // A W batch cannot publish a subset: skip/skip-all mean cancellation.
+        EnableWindow(GetDlgItem(dialog, IDC_SKIP), FALSE);
+        EnableWindow(GetDlgItem(dialog, IDC_SKIPALL), FALSE);
+        return TRUE;
+    }
+    if (message == WM_COMMAND && value)
+    {
+        switch (LOWORD(wParam))
+        {
+        case IDOK:
+        {
+            const HWND edit = GetDlgItem(dialog, IDC_PASSWORD);
+            if (!edit || GetWindowTextLengthW(edit) > 128)
+            {
+                EndDialog(dialog, IDCANCEL);
+                return TRUE;
+            }
+            const int units = GetWindowTextW(edit, value->Text, 129);
+            const int length = units ? WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value->Text, units,
+                value->Bytes, static_cast<int>(sizeof(value->Bytes)), nullptr, nullptr) : 0;
+            SecureZeroMemory(value->Text, sizeof(value->Text));
+            if (units && !length)
+            {
+                EndDialog(dialog, IDCANCEL);
+                return TRUE;
+            }
+            value->Length = static_cast<std::size_t>(length);
+            SetWindowTextW(edit, L"");
+            EndDialog(dialog, IDOK);
+            return TRUE;
+        }
+        case IDCANCEL:
+        case IDC_SKIP:
+        case IDC_SKIPALL:
+            EndDialog(dialog, IDCANCEL);
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+BOOL WINAPI ExtractZipFilesW(CSalamanderForOperationsAbstract* operations, const WCHAR* path,
+                              const SalamanderSdk::UnicodeArchiveMemberV1* expected, DWORD count,
+                              const SalamanderSdk::UnicodeArchiveOutputV1* output)
+{
+    DWORD error = ERROR_INVALID_PARAMETER;
+    try
+    {
+        if (SalamanderGeneral && operations && operations->ProgressGetHWND() && path && *path &&
+            expected && count && output && output->Size == sizeof(*output) && output->WriteMember && output->CompleteMember)
+        {
+            const WCHAR* encrypted = nullptr;
+            error = ERROR_SUCCESS;
+            for (DWORD i = 0; i < count; ++i)
+            {
+                if (expected[i].Size != sizeof(expected[i]) || !expected[i].Path || !*expected[i].Path ||
+                    expected[i].IsDirectory || expected[i].IsAnti)
+                {
+                    error = ERROR_INVALID_DATA;
+                    break;
+                }
+                if (!encrypted && expected[i].IsEncrypted)
+                    encrypted = expected[i].Path;
+            }
+            if (error == ERROR_SUCCESS)
+            {
+                WidePassword password(encrypted);
+                const std::string_view* supplied = nullptr;
+                std::string_view bytes;
+                if (encrypted)
+                {
+                    if (DialogBoxParamW(HLanguage, MAKEINTRESOURCEW(IDD_PASSWORD), operations->ProgressGetHWND(),
+                                        WidePasswordProc, reinterpret_cast<LPARAM>(&password)) != IDOK)
+                        error = ERROR_CANCELLED;
+                    else
+                    {
+                        bytes = std::string_view(password.Bytes, password.Length);
+                        supplied = &bytes;
+                    }
+                }
+                if (error == ERROR_SUCCESS)
+                {
+                    CZipList zip;
+                    error = zip.TransferWideFiles(operations, path, expected, count, output, supplied);
+                }
+            }
+        }
+    }
+    catch (const std::bad_alloc&) { error = ERROR_NOT_ENOUGH_MEMORY; }
+    catch (...) { error = ERROR_INVALID_DATA; }
+    SetLastError(error);
+    return error == ERROR_SUCCESS;
+}
+} // namespace
+
+extern "C" BOOL WINAPI SalamanderPluginQueryUnicodeArchivePanelListing(
+    DWORD version, DWORD capacity, SalamanderSdk::UnicodeArchivePanelListingV1* output)
+{
+    if (output && version == SalamanderSdk::UnicodeArchivePanelListingVersion3 &&
+        capacity >= sizeof(SalamanderSdk::UnicodeArchivePanelListingV3))
+    {
+        auto* v3 = reinterpret_cast<SalamanderSdk::UnicodeArchivePanelListingV3*>(output);
+        *v3 = {static_cast<DWORD>(sizeof(*v3)), version, ListZipPanelIfRequiredW};
+        return TRUE;
+    }
+    if (!output || version != SalamanderSdk::UnicodeArchivePanelListingVersion1 ||
+        capacity < sizeof(SalamanderSdk::UnicodeArchivePanelListingV1))
+        return FALSE;
+    *output = {static_cast<DWORD>(sizeof(*output)), version, ListZipPanelW};
+    return TRUE;
+}
+
+extern "C" BOOL WINAPI SalamanderPluginQueryUnicodeArchiveExtraction(
+    DWORD version, DWORD capacity, SalamanderSdk::UnicodeArchiveExtractionV1* output)
+{
+    if (!output || version != SalamanderSdk::UnicodeArchiveExtractionVersion1 ||
+        capacity < sizeof(SalamanderSdk::UnicodeArchiveExtractionV1))
+        return FALSE;
+    *output = {static_cast<DWORD>(sizeof(*output)), version, ExtractZipFilesW};
+    return TRUE;
+}
 
 // plugin interface object whose methods Salamander calls
 CPluginInterface PluginInterface;

@@ -568,3 +568,99 @@ function Test-ZipHostExtraction {
     Assert-True ((Get-FileHash -LiteralPath $Fixture.SourceFile -Algorithm SHA256).Hash -ceq $Fixture.PayloadHash) 'Independent original ZIP payload unchanged'
     Write-Host "PASS: real ZIP plugin Deflate extraction ($ZipHostEncryption) with SHA-256 integrity."
 }
+
+
+# Separate real-host scenarios. The original short ASCII cases stay unchanged.
+function Initialize-ZipHostWideFixture {
+    if ($root -match '[^\x20-\x7e]' -or $root.Length -ge 200) { throw 'ZIP host fixture root must be short ASCII.' }
+    $module = Join-Path (Split-Path -Parent $SalamanderExe) 'plugins\zip\zip.spl'
+    if (-not (Test-Path -LiteralPath $module -PathType Leaf)) { throw "Missing built ZIP plugin: $module" }
+    if (-not (Test-Path -LiteralPath $ZipHostSevenZip -PathType Leaf)) { throw 'Missing independent fixture tool.' }
+    $null = [IO.Directory]::CreateDirectory($destination)
+    $seed = [IO.Directory]::CreateDirectory((Join-Path $root 'zip-wide-input')).FullName
+    $reference = [IO.Directory]::CreateDirectory((Join-Path $root 'zip-wide-reference')).FullName
+    $leaf = 'payload-' + [char]0x6771 + [char]0x4EAC + [char]::ConvertFromUtf32(0x1F600) + '-e' + [char]0x0301 + '.txt'
+    $file = Join-Path $seed $leaf
+    [IO.File]::WriteAllText($file, ('OpenSalamander Unicode ZIP host 0123456789' * 4096), [Text.Encoding]::ASCII)
+    # Force the W panel even on systems using UTF-8 as ACP, without making
+    # the selected member or its copy dialog unnecessarily long.
+    $control = 'keep-' + ([string][char]0x6771 * 95) + [char]::ConvertFromUtf32(0x1F600) + '.txt'
+    $controlFile = Join-Path $seed $control
+    [IO.File]::WriteAllText($controlFile, 'unselected control', [Text.Encoding]::ASCII)
+    $controlHash = (Get-FileHash -LiteralPath $controlFile -Algorithm SHA256).Hash
+    $archive = Join-Path $source 'fixture.zip'
+    $encrypted = $ZipHostEncryption -eq 'UnicodeAes'
+    $password = 'SfxTest123'
+    $options = @('a','-tzip','-mm=Deflate','-mcu=on','-bd','-y')
+    if ($encrypted) { $options += @('-mem=AES256', "-p$password") }
+    $null = Invoke-ZipHostFixtureTool -Arguments ($options + @($archive,$control,$leaf)) -Directory $seed
+    $options = @('x','-bd','-y',"-o$reference")
+    if ($encrypted) { $options += "-p$password" }
+    $null = Invoke-ZipHostFixtureTool -Arguments ($options + @($archive)) -Directory $seed
+    $expected = @($control,$leaf)
+    $actual = @([IO.Directory]::EnumerateFileSystemEntries($reference) | ForEach-Object { [IO.Path]::GetFileName($_) })
+    Assert-True ((($actual | Sort-Object -CaseSensitive) -join [char]0) -ceq
+        (($expected | Sort-Object -CaseSensitive) -join [char]0)) 'Independent ZIP reference exact names'
+    $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
+    Assert-True ((Get-FileHash -LiteralPath (Join-Path $reference $leaf) -Algorithm SHA256).Hash -ceq $hash) 'Independent ZIP reference exact selected bytes'
+    Assert-True ((Get-FileHash -LiteralPath (Join-Path $reference $control) -Algorithm SHA256).Hash -ceq $controlHash) 'Independent ZIP reference exact control bytes'
+    [pscustomobject]@{
+        Archive = $archive; ArchiveHash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
+        Plugin = [IO.Path]::GetFullPath($module); Leaf = $leaf; PayloadHash = $hash
+        SourceFile = $file; Encrypted = $encrypted; Password = $password
+        Control = $control; ControlFile = $controlFile; ControlHash = $controlHash
+    }
+}
+
+function Test-ZipHostWideExtraction {
+    param([Parameter(Mandatory)]$Fixture)
+    Assert-True ((Read-PanelPath) -ceq $source) 'Unicode ZIP source panel'
+    Send-Keys '{TAB}'
+    Assert-True ((Read-PanelPath) -ceq $destination) 'Unicode ZIP destination panel'
+    Send-Keys '{TAB}'
+    Assert-True ((Read-PanelPath) -ceq $source) 'Unicode ZIP active source panel'
+    Send-Keys '{END}'
+    Assert-True ((Read-FocusedFullname) -ceq $Fixture.Archive) 'Exact ZIP fixture selected'
+    Send-Keys '{ENTER}'
+    Wait-Until {
+        if ($process.HasExited) { throw 'Host exited opening Unicode ZIP.' }
+        if (Get-TestDialog) { throw "Unicode ZIP open displayed a dialog: $(Get-TestDialog)" }
+        (Read-PanelPath).TrimEnd([char]92) -ceq $Fixture.Archive
+    } 'Unicode ZIP archive panel open'
+    $process.Refresh()
+    Assert-True (@($process.Modules | Where-Object {
+        [string]::Equals($_.FileName, $Fixture.Plugin, [StringComparison]::OrdinalIgnoreCase)
+    }).Count -eq 1) 'Exact ZIP SPL loaded in real host'
+    Send-Keys '{END}'
+    Assert-True ((Read-FocusedFilename) -ceq $Fixture.Leaf) 'Exact Unicode ZIP member selected'
+    Send-Keys '{UP}'
+    Assert-True ((Read-FocusedFilename) -ceq $Fixture.Control) 'Exact unselected long Unicode ZIP member'
+    Send-Keys '{DOWN}'
+    Assert-True ((Read-FocusedFilename) -ceq $Fixture.Leaf) 'Exact Unicode ZIP member reselected'
+    Assert-True (@(Get-ChildItem -LiteralPath $destination -Force).Count -eq 0) 'Fresh ZIP extraction destination'
+    [SalamanderGuiNative]::PostVerifiedLargeCopyCommand($mainWindowHandle, [uint32]$process.Id)
+    Wait-Until {
+        if ($process.HasExited) { throw 'Host exited before Unicode ZIP copy.' }
+        [ZipHostDialogs]::TryConfirm($mainWindowHandle, [uint32]$process.Id, $false, $destination, '', $Fixture.Leaf)
+    } 'Verified Unicode ZIP copy dialog'
+    if ($Fixture.Encrypted) {
+        Wait-Until {
+            if ($process.HasExited) { throw 'Host exited before Unicode ZIP password.' }
+            [ZipHostDialogs]::TryConfirm($mainWindowHandle, [uint32]$process.Id, $true, $destination, $Fixture.Password, $Fixture.Leaf)
+        } 'Verified Unicode ZIP password dialog'
+    }
+    $target = Join-Path $destination $Fixture.Leaf
+    Wait-Until {
+        if ($process.HasExited) { throw 'Host exited during Unicode ZIP extraction.' }
+        if (-not [SalamanderGuiNative]::IsWindowEnabled($mainWindowHandle)) { return $false }
+        if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { return $false }
+        try { (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -ceq $Fixture.PayloadHash }
+        catch [System.IO.IOException] { return $false }
+    } 'Exact Unicode ZIP output SHA-256' -TimeoutSecondsOverride 60
+    $actual = @(Get-ChildItem -LiteralPath $destination -Force | ForEach-Object Name)
+    Assert-True ($actual.Count -eq 1 -and $actual[0] -ceq $Fixture.Leaf) 'Only exact selected Unicode member published'
+    Assert-True ((Get-FileHash -LiteralPath $Fixture.Archive -Algorithm SHA256).Hash -ceq $Fixture.ArchiveHash) 'ZIP archive unchanged'
+    Assert-True ((Get-FileHash -LiteralPath $Fixture.SourceFile -Algorithm SHA256).Hash -ceq $Fixture.PayloadHash) 'Independent source unchanged'
+    Assert-True ((Get-FileHash -LiteralPath $Fixture.ControlFile -Algorithm SHA256).Hash -ceq $Fixture.ControlHash) 'Independent unselected control unchanged'
+    Write-Host "PASS: real ZIP Unicode panel and F5 extraction ($ZipHostEncryption), exact UTF-16 identity and SHA-256."
+}

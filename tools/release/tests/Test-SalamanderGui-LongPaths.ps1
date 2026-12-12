@@ -52,7 +52,7 @@ param(
     [switch]$ShortUnicodeDirectoryRenameOnly,
     [switch]$ShortUnicodeUnsafeOperationsOnly,
     [switch]$ShortOperationsOnly,
-    [ValidateSet('None','ZipCrypto')][string]$ZipHostEncryption,
+    [ValidateSet('None','ZipCrypto','Unicode','UnicodeAes')][string]$ZipHostEncryption,
     [string]$ZipHostSevenZip,
     [ValidateSet('Create','Add','Replace','Delete')][string]$ZipHostMutation,
     [ValidateSet('Extract','Cancel','LongPath','UnicodePath','UnicodeLongPath','UnicodeDirectory','OverwriteYes','OverwriteSkip','OverwriteCancel','UnicodeDirectoryMerge','UnicodeDirectoryOverwriteYes','UnicodeDirectoryOverwriteSkip','UnicodeDirectoryOverwriteCancel','UnicodeDirectoryOverwriteAll','UnicodeDirectoryOverwriteSkipAll','UnicodeDirectoryOverwriteLockedTarget','UnicodeDirectoryOverwriteAdsTarget','UnicodeDirectoryOverwriteAclPreflight','UnicodeDirectoryRecoveryRecord','ResolvedRecoveryStage','ResolvedRecoveryRecord','ResolvedRecoveryPrevious','ResolvedRecoveryActive','ResolvedRecoveryOriginal','ResolvedRecoveryUnrelated')][string]$SevenZipHostCase,
@@ -4870,6 +4870,7 @@ try {
             elseif ($SevenZipHostCase -clike 'ResolvedRecovery*') { $zipHostFixture = Initialize-SevenZipResolvedRecoveryFixture }
             else { $zipHostFixture = Initialize-SevenZipPathFixture }
         }
+        elseif ($ZipHostEncryption -in @('Unicode','UnicodeAes')) { $zipHostFixture = Initialize-ZipHostWideFixture }
         else { $zipHostFixture = Initialize-ZipHostFixture }
     }
     if ($ShortOperationsOnly) {
@@ -5682,6 +5683,7 @@ $temporary = $marker + '.tmp'
         elseif ($SevenZipHostCase -clike 'ResolvedRecovery*') { Test-SevenZipResolvedRecoveryHost -Fixture $zipHostFixture }
         elseif ($SevenZipHostCase -in @('OverwriteYes','OverwriteSkip','OverwriteCancel')) { Test-SevenZipOverwriteHost -Fixture $zipHostFixture }
         elseif ($SevenZipHostCase) { Test-SevenZipPathHost -Fixture $zipHostFixture }
+        elseif ($ZipHostEncryption -in @('Unicode','UnicodeAes')) { Test-ZipHostWideExtraction -Fixture $zipHostFixture }
         else { Test-ZipHostExtraction -Fixture $zipHostFixture }
         $passed = $true
         return

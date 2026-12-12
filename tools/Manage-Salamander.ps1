@@ -42,7 +42,7 @@ Open Salamander – Verwaltung für Visual Studio 2026
   manage.cmd --test-privileged  Separates Pflicht-Gate: Owner/Group und Audit-SACL (geeignetes Token erforderlich)
                             Vollständige Release-Abnahme benötigt beide Testbereiche.
   manage.cmd --test-zip-sfx  Store/Deflate, ohne/mit ZipCrypto, beide Buildvarianten (7-Zip, Windows-Desktop; Passwort automatisch)
-  manage.cmd --test-gui-zip-host  ZIP-Archivpanel und Deflate-Extraktion ohne/mit ZipCrypto (7-Zip, Windows-Desktop)
+  manage.cmd --test-gui-zip-host  ZIP-Archivpanel und Deflate-Extraktion: Legacy, ZipCrypto, Unicode, Unicode-AES (7-Zip, Windows-Desktop)
   manage.cmd --test-gui-zip-mutation  ZIP erstellen, hinzufügen, ersetzen, löschen (7-Zip, Windows-Desktop)
   manage.cmd --test-plugin-zip  Alle vorhandenen ZIP-SFX-/Host-/Mutationstests
   manage.cmd --test-plugin-7z  7-Zip-Host: Dateien und Verzeichnisse entpacken, Abbruch, Unicode, lange Archivpfade und Überschreibkollisionen (Yes/Skip/Cancel) (7-Zip, Windows-Desktop)
@@ -1300,7 +1300,7 @@ try {
                 if ($requestedSet.Contains('--test-gui-zip-host')) {
                     $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
                     $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
-                    foreach ($zipHostEncryption in @('None','ZipCrypto')) {
+                    foreach ($zipHostEncryption in @('None','ZipCrypto','Unicode','UnicodeAes')) {
                         Invoke-TestCase -Name "ZIP plugin host $guiMode Deflate $zipHostEncryption" -RequiresGuiSafety -Action {
                             $sevenZip = Find-Executable '7z.exe' @(
                                 (Join-Path ([Environment]::GetFolderPath('ProgramFiles')) '7-Zip\7z.exe'),

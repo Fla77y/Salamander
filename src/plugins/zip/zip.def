@@ -3,3 +3,5 @@ LIBRARY ZIP.SPL
 EXPORTS SalamanderPluginEntry
 EXPORTS SalamanderPluginGetReqVer
 EXPORTS SalamanderPluginQueryUnicodeArchiveListing
+EXPORTS SalamanderPluginQueryUnicodeArchivePanelListing
+EXPORTS SalamanderPluginQueryUnicodeArchiveExtraction

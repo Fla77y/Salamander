@@ -84,7 +84,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 
 ### [ ] UP-03 – Archive und externe/virtuelle Dateisysteme (**P0**, OFFEN)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [UP-03](abnahme-details/UP-03.md#up-03). ZIP-SPL-Baseline/Descriptor/ZIP64/ZipCrypto/AES Debug x64 GREEN auf 88c59639; additive AES-/ZIP64-/Descriptor-Kombinationsabnahme (78 Fälle) vorbereitet, Windows-Gegenlauf und Host-/Panelintegration offen. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-zip-aes-kombination).
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [UP-03](abnahme-details/UP-03.md#up-03). ZIP-SPL inkl. AES-Kombinationsmatrix Debug x64 GREEN auf cf2e4a71; produktive ZIP-W-Panel-/F5-Anbindung mit V3-Decline und Passwortdialog implementiert, echte Hostabnahme und Restparität offen. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-zip-host-anbindung).
 
 <a id="up-04"></a>
 
