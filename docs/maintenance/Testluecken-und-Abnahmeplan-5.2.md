@@ -84,7 +84,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 
 ### [ ] UP-03 – Archive und externe/virtuelle Dateisysteme (**P0**, OFFEN)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [UP-03](abnahme-details/UP-03.md#up-03). ZIP-SPL inkl. AES-Kombinationsmatrix Debug x64 GREEN auf cf2e4a71; produktive ZIP-W-Panel-/F5-Anbindung mit V3-Decline und Passwortdialog implementiert, echte Hostabnahme und Restparität offen. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-zip-host-anbindung).
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [UP-03](abnahme-details/UP-03.md#up-03). ZIP-SPL inkl. AES-Kombinationsmatrix Debug x64 GREEN auf cf2e4a71; produktive ZIP-W-Panel-/F5-Anbindung mit V3-Decline und Passwortdialog Debug x64 auf 87a5a929 4/4 GREEN; Release-Host und Restparität offen. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-zip-host-debug-green).
 
 <a id="up-04"></a>
 
@@ -270,7 +270,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 
 ### [ ] QA-03 – Wiederholbarkeit, GUI-Flakiness und Ressourcen (**P1**, TEILBELEGT)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [QA-03](abnahme-details/QA-03.md#qa-03). Volltest a67c3589 569/14/0; 14/14 Fokus-REDs gezielt GREEN auf 7c88f549. Registry-Snapshot 1/1 und Strukturprüfungen GREEN auf e2b5be2d; letzter regulärer Vorgänger Slot 130, konkrete Schreibursache und vollständige Testisolation offen; Sonderdiagnose auf Nutzerwunsch zurückgestellt; lesender Smoke und Runner-Verträge GREEN auf b250518a; tatsächliche Fallgrenzenbeobachtung offen. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-fokus-smoke-zip-abgleich). Environment/Find/Filter/Renamer im Volltest PASS.
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [QA-03](abnahme-details/QA-03.md#qa-03). Volltest a67c3589 569/14/0; 14/14 Fokus-REDs gezielt GREEN auf 7c88f549. Registry-Snapshot 1/1 und Strukturprüfungen GREEN auf e2b5be2d; letzter regulärer Vorgänger Slot 130, konkrete Schreibursache und vollständige Testisolation offen; Sonderdiagnose auf Nutzerwunsch zurückgestellt; lesender Smoke und Runner-Verträge GREEN auf b250518a; auf 87a5a929 acht reguläre Fokus-Snapshots konstant 1/0, zwei Clipboard-Retry-Warnungen ohne FAIL; Ursache/integrierte Stabilität offen. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-zip-host-debug-green). Environment/Find/Filter/Renamer im Volltest PASS.
 
 <a id="qa-04"></a>
 
