@@ -211,6 +211,9 @@ INT_PTR WINAPI PackDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
 INT_PTR CPackDialog::Proceed()
 {
     CALL_STACK_MESSAGE1("CPackDialog::Proceed()");
+    if (WideArchive)
+        return DialogBoxParamW(HLanguage, MAKEINTRESOURCEW(IDD_EXPACKOPTIONS),
+                               Parent, PackDlgProc, (LPARAM)this);
     return DialogBoxParam(HLanguage, MAKEINTRESOURCE(IDD_EXPACKOPTIONS),
                           Parent, PackDlgProc, (LPARAM)this);
 }
@@ -224,6 +227,10 @@ INT_PTR CPackDialog::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
     case WM_INITDIALOG:
         return OnInit(wParam, lParam);
     case WM_COMMAND:
+        if (WideArchive && (LOWORD(wParam) == IDC_MULTIVOL || LOWORD(wParam) == IDC_SEQNAME ||
+            LOWORD(wParam) == IDC_SELFEXTR || LOWORD(wParam) == IDC_ENCRYPT ||
+            LOWORD(wParam) == IDC_VOLSIZE || LOWORD(wParam) == IDC_ADVANCED))
+            return TRUE;
         switch (LOWORD(wParam))
         {
         case IDOK:
@@ -265,12 +272,15 @@ INT_PTR CPackDialog::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
         return TRUE;
 
     case WM_DESTROY:
-        SubClassStatic(IDC_ARCHIVE, false);
-        SubClassComboBox(IDC_VOLSIZE, false);
+        if (!WideArchive)
+        {
+            SubClassStatic(IDC_ARCHIVE, false);
+            SubClassComboBox(IDC_VOLSIZE, false);
+        }
         break;
 
     case WM_USER_SETVOLSIZE:
-        return SetVolSize(wParam, lParam);
+        return WideArchive ? TRUE : SetVolSize(wParam, lParam);
     }
     return FALSE;
 }
@@ -281,8 +291,11 @@ BOOL CPackDialog::OnInit(WPARAM wParam, LPARAM lParam)
     int i;
     char buf[MAX_VOL_STR + 4];
 
-    SubClassStatic(IDC_ARCHIVE, true);
-    SubClassComboBox(IDC_VOLSIZE, true);
+    if (!WideArchive)
+    {
+        SubClassStatic(IDC_ARCHIVE, true);
+        SubClassComboBox(IDC_VOLSIZE, true);
+    }
 
     if ((DecimalSeparatorLen = GetLocaleInfo(LOCALE_USER_DEFAULT, LOCALE_SDECIMAL, DecimalSeparator, 5)) == 0 ||
         DecimalSeparatorLen > 5)
@@ -542,6 +555,14 @@ BOOL CPackDialog::OnConfig(WORD wNotifyCode, WORD wID, HWND hwndCtl)
 BOOL CPackDialog::OnOK(WORD wNotifyCode, WORD wID, HWND hwndCtl)
 {
     CALL_STACK_MESSAGE3("CPackDialog::OnOK(0x%X, 0x%X, )", wNotifyCode, wID);
+    if (WideArchive && (SendDlgItemMessage(Dlg, IDC_MULTIVOL, BM_GETCHECK, 0, 0) != BST_UNCHECKED ||
+        SendDlgItemMessage(Dlg, IDC_SELFEXTR, BM_GETCHECK, 0, 0) != BST_UNCHECKED ||
+        SendDlgItemMessage(Dlg, IDC_ENCRYPT, BM_GETCHECK, 0, 0) != BST_UNCHECKED))
+    {
+        MessageBoxW(Dlg, L"Unicode creation currently supports ordinary unencrypted ZIP archives only.",
+                    L"ZIP", MB_OK | MB_ICONEXCLAMATION);
+        return TRUE;
+    }
     PackOptions->Action = PA_NORMAL;
     if (SendDlgItemMessage(Dlg, IDC_MULTIVOL, BM_GETCHECK, 0, 0) == BST_CHECKED)
     {
@@ -707,6 +728,24 @@ BOOL CPackDialog::OnOK(WORD wNotifyCode, WORD wID, HWND hwndCtl)
 void CPackDialog::ResetControls()
 {
     CALL_STACK_MESSAGE1("CPackDialog::ResetControls()");
+    if (WideArchive)
+    {
+        SetWindowText(Dlg, LoadStr(IDS_CREAETARCH));
+        if (!SetDlgItemTextW(Dlg, IDC_ARCHIVE, WideArchive))
+        {
+            EndDialog(Dlg, IDCANCEL);
+            return;
+        }
+        const int unsupported[] = {IDC_MULTIVOL, IDC_SEQNAME, IDC_SELFEXTR, IDC_ADVANCED,
+            IDC_ENCRYPT, IDC_VOLSIZE, IDC_UNITS, IDC_PASSWORD1, IDC_PASSWORD2,
+            IDC_ENC_ZIP20, IDC_ENC_AES128, IDC_ENC_AES256};
+        for (int id : unsupported)
+            EnableWindow(GetDlgItem(Dlg, id), FALSE);
+        const int checks[] = {IDC_MULTIVOL, IDC_SEQNAME, IDC_SELFEXTR, IDC_ENCRYPT};
+        for (int id : checks)
+            SendDlgItemMessage(Dlg, id, BM_SETCHECK, BST_UNCHECKED, 0);
+        return;
+    }
     char archive[MAX_PATH + 4]; // leave room so the self-extractor suffix does not overflow the buffer
 
     if (PackOptions->Action & PA_MULTIVOL)

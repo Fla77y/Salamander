@@ -3,6 +3,11 @@
 
 #pragma once
 
+// Encode one exact native source into an exclusively owned empty ZIP stage.
+// Both handles are borrowed; source position may change. No publication here.
+DWORD WriteWideZipMember(HANDLE source, HANDLE writer, const WCHAR* member,
+    int level, bool timeToNewest, CSalamanderForOperationsAbstract* operations);
+
 //action flags
 
 #define AF_ADD 0       //add file and delete it if moving files to zip

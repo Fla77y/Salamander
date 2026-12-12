@@ -1458,6 +1458,7 @@ public:
     BOOL MakeFileList(HANDLE hFile);
 
     void Pack(CFilesWindow* target, int pluginIndex = -1, const char* pluginName = NULL, int delFilesAfterPacking = 0);
+    void PackUnicodeFile(CFilesWindow* target, int pluginIndex, int delFilesAfterPacking);
     void Unpack(CFilesWindow* target, int pluginIndex = -1, const char* pluginName = NULL, const char* unpackMask = NULL);
 
     void CalculateOccupiedZIPSpace(int countSizeMode = 0);

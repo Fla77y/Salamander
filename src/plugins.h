@@ -2674,6 +2674,8 @@ public:
                                       DWORD& publishedCount, DWORD& cleanupError,
                                       DWORD& skippedCount, const char*& failureDetail);
 
+    DWORD TryCreateArchiveW(CFilesWindow* panel, const WCHAR* archivePath,
+        HANDLE source, const WCHAR* memberName);
     bool SupportsUnicodeArchiveDeletionW() const;
     DWORD TryDeleteArchivePanelRowsW(CSalamanderForOperationsAbstract* operations,
         const CUnicodeArchivePanelTree& tree, std::size_t directory,

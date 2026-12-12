@@ -14,6 +14,12 @@
 #include "zip.h"
 #include "pack.h"
 #include "common/win32_unicode_panel_name.h"
+#include "common/utf16_disk_path.h"
+// Pin the native directory chain before opening the exact selected file.
+#pragma push_macro("new")
+#undef new
+#include "plugins/7zip/mutation_parents.h"
+#pragma pop_macro("new")
 
 //
 // ****************************************************************************
@@ -1598,11 +1604,262 @@ const char* WINAPI PanelEnumDiskSelection(HWND parent, int enumFiles, const char
     }
 }
 
+// The original disk-panel row allocation supplies the exact W leaf.
+// Keep the original file open through both modal dialogs and publication;
+// do not feed a compatibility alias to PanelEnumDiskSelection.
+void CFilesWindow::PackUnicodeFile(CFilesWindow* target, int pluginIndex, int delFilesAfterPacking)
+{
+    BeginStopRefresh();
+    DWORD error = ERROR_INVALID_DATA;
+    std::wstring published;
+    try
+    {
+        error = [&]() -> DWORD {
+            if (delFilesAfterPacking == 1 || GetSelCount() > 1)
+                return ERROR_NOT_SUPPORTED;
+            const int selectedCount = GetSelCount();
+            int index = GetCaretIndex();
+            if (selectedCount == 1 && GetSelItems(1, &index) != 1)
+                return ERROR_INVALID_DATA;
+            if (index < Dirs->Count || index >= Dirs->Count + Files->Count)
+                return ERROR_NOT_SUPPORTED;
+            const CFileData& row = Files->At(index - Dirs->Count);
+            if (row.Attr & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))
+                return ERROR_NOT_SUPPORTED;
+            std::wstring member;
+            if (!UnicodeDiskNames.TryGetRow(row.Name, member))
+                return ERROR_INVALID_DATA;
+
+            const std::wstring directory = GetDiskPathW();
+            Salamander::Utf16PathError validation;
+            Salamander::Utf16DiskPath parent, source;
+            Salamander::Utf16FileName leaf;
+            if (!Salamander::Utf16DiskPath::TryCreateAbsolute(
+                    std::u16string(directory.begin(), directory.end()), parent, validation) ||
+                !Salamander::Utf16FileName::TryCreate(
+                    std::u16string(member.begin(), member.end()), leaf, validation) ||
+                !parent.TryAppend(leaf, source, validation))
+                return ERROR_INVALID_NAME;
+            const std::wstring sourcePath(source.Value().begin(), source.Value().end());
+            std::wstring extended;
+            DWORD result = ERROR_SUCCESS;
+            if (!Salamander::TryMakeExtendedLengthPath(sourcePath.c_str(), extended, result))
+                return result;
+
+            Salamander::ArchiveMutationParentPins sourceParents;
+            result = sourceParents.Open(extended);
+            if (result != ERROR_SUCCESS)
+                return result;
+            // Do not reopen a different case spelling or a DOS alias.
+            WIN32_FIND_DATAW found{};
+            HANDLE find = FindFirstFileW(extended.c_str(), &found);
+            if (find == INVALID_HANDLE_VALUE)
+                return GetLastError();
+            FindClose(find);
+            if (member != found.cFileName ||
+                (found.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)))
+                return ERROR_INVALID_DATA;
+
+            struct SourceHandle
+            {
+                HANDLE Value;
+                ~SourceHandle() { if (Value != INVALID_HANDLE_VALUE) CloseHandle(Value); }
+            } input{CreateFileW(extended.c_str(), GENERIC_READ, FILE_SHARE_READ,
+                nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_SEQUENTIAL_SCAN, nullptr)};
+            if (input.Value == INVALID_HANDLE_VALUE)
+                return GetLastError();
+            BY_HANDLE_FILE_INFORMATION info{};
+            if (!GetFileInformationByHandle(input.Value, &info))
+                return GetLastError();
+            if (GetFileType(input.Value) != FILE_TYPE_DISK ||
+                (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) ||
+                ((static_cast<ULONGLONG>(info.nFileSizeHigh) << 32) | info.nFileSizeLow) != row.Size.Value ||
+                CompareFileTime(&info.ftLastWriteTime, &row.LastWrite) != 0)
+                return ERROR_INVALID_DATA;
+
+            if (pluginIndex != -1)
+            {
+                int i = 0;
+                for (; i < PackerConfig.GetPackersCount(); ++i)
+                    if (PackerConfig.GetPackerType(i) == -pluginIndex - 1)
+                    {
+                        PackerConfig.SetPreferedPacker(i);
+                        break;
+                    }
+                if (i == PackerConfig.GetPackersCount())
+                    return ERROR_NOT_SUPPORTED;
+            }
+            if (PackerConfig.GetPreferedPacker() == -1)
+                PackerConfig.SetPreferedPacker(0);
+            const int preferred = PackerConfig.GetPreferedPacker();
+            if (preferred < 0 || preferred >= PackerConfig.GetPackersCount())
+                return ERROR_NOT_SUPPORTED;
+            std::wstring extension;
+            if (!Salamander::TryGetUnicodePanelDirectory(PackerConfig.GetPackerExt(preferred), extension))
+                return ERROR_INVALID_NAME;
+
+            // Preserve the existing localized Pack subject template.
+            char subject[MAX_PATH + 100];
+            sprintf(subject, LoadStr(IDS_PACKTOARCHIVE), LoadStr(IDS_QUESTION_FILE));
+            CTruncatedString text;
+            std::wstring wideSubject;
+            if (!text.Set(subject, "\x01") ||
+                !Salamander::TryGetUnicodePanelDirectory(text.Get(), wideSubject))
+                return ERROR_INVALID_DATA;
+            const auto marker = wideSubject.find(L'\x01');
+            if (marker == std::wstring::npos || wideSubject.find(L'\x01', marker + 1) != std::wstring::npos)
+                return ERROR_INVALID_DATA;
+            wideSubject.replace(marker, 1, member);
+
+            std::wstring suggestion = member;
+            if (selectedCount == 0)
+            {
+                const auto dot = suggestion.find_last_of(L'.');
+                if (dot != std::wstring::npos)
+                    suggestion.resize(dot);
+            }
+            else
+            {
+                suggestion = directory;
+                while (!suggestion.empty() && suggestion.back() == L'\\')
+                    suggestion.pop_back();
+                const auto slash = suggestion.find_last_of(L'\\');
+                if (slash != std::wstring::npos)
+                    suggestion.erase(0, slash + 1);
+            }
+            if (suggestion.empty() || suggestion.find(L':') != std::wstring::npos)
+                if (!Salamander::TryGetUnicodePanelDirectory(LoadStr(IDS_NEW_ARCHIVE), suggestion))
+                    return ERROR_INVALID_NAME;
+            // IDS_NEW_ARCHIVE may already include the trailing dot.
+            if (suggestion.back() != L'.')
+                suggestion += L'.';
+            suggestion += extension;
+            std::wstring path = suggestion, alternate = suggestion;
+            if (target && target->Is(ptDisk))
+            {
+                std::wstring other = target->GetDiskPathW();
+                if (!other.empty() && other.back() != L'\\')
+                    other += L'\\';
+                other += suggestion;
+                if (Configuration.UseAnotherPanelForPack)
+                    path = other;
+                else
+                    alternate = other;
+            }
+            PackerConfig.Move = FALSE; // W create is copy-only
+            CPackDialog dlg(HWindow, path, alternate, wideSubject, &PackerConfig);
+            if (!Configuration.QuickRenameSelectAll)
+            {
+                const auto dot = path.find_last_of(L'.');
+                if (dot != std::wstring::npos)
+                    dlg.SetSelectionEnd(static_cast<int>(dot));
+            }
+            if (dlg.Execute() != IDOK)
+                return ERROR_CANCELLED;
+
+            const int chosen = PackerConfig.GetPreferedPacker();
+            if (chosen < 0 || chosen >= PackerConfig.GetPackersCount() ||
+                PackerConfig.Move || PackerConfig.GetPackerType(chosen) >= 0)
+                return ERROR_NOT_SUPPORTED;
+            auto* plugin = Plugins.Get(-PackerConfig.GetPackerType(chosen) - 1);
+            if (!plugin || !plugin->SupportCustomPack)
+                return ERROR_NOT_SUPPORTED;
+            if (!sourceParents.StillOrdinary() || directory != GetDiskPathW())
+                return ERROR_INVALID_DATA;
+            if (path.empty())
+                return ERROR_INVALID_NAME;
+            // Relative paths are rooted in the original source panel, not
+            // the process CWD. Reject ambiguous drive-relative/root-relative
+            // forms and dot segments through the shared native validator.
+            const bool absolute = (path.size() >= 3 && path[1] == L':' && path[2] == L'\\') ||
+                                  path.compare(0, 2, L"\\\\") == 0;
+            if (!absolute)
+            {
+                if (path.front() == L'\\' || path.find(L':') != std::wstring::npos)
+                    return ERROR_INVALID_NAME;
+                path = directory + (directory.back() == L'\\' ? L"" : L"\\") + path;
+            }
+            Salamander::Utf16DiskPath destination;
+            if (path.back() == L'\\' ||
+                !Salamander::Utf16DiskPath::TryCreateAbsolute(
+                    std::u16string(path.begin(), path.end()), destination, validation))
+                return ERROR_INVALID_NAME;
+
+            result = plugin->TryCreateArchiveW(this, path.c_str(), input.Value, member.c_str());
+            if (result == ERROR_SUCCESS)
+            {
+                published.swap(path);
+                SetSel(FALSE, -1, TRUE);
+                PostMessage(HWindow, WM_USER_SELCHANGED, 0, 0);
+            }
+            return result;
+        }();
+    }
+    catch (const std::bad_alloc&) { error = ERROR_NOT_ENOUGH_MEMORY; }
+    catch (...) { error = ERROR_INVALID_DATA; }
+    EndStopRefresh();
+    if (error == ERROR_SUCCESS)
+    {
+        const auto slash = published.find_last_of(L'\\');
+        if (slash != std::wstring::npos)
+        {
+            try
+            {
+                const std::wstring parent = published.substr(0, slash == 2 ? 3 : slash);
+                std::string legacy;
+                if (Salamander::TryMakeExactAnsiPanelPath(parent, legacy) && legacy.size() < MAX_PATH)
+                    MainWindow->PostChangeOnPathNotification(legacy.c_str(), FALSE);
+                else
+                {
+                    if (GetDiskPathW() == parent)
+                        MainWindow->PostChangeOnPathNotification(GetPath(), FALSE);
+                    if (target && target->Is(ptDisk) && target->GetDiskPathW() == parent)
+                        MainWindow->PostChangeOnPathNotification(target->GetPath(), FALSE);
+                }
+            }
+            catch (...) { /* Publication succeeded; notification is best effort. */ }
+        }
+    }
+    else if (error != ERROR_CANCELLED)
+        SalMessageBox(HWindow, GetErrorText(error), LoadStr(IDS_PACKTITLE), MB_OK | MB_ICONEXCLAMATION);
+}
+
 void CFilesWindow::Pack(CFilesWindow* target, int pluginIndex, const char* pluginName, int delFilesAfterPacking)
 {
     CALL_STACK_MESSAGE4("CFilesWindow::Pack(, %d, %s, %d)", pluginIndex, pluginName, delFilesAfterPacking);
     if (Files->Count + Dirs->Count == 0)
         return;
+
+    if (Is(ptDisk))
+    {
+        bool needsWide = HasUnsupportedLegacyPluginSelection() ||
+            (target && target->Is(ptDisk) && (target->HasLongDiskPath() ||
+             !Salamander::IsExactAnsiName(target->GetPath(), target->GetDiskPathW().c_str())));
+        // UTF-8 ACP does not make the legacy ZIP OEM writer UTF-8-aware.
+        if (!needsWide && GetACP() == CP_UTF8)
+        {
+            const int count = GetSelCount();
+            for (int i = 0; i < Dirs->Count + Files->Count; ++i)
+            {
+                if (!(count ? GetSel(i) != FALSE : i == GetCaretIndex()))
+                    continue;
+                const CFileData& item = i < Dirs->Count ? Dirs->At(i) : Files->At(i - Dirs->Count);
+                for (const unsigned char* p = reinterpret_cast<const unsigned char*>(item.Name); *p; ++p)
+                    if (*p >= 0x80)
+                    {
+                        needsWide = true;
+                        break;
+                    }
+                if (needsWide)
+                    break;
+            }
+        }
+        if (needsWide)
+        {
+            PackUnicodeFile(target, pluginIndex, delFilesAfterPacking);
+            return; // never retry a W failure via the legacy packer
+        }
+    }
 
     // restore DefaultDir
     MainWindow->UpdateDefaultDir(MainWindow->GetActivePanel() == this);

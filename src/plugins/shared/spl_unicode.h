@@ -413,6 +413,39 @@ inline bool NegotiateUnicodeArchiveExtractionV1(QueryUnicodeArchiveExtraction qu
     return true;
 }
 
+// Optional new-archive creation. The host resolves the selected native
+// disk row, opens its ordinary file with read-only sharing and retains the
+// handle across this synchronous call. The plugin borrows (never closes)
+// that handle, and may seek/read it. memberName is an exact UTF-16 leaf,
+// archivePath a validated absolute UTF-16 disk path. Never overwrite an
+// existing archive or remove the source. FALSE is not commit success.
+constexpr DWORD UnicodeArchiveCreationVersion1 = 1;
+constexpr char UnicodeArchiveCreationExportName[] = "SalamanderPluginQueryUnicodeArchiveCreation";
+#pragma pack(push, 4)
+struct UnicodeArchiveCreationV1
+{
+    DWORD Size;
+    DWORD Version;
+    BOOL (WINAPI* CreateArchiveW)(CSalamanderForOperationsAbstract* operations,
+        const WCHAR* archivePath, HANDLE source, const WCHAR* memberName);
+};
+#pragma pack(pop)
+using QueryUnicodeArchiveCreation = BOOL (WINAPI*)(DWORD, DWORD, UnicodeArchiveCreationV1*);
+inline bool NegotiateUnicodeArchiveCreationV1(QueryUnicodeArchiveCreation query,
+                                               UnicodeArchiveCreationV1& output)
+{
+    output = {};
+    if (!query)
+        return false;
+    UnicodeArchiveCreationV1 candidate{};
+    if (!query(UnicodeArchiveCreationVersion1, static_cast<DWORD>(sizeof(candidate)), &candidate) ||
+        candidate.Size != sizeof(candidate) || candidate.Version != UnicodeArchiveCreationVersion1 ||
+        !candidate.CreateArchiveW)
+        return false;
+    output = candidate;
+    return true;
+}
+
 // Optional W mutation contract, independent of all legacy vtables.
 // The host supplies the complete live panel snapshot and exact selected
 // indices, with the original plugin-owned panel interface. The plugin must

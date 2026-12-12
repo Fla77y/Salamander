@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <climits>
 #include "zip_utf8.h"
+#include "../../common/utf16_disk_path.h"
 // Reuse the already hardened handle-based archive transaction, including
 // metadata, named streams, security and persistent recovery records.
 #pragma push_macro("new")
@@ -446,6 +447,119 @@ struct ZipMutationHandle
     HANDLE Release() { HANDLE result = Value; Value = INVALID_HANDLE_VALUE; return result; }
 };
 
+DWORD CreateZipFile(CSalamanderForOperationsAbstract* operations, const WCHAR* path,
+    HANDLE source, const WCHAR* member)
+{
+    if (!operations || !path || !*path || source == INVALID_HANDLE_VALUE || !member || !*member)
+        return ERROR_INVALID_PARAMETER;
+    const std::wstring destination(path);
+    Salamander::Utf16PathError validation;
+    Salamander::Utf16DiskPath checked;
+    if (destination.back() == L'\\' || !Salamander::Utf16DiskPath::TryCreateAbsolute(
+            std::u16string(destination.begin(), destination.end()), checked, validation))
+        return ERROR_INVALID_NAME;
+    std::wstring extended;
+    DWORD error = ERROR_SUCCESS;
+    if (!Salamander::TryMakeExtendedLengthPath(path, extended, error))
+        return error;
+
+    Salamander::ArchiveMutationParentPins parents;
+    error = parents.Open(extended);
+    if (error != ERROR_SUCCESS)
+        return error;
+    auto requireAbsent = [&]() -> DWORD {
+        if (GetFileAttributesW(extended.c_str()) != INVALID_FILE_ATTRIBUTES)
+            return ERROR_ALREADY_EXISTS;
+        const DWORD lookup = GetLastError();
+        return lookup == ERROR_FILE_NOT_FOUND ? ERROR_SUCCESS : lookup;
+    };
+    error = requireAbsent();
+    if (error != ERROR_SUCCESS)
+        return error;
+
+    // Use the existing ZIP options resource and compression configuration.
+    // Extended modes not implemented by this new writer are unavailable,
+    // never silently converted into a different archive type.
+    CConfiguration configuration = ::Config;
+    CExtendedOptions options;
+    if (configuration.ShowExOptions)
+    {
+        CPackDialog dialog(SalamanderGeneral->GetMainWindowHWND(), nullptr,
+            &configuration, &options, "", PD_NEWARCHIVE, path);
+        if (dialog.Proceed() != IDOK)
+            return ERROR_CANCELLED;
+        ::Config = configuration;
+    }
+    if (options.Action != PA_NORMAL || options.Encrypt || !parents.StillOrdinary())
+        return ERROR_NOT_SUPPORTED;
+    error = requireAbsent();
+    if (error != ERROR_SUCCESS)
+        return error;
+
+    operations->OpenProgressDialog(LoadStr(IDS_CREAETARCH), FALSE, nullptr, FALSE);
+    struct ProgressClose
+    {
+        CSalamanderForOperationsAbstract* Operations;
+        ~ProgressClose() { Operations->CloseProgressDialog(); }
+    } progress{operations};
+    if (!operations->ProgressGetHWND())
+        return ERROR_GEN_FAILURE;
+    Salamander::ArchiveMutationStage stage;
+    error = stage.CreateForTarget(path);
+    if (error != ERROR_SUCCESS)
+        return error;
+    try
+    {
+        ZipMutationHandle writer;
+        error = stage.DuplicateForWriter(writer.Value);
+        if (error == ERROR_SUCCESS)
+            error = WriteWideZipMember(source, writer.Value, member,
+                configuration.Level, configuration.TimeToNewestFile, operations);
+    }
+    catch (const std::bad_alloc&) { error = ERROR_NOT_ENOUGH_MEMORY; }
+    catch (...) { error = ERROR_INVALID_DATA; }
+    if (error == ERROR_SUCCESS && !parents.StillOrdinary())
+        error = ERROR_ACCESS_DENIED;
+    if (error == ERROR_SUCCESS && !operations->ProgressAddSize(0, TRUE))
+        error = ERROR_CANCELLED;
+    if (error != ERROR_SUCCESS)
+    {
+        const DWORD cleanup = stage.Close();
+        return cleanup == ERROR_SUCCESS ? error : cleanup;
+    }
+    // Once staging is complete, preserve it on flush/publication failure.
+    // No overwrite, no source deletion and no legacy retry.
+    operations->ProgressEnableCancel(FALSE);
+    error = stage.Complete();
+    if (error == ERROR_SUCCESS)
+        error = stage.Publish(path, false);
+    const DWORD cleanup = stage.Close();
+    if (error == ERROR_SUCCESS)
+        error = cleanup;
+    if (error != ERROR_SUCCESS)
+    {
+        std::wstring message = L"ZIP creation or publication failed.\n\nArchive: ";
+        message += path;
+        message += L"\nStaging name (may already have been published): ";
+        message += stage.Path();
+        message += L"\n\nDo not overwrite or delete either file by name alone.\nError: ";
+        message += std::to_wstring(error);
+        MessageBoxW(operations->ProgressGetHWND(), message.c_str(), L"ZIP", MB_OK | MB_ICONEXCLAMATION);
+    }
+    return error;
+}
+
+BOOL WINAPI CreateZipFileW(CSalamanderForOperationsAbstract* operations, const WCHAR* path,
+    HANDLE source, const WCHAR* member)
+{
+    DWORD error;
+    try { error = CreateZipFile(operations, path, source, member); }
+    catch (const std::bad_alloc&) { error = ERROR_NOT_ENOUGH_MEMORY; }
+    catch (...) { error = ERROR_INVALID_DATA; }
+    SetLastError(error);
+    return error == ERROR_SUCCESS;
+}
+
 DWORD DeleteZipMembers(CSalamanderForOperationsAbstract* operations, const WCHAR* path,
     CPluginDataInterfaceAbstract* panelData, const SalamanderSdk::UnicodeArchiveMemberV1* snapshot,
     DWORD memberCount, const DWORD* selected, DWORD selectedCount)
@@ -572,6 +686,16 @@ extern "C" BOOL WINAPI SalamanderPluginQueryUnicodeArchiveDeletion(
         capacity < sizeof(SalamanderSdk::UnicodeArchiveDeletionV1))
         return FALSE;
     *output = {static_cast<DWORD>(sizeof(*output)), version, DeleteZipMembersW};
+    return TRUE;
+}
+
+extern "C" BOOL WINAPI SalamanderPluginQueryUnicodeArchiveCreation(
+    DWORD version, DWORD capacity, SalamanderSdk::UnicodeArchiveCreationV1* output)
+{
+    if (!output || version != SalamanderSdk::UnicodeArchiveCreationVersion1 ||
+        capacity < sizeof(SalamanderSdk::UnicodeArchiveCreationV1))
+        return FALSE;
+    *output = {static_cast<DWORD>(sizeof(*output)), version, CreateZipFileW};
     return TRUE;
 }
 

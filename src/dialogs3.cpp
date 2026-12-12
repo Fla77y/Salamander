@@ -1773,6 +1773,56 @@ CPackDialog::CPackDialog(HWND parent, char* path, const char* pathAlt,
     SelectionEnd = -1;
 }
 
+CPackDialog::CPackDialog(HWND parent, std::wstring& path, const std::wstring& pathAlt,
+                         const std::wstring& subject, CPackerConfig* config)
+    : CCommonDialog(HLanguage, IDD_PACK, IDD_PACK, parent)
+{
+    Subject = nullptr;
+    Path = nullptr;
+    PathAlt = nullptr;
+    PackerConfig = config;
+    SelectionEnd = -1;
+    WidePath = &path;
+    WidePathAlt = &pathAlt;
+    WideSubject = &subject;
+    UnicodeWnd = TRUE;
+}
+
+namespace
+{
+bool ReadWidePackPath(HWND combo, std::wstring& value)
+{
+    const int length = GetWindowTextLengthW(combo);
+    if (length <= 0 || length >= 32767)
+        return false;
+    std::wstring buffer(static_cast<std::size_t>(length) + 1, L'\0');
+    if (GetWindowTextW(combo, buffer.data(), length + 1) != length)
+        return false;
+    buffer.resize(length);
+    value.swap(buffer);
+    return true;
+}
+
+void ChangeWidePackExtension(std::wstring& name, const char* ansiExtension, bool replace)
+{
+    std::wstring extension;
+    if (!Salamander::TryGetUnicodePanelDirectory(ansiExtension, extension))
+        return;
+    const auto slash = name.find_last_of(L'\\');
+    const auto dot = name.find_last_of(L'.');
+    if (dot != std::wstring::npos && (slash == std::wstring::npos || dot > slash))
+    {
+        if (replace)
+            name.replace(dot + 1, std::wstring::npos, extension);
+    }
+    else if (!name.empty() && name.back() != L'\\')
+    {
+        name += L'.';
+        name += extension;
+    }
+}
+}
+
 void CPackDialog::SetSelectionEnd(int selectionEnd)
 {
     SelectionEnd = selectionEnd;
@@ -1798,10 +1848,10 @@ void CPackDialog::Transfer(CTransferInfo& ti)
             i = (int)SendMessage(combo, CB_GETCURSEL, 0, 0);
             if (i != CB_ERR)
             {
-                BOOL supMove = TRUE;
+                BOOL supMove = WidePath == nullptr;
                 if (PackerConfig->GetPackerType(i) == CUSTOMPACKER_EXTERNAL)
                 {
-                    supMove = PackerConfig->GetPackerSupMove(i);
+                    supMove = !WidePath && PackerConfig->GetPackerSupMove(i);
                 }
                 EnableWindow(GetDlgItem(HWindow, IDC_MOVEFILES), supMove);
             }
@@ -1814,6 +1864,45 @@ void CPackDialog::Transfer(CTransferInfo& ti)
             else
                 PackerConfig->SetPreferedPacker(-1);
         }
+    }
+
+    if (WidePath)
+    {
+        try
+        {
+            if (!ti.GetControl(combo, IDE_PATH))
+                return;
+            if (ti.Type == ttDataToWindow)
+            {
+                SendMessageW(combo, CB_LIMITTEXT, 32766, 0);
+                if (SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(WidePath->c_str())) < 0 ||
+                    (*WidePath != *WidePathAlt &&
+                     SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(WidePathAlt->c_str())) < 0))
+                {
+                    ti.ErrorOn(IDE_PATH);
+                    return;
+                }
+                SendMessageW(combo, CB_SETCURSEL, 0, 0);
+                PackerConfig->Move = FALSE;
+                EnableWindow(GetDlgItem(HWindow, IDC_MOVEFILES), FALSE);
+            }
+            else
+            {
+                std::wstring value;
+                if (!ReadWidePackPath(combo, value))
+                {
+                    ti.ErrorOn(IDE_PATH);
+                    return;
+                }
+                const int selected = PackerConfig->GetPreferedPacker();
+                if (selected >= 0)
+                    ChangeWidePackExtension(value, PackerConfig->GetPackerExt(selected), false);
+                WidePath->swap(value);
+                PackerConfig->Move = FALSE;
+            }
+        }
+        catch (...) { ti.ErrorOn(IDE_PATH); }
+        return;
     }
 
     if (ti.Type == ttDataToWindow)
@@ -1905,10 +1994,19 @@ CPackDialog::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
     {
     case WM_INITDIALOG:
     {
-        InstallWordBreakProc(GetDlgItem(HWindow, IDE_PATH)); // install WordBreakProc into the editline
+        if (!WidePath)
+            InstallWordBreakProc(GetDlgItem(HWindow, IDE_PATH)); // legacy ANSI editline
 
         HWND hSubject = GetDlgItem(HWindow, IDS_SUBJECT);
-        if (Subject->TruncateText(hSubject))
+        if (WideSubject)
+        {
+            if (!SetWindowTextW(hSubject, WideSubject->c_str()))
+            {
+                EndDialog(HWindow, IDCANCEL);
+                return TRUE;
+            }
+        }
+        else if (Subject->TruncateText(hSubject))
             SetWindowText(hSubject, Subject->Get());
 
         INT_PTR ret = CCommonDialog::DialogProc(uMsg, wParam, lParam);
@@ -1924,6 +2022,40 @@ CPackDialog::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
             int i = (int)SendMessage((HWND)lParam, CB_GETCURSEL, 0, 0);
             if (i != CB_ERR)
             {
+                if (WidePath)
+                {
+                    try
+                    {
+                        HWND combo = GetDlgItem(HWindow, IDE_PATH);
+                        const int current = static_cast<int>(SendMessageW(combo, CB_GETCURSEL, 0, 0));
+                        std::wstring typed, first = *WidePath, second = *WidePathAlt;
+                        if (current == CB_ERR)
+                            ReadWidePackPath(combo, typed);
+                        const char* ext = PackerConfig->GetPackerExt(i);
+                        ChangeWidePackExtension(first, ext, true);
+                        ChangeWidePackExtension(second, ext, true);
+                        ChangeWidePackExtension(typed, ext, true);
+                        SendMessageW(combo, CB_RESETCONTENT, 0, 0);
+                        if (SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(first.c_str())) < 0 ||
+                            (*WidePath != *WidePathAlt &&
+                             SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(second.c_str())) < 0))
+                        {
+                            EndDialog(HWindow, IDCANCEL);
+                            return TRUE;
+                        }
+                        if (current == CB_ERR)
+                            SetWindowTextW(combo, typed.c_str());
+                        else
+                            SendMessageW(combo, CB_SETCURSEL, current, 0);
+                        EnableWindow(GetDlgItem(HWindow, IDC_MOVEFILES), FALSE);
+                    }
+                    catch (...)
+                    {
+                        EndDialog(HWindow, IDCANCEL);
+                        return TRUE;
+                    }
+                    return TRUE;
+                }
                 // swap extensions
                 char name[MAX_PATH];
                 char name2[MAX_PATH];
@@ -1960,10 +2092,10 @@ CPackDialog::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
                         SetWindowText(GetDlgItem(HWindow, IDE_PATH), name2);
                 }
 
-                BOOL supMove = TRUE;
+                BOOL supMove = WidePath == nullptr;
                 if (PackerConfig->GetPackerType(i) == CUSTOMPACKER_EXTERNAL)
                 {
-                    supMove = PackerConfig->GetPackerSupMove(i);
+                    supMove = !WidePath && PackerConfig->GetPackerSupMove(i);
                 }
                 EnableWindow(GetDlgItem(HWindow, IDC_MOVEFILES), supMove);
             }

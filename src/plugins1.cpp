@@ -4391,6 +4391,46 @@ DWORD CPluginData::TryExtractArchivePanelRowsW(CSalamanderForOperationsAbstract*
                                       targetDirectory, publishedCount, cleanupError, skippedCount, failureDetail);
 }
 
+DWORD CPluginData::TryCreateArchiveW(CFilesWindow* panel, const WCHAR* archivePath,
+    HANDLE source, const WCHAR* memberName)
+{
+    if (!panel || !archivePath || !*archivePath || source == INVALID_HANDLE_VALUE ||
+        !memberName || !*memberName || !SupportCustomPack)
+        return ERROR_INVALID_PARAMETER;
+    if (!InitDLL(MainWindow->HWindow))
+        return ERROR_DLL_INIT_FAILED;
+    if (!PluginIfaceForArchiver.NotEmpty())
+        return ERROR_NOT_SUPPORTED;
+
+    DWORD error = ERROR_REVISION_MISMATCH;
+    EnterPlugin();
+    try
+    {
+        const auto query = reinterpret_cast<SalamanderSdk::QueryUnicodeArchiveCreation>(
+            GetProcAddress(DLL, SalamanderSdk::UnicodeArchiveCreationExportName));
+        SalamanderSdk::UnicodeArchiveCreationV1 extension{};
+        if (!query)
+            error = ERROR_NOT_SUPPORTED;
+        else if (SalamanderSdk::NegotiateUnicodeArchiveCreationV1(query, extension))
+        {
+            CSalamanderForOperations operations(panel);
+            SetLastError(ERROR_SUCCESS);
+            if (extension.CreateArchiveW(&operations, archivePath, source, memberName))
+                error = ERROR_SUCCESS;
+            else
+            {
+                error = GetLastError();
+                if (error == ERROR_SUCCESS)
+                    error = ERROR_GEN_FAILURE;
+            }
+        }
+    }
+    catch (const std::bad_alloc&) { error = ERROR_NOT_ENOUGH_MEMORY; }
+    catch (...) { error = ERROR_INVALID_DATA; }
+    LeavePlugin();
+    return error;
+}
+
 bool CPluginData::SupportsUnicodeArchiveDeletionW() const
 {
     return SupportPanelEdit && DLL &&

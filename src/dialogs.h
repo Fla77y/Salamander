@@ -761,6 +761,8 @@ class CPackDialog : public CCommonDialog
 public:
     CPackDialog(HWND parent, char* path, const char* pathAlt,
                 CTruncatedString* subject, CPackerConfig* config);
+    CPackDialog(HWND parent, std::wstring& path, const std::wstring& pathAlt,
+                const std::wstring& subject, CPackerConfig* config);
 
     virtual void Transfer(CTransferInfo& ti);
 
@@ -777,6 +779,9 @@ protected:
     CTruncatedString* Subject;
     CPackerConfig* PackerConfig;
     int SelectionEnd;
+    std::wstring* WidePath = nullptr;
+    const std::wstring* WidePathAlt = nullptr;
+    const std::wstring* WideSubject = nullptr;
 };
 
 //

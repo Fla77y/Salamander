@@ -45,18 +45,21 @@ class CPackDialog : public CDlgRoot
     int DecimalSeparatorLen;
     //unsigned            Units;
     const char* ZipFile;
+    const WCHAR* WideArchive; // borrowed; ordinary single-volume W creation
     unsigned Flags;
     HWND CBEditCtrl;
 
 public:
     CPackDialog(HWND parent, CZipPack* packObject, CConfiguration* config,
-                CExtendedOptions* packOptions, const char* zipFile, unsigned flags) : CDlgRoot(parent)
+                CExtendedOptions* packOptions, const char* zipFile, unsigned flags,
+                const WCHAR* wideArchive = nullptr) : CDlgRoot(parent)
     {
         PackObject = packObject;
         Config = config;
         PackOptions = packOptions;
         Flags = flags;
         ZipFile = zipFile;
+        WideArchive = wideArchive;
         CBEditCtrl = NULL;
         DecimalSeparator[0] = '.';
         DecimalSeparator[1] = 0;

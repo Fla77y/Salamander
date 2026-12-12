@@ -216,3 +216,5 @@ Originalpfad `docs/maintenance/Entwicklungsjournal.md`, Branch `bugfix/v5.2`, Qu
 ## 12.12.2026 – A12-Nachrotation auf fe3bd9e1
 
 Ausgangs-HEAD `fe3bd9e13dd362f38269f28389a5947897671dfb`: die beiden W-F8-Einträge `nachweis-2026-12-12-zip-unicode-delete-green` und `nachweis-2026-12-12-zip-unicode-delete-release-green` sind bereits vollständig und wortgleich im unveränderten [Originaljournal auf d0aca422](2026-12-12-d0aca422/Entwicklungsjournal.md) (Blob `532f08edd1d43bd7e8083cf2489e20ca42a8c7eb`) vorhanden. Absatzgleichheit geprüft; deshalb keine weitere redundante Archivkopie, aktive Anker mit Kurzbefunden und direkten Originalverweisen erhalten. Aktives Journal 28440 → 27840 Zeichen (JS UTF-16) einschließlich neuem Nachweis. Strukturgegenlauf offen.
+
+- [2026-12-12 – Stand 5e92fe63](2026-12-12-5e92fe63/Entwicklungsjournal.md): unveränderte vollständige Journalfassung vor Rotation des ZIP-Session-Nachweises; Quell-HEAD `5e92fe63ce99f90fd290a6a06d4a19a3f2262262`, Blob `472e247f64fdd0d3dedeb50cda56e799cdaaa147`.
