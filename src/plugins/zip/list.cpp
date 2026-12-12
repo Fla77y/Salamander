@@ -46,18 +46,31 @@ DWORD CZipList::OpenWideArchive(const WCHAR* path)
     if (!Salamander::TryMakeExtendedLengthPath(path, extended, error))
         return error;
 
+    HANDLE handle = CreateFileW(extended.c_str(), GENERIC_READ, FILE_SHARE_READ,
+                                 NULL, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
+    if (handle == INVALID_HANDLE_VALUE)
+        return GetLastError();
+    return AdoptWideArchive(handle);
+}
+
+DWORD CZipList::AdoptWideArchive(HANDLE owned)
+{
+    if (owned == INVALID_HANDLE_VALUE)
+        return ERROR_INVALID_HANDLE;
+    if (ZipFile || !ReadOnlyWide)
+    {
+        CloseHandle(owned);
+        return ERROR_INVALID_STATE;
+    }
     auto* file = static_cast<CFile*>(calloc(1, sizeof(CFile)));
     if (!file)
-        return ERROR_NOT_ENOUGH_MEMORY;
-    file->File = CreateFileW(extended.c_str(), GENERIC_READ, FILE_SHARE_READ,
-                             NULL, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
-    if (file->File == INVALID_HANDLE_VALUE)
     {
-        error = GetLastError();
-        free(file);
-        return error;
+        CloseHandle(owned);
+        return ERROR_NOT_ENOUGH_MEMORY;
     }
+    file->File = owned;
     ZipFile = file;
+    DWORD error = ERROR_SUCCESS;
     file->InputBuffer = static_cast<char*>(malloc(INPUT_BUFFER_SIZE));
 
     LARGE_INTEGER size;
@@ -198,6 +211,16 @@ DWORD CZipList::PrepareWideExtraction(const WCHAR* path,
                                       DWORD count, std::vector<WideExtractionMember>& output,
                                       WideProgress progress, void* progressContext)
 {
+    if (!path || !*path)
+        return ERROR_INVALID_PARAMETER;
+    return PrepareWideExtractionImpl(path, expected, count, output, progress, progressContext, false);
+}
+
+DWORD CZipList::PrepareWideExtractionImpl(const WCHAR* path,
+    const SalamanderSdk::UnicodeArchiveMemberV1* expected, DWORD count,
+    std::vector<WideExtractionMember>& output, WideProgress progress,
+    void* progressContext, bool mutation)
+{
     if (!expected || !count || !output.empty())
         return ERROR_INVALID_PARAMETER;
     if (progress && !progress(progressContext, 0))
@@ -207,13 +230,21 @@ DWORD CZipList::PrepareWideExtraction(const WCHAR* path,
     {
         const auto& wanted = expected[i];
         if (wanted.Size != sizeof(wanted) || !wanted.Path || !*wanted.Path ||
-            wanted.IsDirectory || wanted.IsAnti || !selection.emplace(wanted.Index, &wanted).second)
+            (!mutation && wanted.IsDirectory) || wanted.IsAnti || !selection.emplace(wanted.Index, &wanted).second)
             return ERROR_INVALID_DATA;
     }
 
-    const DWORD openError = OpenWideArchive(path);
-    if (openError != ERROR_SUCCESS)
-        return openError;
+    if (mutation)
+    {
+        if (!ZipFile || !ReadOnlyWide || path || count != CentralEntryCount)
+            return ERROR_INVALID_STATE;
+    }
+    else
+    {
+        const DWORD openError = OpenWideArchive(path);
+        if (openError != ERROR_SUCCESS)
+            return openError;
+    }
     if (count > CentralEntryCount || selection.rbegin()->first >= CentralEntryCount)
         return ERROR_INVALID_DATA;
 
@@ -249,11 +280,12 @@ DWORD CZipList::PrepareWideExtraction(const WCHAR* path,
         const auto selected = selection.find(index++);
         if (selected == selection.end())
             continue;
-        if (!SameWideMember(*selected->second, member) || member.IsDirectory || member.IsAnti)
+        if (!SameWideMember(*selected->second, member) || (!mutation && member.IsDirectory) || member.IsAnti)
             return ERROR_INVALID_DATA;
         const DWORD unixType = (member.Attributes >> 16) & 0170000u;
         if ((member.Attributes & FILE_ATTRIBUTE_REPARSE_POINT) ||
-            ((header.Version >> 8) == HS_UNIX && unixType != 0 && unixType != 0100000u))
+            ((header.Version >> 8) == HS_UNIX && unixType != 0 && unixType != 0100000u &&
+             !(mutation && member.IsDirectory && unixType == 0040000u)))
             return ERROR_NOT_SUPPORTED;
 
         // The fixed header, raw name, extra fields and optional descriptor
@@ -358,6 +390,166 @@ DWORD CZipList::PrepareWideExtraction(const WCHAR* path,
         return ERROR_CANCELLED;
     output.swap(candidate);
     return ERROR_SUCCESS;
+}
+
+// Mutation shares the strict local/central/descriptor preflight with extraction.
+// Retained members are copied as complete raw records (including compressed
+// bytes, encryption headers, descriptors, extras and comments). No decode,
+// re-encode or ANSI filename matching. Refuse layouts we cannot rewrite
+// without losing unknown bytes or changing their offset interpretation.
+DWORD CZipList::RewriteWideDeletion(HANDLE ownedSource, HANDLE writer,
+    const SalamanderSdk::UnicodeArchiveMemberV1* snapshot, DWORD memberCount,
+    const DWORD* selected, DWORD selectedCount, CSalamanderForOperationsAbstract* operations)
+{
+    const DWORD opened = AdoptWideArchive(ownedSource);
+    if (opened != ERROR_SUCCESS)
+        return opened;
+    if (!operations || writer == INVALID_HANDLE_VALUE || !snapshot || !selected ||
+        !selectedCount || selectedCount > memberCount || memberCount != CentralEntryCount)
+        return ERROR_INVALID_PARAMETER;
+    if (Zip64 || ExtraBytes || MultiVol || EOCentrDir.DiskNum || EOCentrDir.StartDisk ||
+        memberCount >= 0xffffu || ZipFile->Size >= 0xffffffffu ||
+        CentrDirOffs + CentrDirSize != EOCentrDirOffs)
+        return ERROR_NOT_SUPPORTED;
+
+    std::vector<bool> remove(memberCount, false);
+    for (DWORD i = 0; i < memberCount; ++i)
+        if (snapshot[i].Size != sizeof(snapshot[i]) || snapshot[i].Index != i ||
+            !snapshot[i].Path || !*snapshot[i].Path)
+            return ERROR_INVALID_DATA;
+    for (DWORD i = 0; i < selectedCount; ++i)
+    {
+        const DWORD index = selected[i];
+        if (index >= memberCount || remove[index] || snapshot[index].IsDirectory || snapshot[index].IsAnti)
+            return ERROR_INVALID_DATA;
+        remove[index] = true;
+    }
+
+    auto progress = [](void* context, int size) -> BOOL {
+        return static_cast<CSalamanderForOperationsAbstract*>(context)->ProgressAddSize(size, TRUE);
+    };
+    operations->ProgressSetTotalSize(CQuadWord().SetUI64(ZipFile->Size), CQuadWord(-1, -1));
+    std::vector<WideExtractionMember> records;
+    DWORD error = PrepareWideExtractionImpl(nullptr, snapshot, memberCount, records,
+                                            progress, operations, true);
+    if (error != ERROR_SUCCESS)
+        return error;
+    std::sort(records.begin(), records.end(), [](const auto& a, const auto& b) {
+        return a.HeaderOffset < b.HeaderOffset;
+    });
+    QWORD end = 0;
+    for (const auto& record : records)
+    {
+        if (record.HeaderOffset != end || record.RecordEnd <= record.HeaderOffset)
+            return ERROR_NOT_SUPPORTED; // gaps, prefix, overlapping or unowned data
+        end = record.RecordEnd;
+    }
+    if (end != CentrDirOffs)
+        return ERROR_NOT_SUPPORTED;
+
+    // Validate every central header's representable offset before writing.
+    // Even a small ZIP may use ZIP64 per-member offsets: refuse those until
+    // a writer can patch their extra-field representation as well.
+    struct CentralRecord { QWORD Offset; unsigned Size; };
+    std::vector<CentralRecord> central;
+    central.reserve(memberCount);
+    const auto headerBuffer = std::make_unique<CentralHeaderBuffer>();
+    QWORD offset = CentrDirOffs;
+    for (DWORD index = 0; index < memberCount; ++index)
+    {
+        if (!progress(operations, 0))
+            return ERROR_CANCELLED;
+        const QWORD start = offset;
+        unsigned length = 0;
+        auto& header = headerBuffer->Header;
+        if (ReadCentralHeader(&header, &offset, &length))
+            return ERROR_BAD_FORMAT;
+        if (header.LocHeaderOffs == 0xffffffffu || header.StartDisk ||
+            header.CompSize == 0xffffffffu || header.Size == 0xffffffffu)
+            return ERROR_NOT_SUPPORTED;
+        central.push_back({start, length});
+    }
+    if (offset != EOCentrDirOffs)
+        return ERROR_BAD_FORMAT;
+
+    QWORD written = 0;
+    auto write = [&](const void* bytes, DWORD size) -> DWORD {
+        DWORD actual = 0;
+        if (!WriteFile(writer, bytes, size, &actual, nullptr))
+            return GetLastError();
+        if (actual != size)
+            return ERROR_WRITE_FAULT;
+        written += actual;
+        return ERROR_SUCCESS;
+    };
+    auto block = std::make_unique<char[]>(64 * 1024);
+    auto copy = [&](QWORD start, QWORD length) -> DWORD {
+        ZipFile->FilePointer = start;
+        while (length)
+        {
+            const DWORD chunk = static_cast<DWORD>(length > 64 * 1024 ? 64 * 1024 : length);
+            if (Read(ZipFile, block.get(), chunk, nullptr, nullptr))
+            {
+                const DWORD diagnostic = GetLastError();
+                return diagnostic ? diagnostic : ERROR_READ_FAULT;
+            }
+            const DWORD result = write(block.get(), chunk);
+            if (result != ERROR_SUCCESS)
+                return result;
+            if (!progress(operations, static_cast<int>(chunk)))
+                return ERROR_CANCELLED;
+            length -= chunk;
+        }
+        return ERROR_SUCCESS;
+    };
+
+    std::vector<DWORD> newOffsets(memberCount, 0);
+    for (const auto& record : records)
+    {
+        if (remove[record.Index])
+            continue;
+        if (written >= 0xffffffffu)
+            return ERROR_NOT_SUPPORTED;
+        newOffsets[record.Index] = static_cast<DWORD>(written);
+        error = copy(record.HeaderOffset, record.RecordEnd - record.HeaderOffset);
+        if (error != ERROR_SUCCESS)
+            return error;
+    }
+    const QWORD centralStart = written;
+    for (DWORD index = 0; index < memberCount; ++index)
+    {
+        if (remove[index])
+            continue;
+        auto& header = headerBuffer->Header;
+        QWORD readOffset = central[index].Offset;
+        unsigned length = 0;
+        if (ReadCentralHeader(&header, &readOffset, &length) || length != central[index].Size)
+            return ERROR_BAD_FORMAT;
+        header.LocHeaderOffs = newOffsets[index];
+        error = write(&header, length);
+        if (error != ERROR_SUCCESS)
+            return error;
+        if (!progress(operations, 0))
+            return ERROR_CANCELLED;
+    }
+    if (centralStart >= 0xffffffffu || written - centralStart >= 0xffffffffu)
+        return ERROR_NOT_SUPPORTED;
+    CEOCentrDirRecord eocd = EOCentrDir._EOCentrDirRecord;
+    eocd.DiskTotalEntries = eocd.TotalEntries = static_cast<__UINT16>(memberCount - selectedCount);
+    eocd.CentrDirOffs = static_cast<__UINT32>(centralStart);
+    eocd.CentrDirSize = static_cast<__UINT32>(written - centralStart);
+    error = write(&eocd, sizeof(eocd));
+    if (error != ERROR_SUCCESS)
+        return error;
+    error = copy(EOCentrDirOffs + sizeof(eocd), eocd.CommentLen);
+    if (error != ERROR_SUCCESS)
+        return error;
+    LARGE_INTEGER actualSize{};
+    if (!GetFileSizeEx(writer, &actualSize))
+        return GetLastError();
+    if (actualSize.QuadPart < 0 || static_cast<QWORD>(actualSize.QuadPart) != written)
+        return ERROR_WRITE_FAULT;
+    return progress(operations, 0) ? ERROR_SUCCESS : ERROR_CANCELLED;
 }
 
 namespace

@@ -2674,6 +2674,12 @@ public:
                                       DWORD& publishedCount, DWORD& cleanupError,
                                       DWORD& skippedCount, const char*& failureDetail);
 
+    bool SupportsUnicodeArchiveDeletionW() const;
+    DWORD TryDeleteArchivePanelRowsW(CSalamanderForOperationsAbstract* operations,
+        const CUnicodeArchivePanelTree& tree, std::size_t directory,
+        CPluginDataInterfaceAbstract* panelData, const CFileData* const* rows,
+        const BOOL* isDir, std::size_t count);
+
     // Decode into caller-owned, exclusively opened, empty regular staging
     // files (one handle per expected file record, in the same order).
     // The caller must own the temporary objects, open the progress dialog,

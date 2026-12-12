@@ -413,6 +413,40 @@ inline bool NegotiateUnicodeArchiveExtractionV1(QueryUnicodeArchiveExtraction qu
     return true;
 }
 
+// Optional W mutation contract, independent of all legacy vtables.
+// The host supplies the complete live panel snapshot and exact selected
+// indices, with the original plugin-owned panel interface. The plugin must
+// reject stale identity before publishing anything. All pointers are borrowed
+// for this synchronous main-thread operation. FALSE is never a commit success.
+constexpr DWORD UnicodeArchiveDeletionVersion1 = 1;
+constexpr char UnicodeArchiveDeletionExportName[] = "SalamanderPluginQueryUnicodeArchiveDeletion";
+#pragma pack(push, 4)
+struct UnicodeArchiveDeletionV1
+{
+    DWORD Size;
+    DWORD Version;
+    BOOL (WINAPI* DeleteMembersW)(CSalamanderForOperationsAbstract* operations,
+        const WCHAR* archivePath, CPluginDataInterfaceAbstract* panelData,
+        const UnicodeArchiveMemberV1* snapshot, DWORD memberCount,
+        const DWORD* selected, DWORD selectedCount);
+};
+#pragma pack(pop)
+using QueryUnicodeArchiveDeletion = BOOL (WINAPI*)(DWORD, DWORD, UnicodeArchiveDeletionV1*);
+inline bool NegotiateUnicodeArchiveDeletionV1(QueryUnicodeArchiveDeletion query,
+                                               UnicodeArchiveDeletionV1& output)
+{
+    output = {};
+    if (!query)
+        return false;
+    UnicodeArchiveDeletionV1 candidate{};
+    if (!query(UnicodeArchiveDeletionVersion1, static_cast<DWORD>(sizeof(candidate)), &candidate) ||
+        candidate.Size != sizeof(candidate) || candidate.Version != UnicodeArchiveDeletionVersion1 ||
+        !candidate.DeleteMembersW)
+        return false;
+    output = candidate;
+    return true;
+}
+
 // Optional panel listing with exact W identities AND the native column data
 // from the SAME open archive handler. This is separate from the SDK-103
 // directory vtable and from the read-only member listing V1.

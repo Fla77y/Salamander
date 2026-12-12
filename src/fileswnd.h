@@ -1442,6 +1442,7 @@ public:
     // to that path without asking the user
     void UnpackZIPArchive(CFilesWindow* target, BOOL deleteOp = FALSE, const char* tgtPath = NULL);
     BOOL UnpackUnicodeArchiveRows(const char* targetDir, const int* indexes, int count);
+    BOOL DeleteUnicodeArchiveRows(const int* indexes, int count);
     // deleting from archives (not only ZIP) - simply calls UnpackZIPArchive
     void DeleteFromZIPArchive();
     // moves all files from the source directory to the target directory,

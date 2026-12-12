@@ -11,6 +11,7 @@
 #include "mainwnd.h"
 #include "gui.h"
 #include "logo.h"
+#include "common/win32_unicode_panel_name.h"
 
 // helper object for sending Ctrl+C to the parent via the WM_COPY message
 class CKeyForwarderWindow : public CWindow
@@ -85,9 +86,13 @@ CMessageBox::CMessageBox(HWND parent, DWORD flags, const char* title, const char
 CMessageBox::CMessageBox(HWND parent, DWORD flags, const char* title, CTruncatedString* text,
                          const char* checkText, BOOL* check, HICON hOwnIcon,
                          DWORD contextHelpId, MSGBOXEX_CALLBACK helpCallback,
-                         const char* aliasBtnNames, const char* url, const char* urlText)
+                         const char* aliasBtnNames, const char* url, const char* urlText,
+                         const std::wstring* wideText)
     : CCommonDialog(HInstance, IDD_MSGBOX, parent)
 {
+    WideText = wideText;
+    if (WideText)
+        UnicodeWnd = TRUE; // keep the original resource and native UTF-16 controls
     Flags = flags;
     if (title == NULL)
         Title = DupStr(LoadStr(IDS_ERRORTITLE));
@@ -266,6 +271,43 @@ char* DuplicateStrAndInsertEOLs(const char* src, HDC hDC, int maxWidth)
 
 BOOL CMessageBox::CopyToClipboard()
 {
+    if (WideText)
+    {
+        try
+        {
+            constexpr WCHAR separator[] = L"---------------------------\r\n";
+            WCHAR title[512]{};
+            GetWindowTextW(HWindow, title, _countof(title));
+            std::wstring result = separator;
+            result += title;
+            result += L"\r\n";
+            result += separator;
+            for (WCHAR ch : *WideText)
+            {
+                if (ch == L'\n')
+                    result += L'\r';
+                result += ch;
+            }
+            result += L"\r\n";
+            result += separator;
+            for (int i = 0; i < MESSAGEBOX_MAXBUTTONS; ++i)
+            {
+                if (!ButtonsID[i])
+                    continue;
+                WCHAR button[100]{};
+                GetDlgItemTextW(HWindow, ButtonsID[i], button, _countof(button));
+                result += L"[";
+                for (const WCHAR* p = button; *p; ++p)
+                    if (*p != L'&')
+                        result += *p;
+                result += L"]   ";
+            }
+            result += L"\r\n";
+            result += separator;
+            return Salamander::TryCopyUnicodeNameToClipboard(HWindow, result);
+        }
+        catch (...) { return FALSE; }
+    }
     const char* separator = "---------------------------\r\n";
 
     // compute the total buffer size
@@ -382,9 +424,14 @@ CMessageBox::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
 
         // set the window title and body text
         SetWindowText(HWindow, Title);
-        if (Text.NeedTruncate())
-            Text.TruncateText(GetDlgItem(HWindow, IDS_MSGBOX_TEXT), TRUE);
-        SetDlgItemText(HWindow, IDS_MSGBOX_TEXT, Text.Get());
+        if (WideText)
+            SetDlgItemTextW(HWindow, IDS_MSGBOX_TEXT, WideText->c_str());
+        else
+        {
+            if (Text.NeedTruncate())
+                Text.TruncateText(GetDlgItem(HWindow, IDS_MSGBOX_TEXT), TRUE);
+            SetDlgItemText(HWindow, IDS_MSGBOX_TEXT, Text.Get());
+        }
 
         const char* urlText = NULL;
         if (URL != NULL)
@@ -585,9 +632,16 @@ CMessageBox::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
             maxTextWidth = fontCharWidth * 90;
 
         tR.right = maxTextWidth;
-        DrawText(hDC, Text.Get(), -1, &tR, DT_CALCRECT | DT_LEFT | DT_WORDBREAK | DT_EXPANDTABS | DT_NOPREFIX);
+        const UINT textFlags = DT_CALCRECT | DT_LEFT | DT_WORDBREAK | DT_EXPANDTABS | DT_NOPREFIX;
+        auto measureText = [&](RECT& rect) {
+            if (WideText)
+                DrawTextW(hDC, WideText->c_str(), -1, &rect, textFlags | DT_EDITCONTROL);
+            else
+                DrawTextA(hDC, Text.Get(), -1, &rect, textFlags);
+        };
+        measureText(tR);
 
-        if (tR.right > maxTextWidth)
+        if (tR.right > maxTextWidth && !WideText)
         {
             // text width exceeds the maxTextWidth limit, so we create new text
             // with hard line breaks inserted
@@ -600,7 +654,7 @@ CMessageBox::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
                 free((void*)newText);
             }
         }
-        else
+        else if (tR.right <= maxTextWidth)
         {
             // decrease the text width until the lines are optimally filled
             // a bit time-consuming, but there's no need to rush
@@ -610,7 +664,7 @@ CMessageBox::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
             {
                 goodRight = iterRect.right;
                 iterRect.right -= 5; // step by five pixels
-                DrawText(hDC, Text.Get(), -1, &iterRect, DT_CALCRECT | DT_LEFT | DT_WORDBREAK | DT_EXPANDTABS | DT_NOPREFIX);
+                measureText(iterRect);
                 //        TRACE_I("Iter: right="<<iterRect.right);
             } while (iterRect.bottom == tR.bottom && iterRect.right < goodRight && iterRect.right >= 0);
             tR.right = goodRight;

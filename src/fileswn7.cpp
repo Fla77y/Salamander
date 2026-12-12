@@ -554,14 +554,74 @@ BOOL CFilesWindow::UnpackUnicodeArchiveRows(const char* targetDir, const int* in
     return FALSE;
 }
 
+BOOL CFilesWindow::DeleteUnicodeArchiveRows(const int* indexes, int count)
+{
+    DWORD error = ERROR_INVALID_DATA;
+    try
+    {
+        const auto* tree = GetArchiveDir()->GetWidePanelTree();
+        auto* plugin = GetPluginDataForPluginIface();
+        std::size_t directory = 0;
+        if (tree && plugin && indexes && count > 0 &&
+            tree->ResolveProjectedDirectory(GetZIPPath(), directory) == ERROR_SUCCESS)
+        {
+            std::vector<const CFileData*> rows;
+            std::vector<BOOL> dirs;
+            rows.reserve(count);
+            dirs.reserve(count);
+            error = ERROR_SUCCESS;
+            for (int i = 0; i < count; ++i)
+            {
+                const int index = indexes[i];
+                if (index < Dirs->Count || index >= Dirs->Count + Files->Count)
+                {
+                    error = ERROR_NOT_SUPPORTED;
+                    break;
+                }
+                rows.push_back(&Files->At(index - Dirs->Count));
+                dirs.push_back(FALSE);
+            }
+            if (error == ERROR_SUCCESS)
+            {
+                CSalamanderForOperations operations(this);
+                operations.OpenProgressDialog(LoadStr(IDS_CONFIRM_DELETE_TITLE), FALSE, NULL, FALSE);
+                if (!operations.ProgressGetHWND())
+                    error = ERROR_GEN_FAILURE;
+                else
+                {
+                    error = plugin->TryDeleteArchivePanelRowsW(&operations, *tree, directory,
+                        PluginData.GetInterface(), rows.data(), dirs.data(), rows.size());
+                    operations.CloseProgressDialog();
+                }
+            }
+        }
+    }
+    catch (const std::bad_alloc&) { error = ERROR_NOT_ENOUGH_MEMORY; }
+    catch (...) { error = ERROR_INVALID_DATA; }
+    if (error != ERROR_SUCCESS && error != ERROR_CANCELLED)
+        SalMessageBox(HWindow, GetErrorText(error), LoadStr(IDS_ERRORTITLE), MB_OK | MB_ICONEXCLAMATION);
+    return error == ERROR_SUCCESS;
+}
+
 void CFilesWindow::UnpackZIPArchive(CFilesWindow* target, BOOL deleteOp, const char* tgtPath)
 {
     CALL_STACK_MESSAGE3("CFilesWindow::UnpackZIPArchive(, %d, %s)", deleteOp, tgtPath);
-    if (HasUnicodeArchivePanel() && deleteOp)
+    const bool wideDelete = HasUnicodeArchivePanel() && deleteOp;
+    if (wideDelete)
     {
-        SalMessageBox(HWindow, GetErrorText(ERROR_NOT_SUPPORTED), LoadStr(IDS_ERRORTITLE),
-                      MB_OK | MB_ICONEXCLAMATION);
-        return;
+        auto* plugin = GetPluginDataForPluginIface();
+        const int format = PackerFormatConfig.PackIsArchive(GetZIPArchive());
+        // Honor the configured edit provider. Never send a projected W
+        // row name to a legacy or external archiver.
+        if (!plugin || !plugin->SupportsUnicodeArchiveDeletionW() ||
+            !format || !PackerFormatConfig.GetUsePacker(format - 1) ||
+            PackerFormatConfig.GetPackerIndex(format - 1) >= 0 ||
+            Plugins.Get(-PackerFormatConfig.GetPackerIndex(format - 1) - 1) != plugin)
+        {
+            SalMessageBox(HWindow, GetErrorText(ERROR_NOT_SUPPORTED), LoadStr(IDS_ERRORTITLE),
+                          MB_OK | MB_ICONEXCLAMATION);
+            return;
+        }
     }
     if (HasUnicodeArchivePanel() && target && target->Is(ptDisk) &&
         strlen(target->GetPath()) >= MAX_PATH)
@@ -700,6 +760,23 @@ void CFilesWindow::UnpackZIPArchive(CFilesWindow* target, BOOL deleteOp, const c
         }
     }
 
+    if (wideDelete)
+    {
+        // The first W mutation contract covers exact file rows, including
+        // multi-selection; directory subtree mutation needs its own
+        // nonempty-directory confirmation and identity contract.
+        for (int i = 0; i < data.IndexesCount; ++i)
+        {
+            if (data.Indexes[i] < Dirs->Count || data.Indexes[i] >= Dirs->Count + Files->Count)
+            {
+                delete[] data.Indexes;
+                EndStopRefresh();
+                SalMessageBox(HWindow, GetErrorText(ERROR_NOT_SUPPORTED), LoadStr(IDS_ERRORTITLE),
+                              MB_OK | MB_ICONEXCLAMATION);
+                return;
+            }
+        }
+    }
     data.CurrentIndex = 0;
     data.ZIPPath = GetZIPPath();
     data.Dirs = Dirs;
@@ -964,7 +1041,8 @@ void CFilesWindow::UnpackZIPArchive(CFilesWindow* target, BOOL deleteOp, const c
         if (!Configuration.CnfrmFileDirDel ||
             CMessageBox(HWindow, MSGBOXEX_YESNO | MSGBOXEX_ESCAPEENABLED | MSGBOXEX_SILENT,
                         LoadStr(IDS_CONFIRM_DELETE_TITLE), &str, NULL,
-                        NULL, hIcon, 0, NULL, NULL, NULL, NULL)
+                        NULL, hIcon, 0, NULL, NULL, NULL, NULL,
+                        wideSubject.empty() ? nullptr : &wideSubject)
                     .Execute() == IDYES)
         {
             UpdateWindow(MainWindow->HWindow);
@@ -1025,8 +1103,9 @@ void CFilesWindow::UnpackZIPArchive(CFilesWindow* target, BOOL deleteOp, const c
             if (!cancel)
             {
                 SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_NORMAL);
-                if (PackDelFromArc(MainWindow->HWindow, this, GetZIPArchive(), PluginData.GetInterface(),
-                                   GetZIPPath(), PanelSalEnumSelection, &data))
+                if (wideDelete ? DeleteUnicodeArchiveRows(data.Indexes, data.IndexesCount)
+                               : PackDelFromArc(MainWindow->HWindow, this, GetZIPArchive(), PluginData.GetInterface(),
+                                                GetZIPPath(), PanelSalEnumSelection, &data))
                 {                                                   // deletion succeeded
                     SetSel(FALSE, -1, TRUE);                        // explicit redraw
                     PostMessage(HWindow, WM_USER_SELCHANGED, 0, 0); // sel-change notify

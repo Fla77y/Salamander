@@ -4391,6 +4391,86 @@ DWORD CPluginData::TryExtractArchivePanelRowsW(CSalamanderForOperationsAbstract*
                                       targetDirectory, publishedCount, cleanupError, skippedCount, failureDetail);
 }
 
+bool CPluginData::SupportsUnicodeArchiveDeletionW() const
+{
+    return SupportPanelEdit && DLL &&
+        GetProcAddress(DLL, SalamanderSdk::UnicodeArchiveDeletionExportName) != nullptr;
+}
+
+DWORD CPluginData::TryDeleteArchivePanelRowsW(CSalamanderForOperationsAbstract* operations,
+    const CUnicodeArchivePanelTree& tree, std::size_t directory,
+    CPluginDataInterfaceAbstract* panelData, const CFileData* const* rows,
+    const BOOL* isDir, std::size_t count)
+{
+    if (!operations || !operations->ProgressGetHWND() || !panelData ||
+        !rows || !isDir || !count || !SupportsUnicodeArchiveDeletionW())
+        return ERROR_NOT_SUPPORTED;
+    const auto* snapshot = tree.GetSnapshot();
+    if (!snapshot)
+        return ERROR_INVALID_STATE;
+    DWORD error = ERROR_INVALID_DATA;
+    EnterPlugin();
+    try
+    {
+        const auto query = reinterpret_cast<SalamanderSdk::QueryUnicodeArchiveDeletion>(
+            GetProcAddress(DLL, SalamanderSdk::UnicodeArchiveDeletionExportName));
+        SalamanderSdk::UnicodeArchiveDeletionV1 extension{};
+        if (!SalamanderSdk::NegotiateUnicodeArchiveDeletionV1(query, extension))
+            error = ERROR_REVISION_MISMATCH;
+        else
+        {
+            std::vector<Salamander::UnicodeArchivePanelRow> selected;
+            error = tree.CollectSelection(directory, rows, isDir, count, selected);
+            if (error == ERROR_SUCCESS)
+            {
+                const auto& members = snapshot->Members();
+                if (members.empty() || members.size() > MAXDWORD || selected.empty() ||
+                    selected.size() > MAXDWORD)
+                    error = ERROR_INVALID_DATA;
+                else
+                {
+                    std::vector<DWORD> indices;
+                    indices.reserve(selected.size());
+                    for (const auto& row : selected)
+                    {
+                        if (row.Kind != Salamander::UnicodeArchiveRowKind::File ||
+                            row.Index >= members.size())
+                        {
+                            error = ERROR_NOT_SUPPORTED;
+                            break;
+                        }
+                        indices.push_back(members[row.Index].Metadata.Index);
+                    }
+                    if (error == ERROR_SUCCESS)
+                    {
+                        std::vector<SalamanderSdk::UnicodeArchiveMemberV1> expected;
+                        expected.reserve(members.size());
+                        for (const auto& member : members)
+                        {
+                            auto metadata = member.Metadata;
+                            metadata.Path = member.Path.c_str();
+                            expected.push_back(metadata);
+                        }
+                        SetLastError(ERROR_SUCCESS);
+                        if (!extension.DeleteMembersW(operations, snapshot->ArchivePath().c_str(), panelData,
+                            expected.data(), static_cast<DWORD>(expected.size()),
+                            indices.data(), static_cast<DWORD>(indices.size())))
+                        {
+                            error = GetLastError();
+                            if (error == ERROR_SUCCESS)
+                                error = ERROR_GEN_FAILURE;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    catch (const std::bad_alloc&) { error = ERROR_NOT_ENOUGH_MEMORY; }
+    catch (...) { error = ERROR_INVALID_DATA; }
+    LeavePlugin();
+    return error;
+}
+
 namespace
 {
 // The sink writes ONLY through the caller's already-owned staging handles.

@@ -130,6 +130,7 @@ protected:
     char* Title;
     char* CheckText;
     CTruncatedString Text;
+    const std::wstring* WideText = nullptr; // borrowed for the synchronous dialog
     BOOL* Check;
     HICON HOwnIcon;
     MSGBOXEX_CALLBACK HelpCallback;
@@ -149,7 +150,8 @@ public:
     CMessageBox(HWND parent, DWORD flags, const char* title, CTruncatedString* text,
                 const char* checkText, BOOL* check, HICON hOwnIcon,
                 DWORD contextHelpId, MSGBOXEX_CALLBACK helpCallback,
-                const char* aliasBtnNames, const char* url, const char* urlText);
+                const char* aliasBtnNames, const char* url, const char* urlText,
+                const std::wstring* wideText = nullptr);
 
     ~CMessageBox();
 

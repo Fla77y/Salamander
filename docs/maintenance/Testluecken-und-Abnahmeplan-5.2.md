@@ -84,7 +84,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 
 ### [ ] UP-03 – Archive und externe/virtuelle Dateisysteme (**P0**, OFFEN)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [UP-03](abnahme-details/UP-03.md#up-03). ZIP-SPL inkl. AES-Kombinationsmatrix Debug x64 GREEN auf cf2e4a71; produktive ZIP-W-Panel-/F5-Anbindung mit V3-Decline und Passwortdialog Debug/Release x64 je 4/4 GREEN (87a5a929/888475be); neuer UnicodeDelete-Hostfall für W-Mutation vorbereitet, RED und Restparität offen. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-zip-host-release-green).
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [UP-03](abnahme-details/UP-03.md#up-03). ZIP-SPL inkl. AES-Kombinationsmatrix Debug x64 GREEN auf cf2e4a71; produktive ZIP-W-Panel-/F5-Anbindung mit V3-Decline und Passwortdialog Debug/Release x64 je 4/4 GREEN (87a5a929/888475be); UnicodeDelete Debug RED auf 5f1a42cc (Fehler 50, unverändertes Archiv); W-Dateilöschung transaktional implementiert, GREEN/Restparität offen. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-zip-unicode-delete-red).
 
 <a id="up-04"></a>
 

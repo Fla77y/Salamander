@@ -13,6 +13,12 @@
 #include <algorithm>
 #include <climits>
 #include "zip_utf8.h"
+// Reuse the already hardened handle-based archive transaction, including
+// metadata, named streams, security and persistent recovery records.
+#pragma push_macro("new")
+#undef new
+#include "../7zip/mutation_original.h"
+#pragma pop_macro("new")
 
 #include "versinfo.rh2"
 
@@ -162,8 +168,31 @@ class CZipWidePanelData final : public CPluginDataInterface
     SalamanderSdk::UnicodeArchivePanelMemberSinkV1 Sink;
     void* Context;
     std::vector<std::unique_ptr<CZIPFileData>> Records;
+    BY_HANDLE_FILE_INFORMATION Identity{};
+    FILE_BASIC_INFO Basic{};
+    bool IdentityValid = false;
 
 public:
+    void CaptureIdentity(HANDLE source)
+    {
+        IdentityValid = GetFileInformationByHandle(source, &Identity) &&
+            GetFileInformationByHandleEx(source, FileBasicInfo, &Basic, sizeof(Basic)) &&
+            (Identity.nFileIndexHigh || Identity.nFileIndexLow);
+    }
+    bool MatchesIdentity(HANDLE source) const
+    {
+        BY_HANDLE_FILE_INFORMATION actual{};
+        FILE_BASIC_INFO basic{};
+        return IdentityValid && GetFileInformationByHandle(source, &actual) &&
+            GetFileInformationByHandleEx(source, FileBasicInfo, &basic, sizeof(basic)) &&
+            actual.dwVolumeSerialNumber == Identity.dwVolumeSerialNumber &&
+            actual.nFileIndexHigh == Identity.nFileIndexHigh &&
+            actual.nFileIndexLow == Identity.nFileIndexLow &&
+            actual.nFileSizeHigh == Identity.nFileSizeHigh &&
+            actual.nFileSizeLow == Identity.nFileSizeLow &&
+            basic.LastWriteTime.QuadPart == Basic.LastWriteTime.QuadPart &&
+            basic.ChangeTime.QuadPart == Basic.ChangeTime.QuadPart;
+    }
     DWORD Error = ERROR_SUCCESS;
     CZipWidePanelData(SalamanderSdk::UnicodeArchivePanelMemberSinkV1 sink, void* context)
         : Sink(sink), Context(context) {}
@@ -240,6 +269,7 @@ DWORD ListZipPanel(const WCHAR* path, SalamanderSdk::UnicodeArchivePanelMemberSi
         return data->Error;
     if (error != ERROR_SUCCESS)
         return error;
+    data->CaptureIdentity(zip.ZipFile->File);
     data->DetachSink();
     useWide = TRUE;
     pluginData = data.release();
@@ -407,6 +437,105 @@ BOOL WINAPI ExtractZipFilesW(CSalamanderForOperationsAbstract* operations, const
     SetLastError(error);
     return error == ERROR_SUCCESS;
 }
+// One retained original and one exclusively created same-directory stage.
+// Completed stages and recovery artifacts are retained and named on failure.
+struct ZipMutationHandle
+{
+    HANDLE Value = INVALID_HANDLE_VALUE;
+    ~ZipMutationHandle() { if (Value != INVALID_HANDLE_VALUE) CloseHandle(Value); }
+    HANDLE Release() { HANDLE result = Value; Value = INVALID_HANDLE_VALUE; return result; }
+};
+
+DWORD DeleteZipMembers(CSalamanderForOperationsAbstract* operations, const WCHAR* path,
+    CPluginDataInterfaceAbstract* panelData, const SalamanderSdk::UnicodeArchiveMemberV1* snapshot,
+    DWORD memberCount, const DWORD* selected, DWORD selectedCount)
+{
+    if (!operations || !operations->ProgressGetHWND() || !path || !*path ||
+        !panelData || !snapshot || !memberCount || !selected || !selectedCount)
+        return ERROR_INVALID_PARAMETER;
+    auto* panel = dynamic_cast<CZipWidePanelData*>(panelData);
+    if (!panel)
+        return ERROR_INVALID_DATA;
+    Salamander::ArchiveMutationOriginal original;
+    DWORD error = original.Open(path);
+    if (error != ERROR_SUCCESS)
+        return error;
+    ZipMutationHandle source;
+    error = original.DuplicateForReader(source.Value);
+    if (error != ERROR_SUCCESS)
+        return error;
+    if (!panel->MatchesIdentity(source.Value))
+        return ERROR_INVALID_DATA;
+
+    Salamander::ArchiveMutationStage stage;
+    error = stage.CreateForTarget(path, true);
+    if (error != ERROR_SUCCESS)
+        return error;
+    try
+    {
+        ZipMutationHandle writer;
+        error = stage.DuplicateForWriter(writer.Value);
+        if (error == ERROR_SUCCESS)
+        {
+            CZipList zip;
+            error = zip.RewriteWideDeletion(source.Release(), writer.Value, snapshot, memberCount,
+                                            selected, selectedCount, operations);
+        } // release duplicate reader/writer before any rename
+    }
+    catch (const std::bad_alloc&) { error = ERROR_NOT_ENOUGH_MEMORY; }
+    catch (...) { error = ERROR_INVALID_DATA; }
+    if (error != ERROR_SUCCESS)
+    {
+        const DWORD cleanup = stage.Close();
+        return cleanup == ERROR_SUCCESS ? error : cleanup;
+    }
+    if (!operations->ProgressAddSize(0, TRUE))
+    {
+        const DWORD cleanup = stage.Close();
+        return cleanup == ERROR_SUCCESS ? ERROR_CANCELLED : cleanup;
+    }
+    // No cancel or message-pumping window between completed staging and
+    // the recovery-protected publication sequence.
+    operations->ProgressEnableCancel(FALSE);
+    error = stage.Complete();
+    if (error == ERROR_SUCCESS)
+        error = original.Replace(stage);
+    const DWORD cleanup = stage.Close();
+    if (error == ERROR_SUCCESS)
+        error = cleanup;
+    if (error != ERROR_SUCCESS)
+    {
+        // Recovery names are native paths; never feed them to a legacy
+        // narrow diagnostic or suggest deleting them by name.
+        std::wstring message = L"ZIP publication or recovery failed.\n\nArchive: ";
+        message += path;
+        message += L"\nStaging name (may have been published): ";
+        message += stage.Path();
+        if (original.NeedsRecovery())
+        {
+            message += L"\nOriginal recovery name: ";
+            message += original.RecoveryPath();
+            message += L"\nRecovery record: ";
+            message += original.RecordPath();
+        }
+        message += L"\n\nDo not overwrite or delete these files by name alone.\nError: ";
+        message += std::to_wstring(error);
+        MessageBoxW(operations->ProgressGetHWND(), message.c_str(), L"ZIP", MB_OK | MB_ICONEXCLAMATION);
+    }
+    return error;
+}
+
+BOOL WINAPI DeleteZipMembersW(CSalamanderForOperationsAbstract* operations, const WCHAR* path,
+    CPluginDataInterfaceAbstract* panelData, const SalamanderSdk::UnicodeArchiveMemberV1* snapshot,
+    DWORD memberCount, const DWORD* selected, DWORD selectedCount)
+{
+    DWORD error;
+    try { error = DeleteZipMembers(operations, path, panelData, snapshot, memberCount, selected, selectedCount); }
+    catch (const std::bad_alloc&) { error = ERROR_NOT_ENOUGH_MEMORY; }
+    catch (...) { error = ERROR_INVALID_DATA; }
+    SetLastError(error);
+    return error == ERROR_SUCCESS;
+}
 } // namespace
 
 extern "C" BOOL WINAPI SalamanderPluginQueryUnicodeArchivePanelListing(
@@ -433,6 +562,16 @@ extern "C" BOOL WINAPI SalamanderPluginQueryUnicodeArchiveExtraction(
         capacity < sizeof(SalamanderSdk::UnicodeArchiveExtractionV1))
         return FALSE;
     *output = {static_cast<DWORD>(sizeof(*output)), version, ExtractZipFilesW};
+    return TRUE;
+}
+
+extern "C" BOOL WINAPI SalamanderPluginQueryUnicodeArchiveDeletion(
+    DWORD version, DWORD capacity, SalamanderSdk::UnicodeArchiveDeletionV1* output)
+{
+    if (!output || version != SalamanderSdk::UnicodeArchiveDeletionVersion1 ||
+        capacity < sizeof(SalamanderSdk::UnicodeArchiveDeletionV1))
+        return FALSE;
+    *output = {static_cast<DWORD>(sizeof(*output)), version, DeleteZipMembersW};
     return TRUE;
 }
 

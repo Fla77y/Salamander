@@ -12,6 +12,7 @@ class CSalamanderCryptAbstract;
 class CZipList : public CZipCommon
 {
     DWORD OpenWideArchive(const WCHAR* path);
+    DWORD AdoptWideArchive(HANDLE owned);
 
 public:
     using WideProgress = BOOL (*)(void*, int);
@@ -30,6 +31,19 @@ public:
         unsigned AesVersion;
         unsigned AesStrength;
     };
+
+private:
+    DWORD PrepareWideExtractionImpl(const WCHAR* path,
+        const SalamanderSdk::UnicodeArchiveMemberV1* expected, DWORD count,
+        std::vector<WideExtractionMember>& output, WideProgress progress,
+        void* progressContext, bool mutation);
+
+public:
+    // Rewrite validated ordinary single-volume records into an exclusively
+    // owned stage. Consumes the source handle, borrows the writer. No publish.
+    DWORD RewriteWideDeletion(HANDLE ownedSource, HANDLE writer,
+        const SalamanderSdk::UnicodeArchiveMemberV1* snapshot, DWORD memberCount,
+        const DWORD* selected, DWORD selectedCount, CSalamanderForOperationsAbstract* operations);
 
     // Internal preflight. The retained ZipFile owns the source until this
     // object is destroyed; offsets must never be reused with another handle.
