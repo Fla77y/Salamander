@@ -84,7 +84,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 
 ### [ ] UP-03 – Archive und externe/virtuelle Dateisysteme (**P0**, OFFEN)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [UP-03](abnahme-details/UP-03.md#up-03). ZIP-SPL inkl. AES-Kombinationsmatrix Debug x64 GREEN auf cf2e4a71; produktive ZIP-W-Panel-/F5-Anbindung mit V3-Decline und Passwortdialog Debug/Release x64 je 4/4 GREEN (87a5a929/888475be); UnicodeDelete Debug RED auf 5f1a42cc (Fehler 50, unverändertes Archiv); W-Dateilöschung transaktional implementiert, unveränderter Debug/Release-Gegenlauf je 1/1 GREEN auf c4b2cb4f/86943148; Session 18/18 GREEN auf d0aca422 (2 Starts); reguläre Regression 18/18 GREEN auf fe3bd9e1; UnicodeCreate RED auf 5e92fe63 (ANSI-Pack-Subject, Ziel nicht erstellt), W-Create für einzelne reguläre Datei implementiert, GREEN/Restparität offen. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-zip-unicode-create-red).
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [UP-03](abnahme-details/UP-03.md#up-03). ZIP-SPL inkl. AES-Kombinationsmatrix Debug x64 GREEN auf cf2e4a71; produktive ZIP-W-Panel-/F5-Anbindung mit V3-Decline und Passwortdialog Debug/Release x64 je 4/4 GREEN (87a5a929/888475be); UnicodeDelete Debug RED auf 5f1a42cc (Fehler 50, unverändertes Archiv); W-Dateilöschung transaktional implementiert, unveränderter Debug/Release-Gegenlauf je 1/1 GREEN auf c4b2cb4f/86943148; Session 18/18 GREEN auf d0aca422 (2 Starts); reguläre Regression 18/18 GREEN auf fe3bd9e1; UnicodeCreate RED auf 5e92fe63 (ANSI-Pack-Subject, Ziel nicht erstellt), W-Create für einzelne reguläre Datei implementiert; ZIP-/7z-Hostmatrizen auf `65b04e33` GREEN. Native Archiv-ADS-Veröffentlichung RED; Restparität offen. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-zip-unicode-create-red).
 
 <a id="up-04"></a>
 
@@ -142,7 +142,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 
 ### [ ] MGMT-03 – Test-Registry gegen unbemerkte Auslassungen (**P2**, TEILBELEGT)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [MGMT-03](abnahme-details/MGMT-03.md#mgmt-03). Registry (169 Quellen), Session `--check` und `--list` PASS. Volltest auf `542c0030` an EFS-Vorprüfung blockiert. Standardfälle kumulativ 90/14/0. CI offen.
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [MGMT-03](abnahme-details/MGMT-03.md#mgmt-03). Registry (169 Quellen), Session `--check` und `--list` PASS. Volltest auf `65b04e33` 595/1/0 von 596, alle Voraussetzungen erfüllt; einziger RED Archiv-ADS (83). Sechs separate Gates und CI offen. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-volltest-595).
 
 ## 7. A5 – Release-7z/Setup/saubere VM
 
@@ -270,7 +270,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 
 ### [ ] QA-03 – Wiederholbarkeit, GUI-Flakiness und Ressourcen (**P1**, TEILBELEGT)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [QA-03](abnahme-details/QA-03.md#qa-03). Volltest a67c3589 569/14/0; 14/14 Fokus-REDs gezielt GREEN auf 7c88f549. Registry-Snapshot 1/1 und Strukturprüfungen GREEN auf e2b5be2d; letzter regulärer Vorgänger Slot 130, konkrete Schreibursache und vollständige Testisolation offen; Sonderdiagnose auf Nutzerwunsch zurückgestellt; lesender Smoke und Runner-Verträge GREEN auf b250518a; in den fünf ZIP-Läufen 87a5a929/888475be/5f1a42cc/c4b2cb4f/86943148 insgesamt 22 reguläre Fokus-Snapshots (inkl. UnicodeDelete RED/GREEN) konstant 1/0, zwei Debug-Clipboard-Retry-Warnungen ohne FAIL, Release und W-F8-GREEN ohne Warnung; Session d0aca422 18/18 GREEN mit weiteren 57 konstanten 1/0-Snapshots (kumulativ 79), keine Warnung; reguläre Regression fe3bd9e1 18/18 GREEN, weitere 36 konstante Snapshots (gesamt 115), keine Warnung; UnicodeCreate-RED 5e92fe63 zwei weitere 1/0-Snapshots (117), ein erfolgreicher Clipboard-Retry; Ursache/integrierte Stabilität offen. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-zip-unicode-create-red). Environment/Find/Filter/Renamer im Volltest PASS.
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [QA-03](abnahme-details/QA-03.md#qa-03). Volltest a67c3589 569/14/0; 14/14 Fokus-REDs gezielt GREEN auf 7c88f549. Registry-Snapshot 1/1 und Strukturprüfungen GREEN auf e2b5be2d; letzter regulärer Vorgänger Slot 130, konkrete Schreibursache und vollständige Testisolation offen; Sonderdiagnose auf Nutzerwunsch zurückgestellt; lesender Smoke und Runner-Verträge GREEN auf b250518a; in den fünf ZIP-Läufen 87a5a929/888475be/5f1a42cc/c4b2cb4f/86943148 insgesamt 22 reguläre Fokus-Snapshots (inkl. UnicodeDelete RED/GREEN) konstant 1/0, zwei Debug-Clipboard-Retry-Warnungen ohne FAIL, Release und W-F8-GREEN ohne Warnung; Session d0aca422 18/18 GREEN mit weiteren 57 konstanten 1/0-Snapshots (kumulativ 79), keine Warnung; reguläre Regression fe3bd9e1 18/18 GREEN, weitere 36 konstante Snapshots (gesamt 115), keine Warnung; UnicodeCreate-RED 5e92fe63 zwei weitere 1/0-Snapshots (117), ein erfolgreicher Clipboard-Retry; Ursache/integrierte Stabilität offen. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-zip-unicode-create-red). Environment/Find/Filter/Renamer im Volltest PASS. Nutzervolltest `65b04e33`: sämtliche GUI-Fälle GREEN, 1192 Fokus-Snapshots konstant 1/0; keine allgemeine Isolationsfreigabe. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-volltest-595).
 
 <a id="qa-04"></a>
 

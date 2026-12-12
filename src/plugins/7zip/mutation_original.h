@@ -206,7 +206,8 @@ public:
             if (error != ERROR_SUCCESS)
                 return error;
 
-            error = PreserveArchiveNamedStreams(Handle, stage.Handle);
+            error = MutationDaclDetail::Trace("archive ADS preservation",
+                PreserveArchiveNamedStreams(Handle, stage.Handle));
             if (error != ERROR_SUCCESS)
                 return error;
 

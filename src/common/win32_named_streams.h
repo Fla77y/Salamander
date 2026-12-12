@@ -10,6 +10,9 @@
 #include <map>
 #include <string>
 #include <vector>
+#ifdef SALAMANDER_MUTATION_DACL_DIAGNOSTICS
+#include <cstdio>
+#endif
 
 namespace Salamander
 {
@@ -178,6 +181,11 @@ inline DWORD CreateAlternateStream(HANDLE directory, std::wstring& streamName, H
     HANDLE opened = nullptr;
     const NTSTATUS result = open(&opened, FILE_WRITE_DATA | SYNCHRONIZE, &object, &status,
         nullptr, FILE_ATTRIBUTE_NORMAL, 0, FILE_OPEN_IF, FILE_SYNCHRONOUS_IO_NONALERT, nullptr, 0);
+#ifdef SALAMANDER_MUTATION_DACL_DIAGNOSTICS
+    std::fprintf(stderr, "ADS: NtCreateFile status=0x%08lX information=%llu\n",
+        static_cast<unsigned long>(static_cast<ULONG>(result)),
+        static_cast<unsigned long long>(status.Information));
+#endif
     if (result != 0)
         return winError(result);
     if (status.Information != FILE_CREATED)
