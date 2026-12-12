@@ -639,6 +639,131 @@ void VerifyAesEncryption(const WCHAR* archivePath, UnicodeArchiveListingV1& list
     run(3, 2, 8, AesFault::None, "fixture-password", ERROR_CANCELLED, true);
     std::puts("PASS: actual ZIP SPL AES AE-1/AE-2, all strengths, stored/deflate, authentication, CRC, sink failure and unchanged archive.");
 }
+
+enum class AesLayoutFault { None, DescriptorSize, DescriptorCrc, DescriptorTruncated, Mac, Zip64LocalSize };
+
+std::string AesExtendedZip(unsigned strength, unsigned version, unsigned method,
+                           bool wide, bool descriptor, bool signature, AesLayoutFault fault)
+{
+    // Reuse only the independently generated encrypted payload from the
+    // basic fixture. Construct the new record layout independently of the
+    // production parser, including all encryption overhead in packed size.
+    const std::string name = "\xe6\x9d\xb1\xe4\xba\xac.txt";
+    const auto basic = AesZip(strength, version, method, AesFault::None);
+    const auto prefix = std::string("unrelated-prefix:");
+    const unsigned packedSize = 4u * strength + 16u + (method == 8 ? 11u : 9u);
+    std::string packed = basic.substr(prefix.size() + 30u + name.size() + 11u, packedSize);
+    Require(packed.size() == packedSize, "combined AES fixture payload");
+    if (fault == AesLayoutFault::Mac) packed.back() ^= 1;
+    const unsigned crc = version == 1 ? Checksum("123456789") : 0;
+    const unsigned flags = descriptor ? 0x0809u : 0x0801u;
+    const unsigned marker = 0xffffffffu;
+    std::string extra;
+    U16(extra, 0x9901); U16(extra, 7); U16(extra, version);
+    extra += "AE"; extra.push_back(static_cast<char>(strength)); U16(extra, method);
+    std::string localExtra = extra, centralExtra = extra;
+    if (wide)
+    {
+        U16(localExtra, 1); U16(localExtra, 16);
+        U64(localExtra, fault == AesLayoutFault::Zip64LocalSize ? 1u : descriptor ? 0u : 9u);
+        U64(localExtra, descriptor ? 0u : packedSize);
+        U16(centralExtra, 1); U16(centralExtra, 16);
+        U64(centralExtra, 9); U64(centralExtra, packedSize);
+    }
+    std::string bytes;
+    U32(bytes, 0x04034b50); U16(bytes, 51); U16(bytes, flags); U16(bytes, 99);
+    U16(bytes, 0x1200); U16(bytes, 0x5821); U32(bytes, descriptor ? 0u : crc);
+    U32(bytes, wide ? marker : descriptor ? 0u : packedSize);
+    U32(bytes, wide ? marker : descriptor ? 0u : 9u);
+    U16(bytes, static_cast<unsigned>(name.size())); U16(bytes, static_cast<unsigned>(localExtra.size()));
+    bytes += name; bytes += localExtra; bytes += packed;
+    if (descriptor)
+    {
+        if (signature) U32(bytes, 0x08074b50);
+        U32(bytes, fault == AesLayoutFault::DescriptorCrc ? crc ^ 1u : crc);
+        const unsigned described = fault == AesLayoutFault::DescriptorSize ? packedSize - 10u : packedSize;
+        if (wide) { U64(bytes, described); U64(bytes, 9); }
+        else { U32(bytes, described); U32(bytes, 9); }
+        if (fault == AesLayoutFault::DescriptorTruncated) bytes.pop_back();
+    }
+    const auto central = static_cast<unsigned>(bytes.size());
+    U32(bytes, 0x02014b50); U16(bytes, 51); U16(bytes, 51); U16(bytes, flags); U16(bytes, 99);
+    U16(bytes, 0x1200); U16(bytes, 0x5821); U32(bytes, crc);
+    U32(bytes, wide ? marker : packedSize); U32(bytes, wide ? marker : 9u);
+    U16(bytes, static_cast<unsigned>(name.size())); U16(bytes, static_cast<unsigned>(centralExtra.size())); U16(bytes, 0);
+    U16(bytes, 0); U16(bytes, 0); U32(bytes, FILE_ATTRIBUTE_ARCHIVE); U32(bytes, 0);
+    bytes += name; bytes += centralExtra;
+    const auto centralSize = static_cast<unsigned>(bytes.size()) - central;
+    U32(bytes, 0x06054b50); U16(bytes, 0); U16(bytes, 0); U16(bytes, 1); U16(bytes, 1);
+    U32(bytes, centralSize); U32(bytes, central); U16(bytes, 0);
+    return prefix + bytes;
+}
+
+void VerifyAesExtendedLayouts(const WCHAR* archivePath, UnicodeArchiveListingV1& listing, AesProbe probe)
+{
+    const std::filesystem::path file(L"\\\\?\\" + std::wstring(archivePath));
+    Decoder decoder;
+    Crypt crypt;
+    auto run = [&](unsigned strength, unsigned version, unsigned method, bool wide,
+                   bool descriptor, bool signature, AesLayoutFault fault) {
+        const auto original = AesExtendedZip(strength, version, method, wide, descriptor, signature, fault);
+        {
+            std::ofstream out(file, std::ios::binary | std::ios::trunc);
+            out.write(original.data(), static_cast<std::streamsize>(original.size()));
+            out.close();
+            Require(static_cast<bool>(out), "combined AES fixture write");
+        }
+        Listing listed;
+        Require(listing.ListMembersW(archivePath, Listing::Collect, &listed) != FALSE &&
+                listed.Rows.size() == 1 && listed.Names == std::vector<std::wstring>{L"\u6771\u4eac.txt"} &&
+                listed.Rows[0].IsEncrypted, "combined AES exact listed identity");
+        listed.Rows[0].Path = listed.Names[0].c_str();
+        Output output(1);
+        const UnicodeArchiveOutputV1 sink{sizeof(UnicodeArchiveOutputV1), &output, Output::Write, Output::Complete};
+        constexpr char password[] = "fixture-password";
+        const DWORD actual = probe(archivePath, listed.Rows.data(), 1, &sink, &decoder, Output::Progress,
+                                   &output, password, static_cast<DWORD>(sizeof(password) - 1), &crypt);
+        const DWORD expected = fault == AesLayoutFault::None ? ERROR_SUCCESS :
+                               fault == AesLayoutFault::Mac ? ERROR_CRC : ERROR_BAD_FORMAT;
+        if (actual != expected)
+            std::fprintf(stderr, "AES combined strength=%u version=%u method=%u wide=%d descriptor=%d signature=%d fault=%d: expected %lu got %lu\n",
+                         strength, version, method, static_cast<int>(wide), static_cast<int>(descriptor),
+                         static_cast<int>(signature), static_cast<int>(fault), expected, actual);
+        Require(actual == expected && decoder.Idle() && crypt.Idle(), "combined AES result and context release");
+        if (expected == ERROR_SUCCESS)
+            Require(output.Data[0] == "123456789" && output.Completions[0] == 1, "combined AES exact output");
+        else
+        {
+            Require(output.Completions[0] == 0, "combined AES failure never completes");
+            if (expected != ERROR_CRC)
+                Require(output.Writes == 0, "combined AES layout failure before output");
+        }
+        std::ifstream in(file, std::ios::binary);
+        Require(static_cast<bool>(in), "combined AES source reopen");
+        const std::string after((std::istreambuf_iterator<char>(in)), {});
+        Require(after == original, "combined AES source unchanged");
+    };
+    for (unsigned strength = 1; strength <= 3; ++strength)
+        for (const unsigned version : {1u, 2u})
+            for (const unsigned method : {0u, 8u})
+            {
+                run(strength, version, method, true, false, false, AesLayoutFault::None);
+                for (const bool wide : {false, true})
+                    for (const bool signature : {false, true})
+                        run(strength, version, method, wide, true, signature, AesLayoutFault::None);
+            }
+    for (const bool wide : {false, true})
+        for (const bool signature : {false, true})
+        {
+            run(3, 2, 8, wide, true, signature, AesLayoutFault::DescriptorSize);
+            run(3, 2, 8, wide, true, signature, AesLayoutFault::DescriptorCrc);
+            run(3, 2, 8, wide, true, signature, AesLayoutFault::DescriptorTruncated);
+            run(3, 2, 8, wide, true, signature, AesLayoutFault::Mac);
+        }
+    run(1, 1, 0, true, false, false, AesLayoutFault::Zip64LocalSize);
+    run(1, 1, 0, true, true, true, AesLayoutFault::Zip64LocalSize);
+    std::puts("PASS: actual ZIP SPL AES combined ZIP64 local sizes and signed/unsigned descriptors, authentication and malformed layouts.");
+}
 } // namespace
 
 int wmain(int argc, WCHAR** argv)
@@ -655,6 +780,7 @@ int wmain(int argc, WCHAR** argv)
         VerifyExtendedLayouts(argv[2], listing, Symbol<Probe>(module.Handle, "OpenSalZipWideExtractionProbeV1"));
         VerifyTraditionalEncryption(argv[2], listing, Symbol<PasswordProbe>(module.Handle, "OpenSalZipWideExtractionPasswordProbeV1"));
         VerifyAesEncryption(argv[2], listing, Symbol<AesProbe>(module.Handle, "OpenSalZipWideExtractionAesProbeV1"));
+        VerifyAesExtendedLayouts(argv[2], listing, Symbol<AesProbe>(module.Handle, "OpenSalZipWideExtractionAesProbeV1"));
         return 0;
     }
     catch (const std::exception& e)
