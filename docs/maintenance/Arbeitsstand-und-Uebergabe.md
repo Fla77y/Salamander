@@ -39,7 +39,7 @@ Vollständige Nachweise einschließlich Logs, Hashes, Varianten, Assertions und 
 
 ## 4. Aktive Fehler und nächste konkrete Arbeit
 
-**Vorrang (A11):** Einziger aktueller RED `archive_mutation_ads.cpp` (Fall 83), Veröffentlichung unerwartet. Test unverändert; gezielter Diagnosegegenlauf mit bestehendem MSVC-Diagnoseflag vor jeder größeren Regression, siehe [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-volltest-595). EFS-Präflight, 103/104 Standardplanplätze und sämtliche GUI-Fälle auf dem Nutzerrechner GREEN. Historische Vorläufe:
+**Vorrang (A11):** Einziger aktueller RED `archive_mutation_ads.cpp` (Fall 83), Veröffentlichung unerwartet. Diagnosegegenlauf `fd3fd70a` RED, Win32 32 / NTSTATUS C0000043 beim ADS-Open. Produktkorrektur: FILE_SHARE_DELETE nur für kurzlebige Archiv-ADS-Handles, Basis-Handles und rekursive Kopierroute unverändert. Unveränderten Einzelfall mit Diagnoseflag neu bauen und ausführen; GREEN offen. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-13-archiv-ads-sharing). EFS-Präflight, 103/104 Standardplanplätze und sämtliche GUI-Fälle auf dem Nutzerrechner GREEN. Historische Vorläufe:
 
 Volltest `a67c3589` 569/14/0 von 583; alle 14 Fokus-REDs gezielt GREEN auf `7c88f5494c1fea4ae5f34ca0ceb4a6a917ee79f2`. In jedem Hostlauf controlId=1001, Klasse Edit, abgesicherter einmaliger Escape, anschließend echter F3/Viewer/Quellbytes PASS; beide Plugin-Manager mit 33 SPL und UnRAR PASS. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-09-pictview-fokus-green). Kein integrierter GREEN.
 

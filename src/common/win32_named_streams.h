@@ -154,7 +154,8 @@ public:
     }
 };
 
-inline DWORD CreateAlternateStream(HANDLE directory, std::wstring& streamName, HANDLE& stream)
+inline DWORD CreateAlternateStream(HANDLE directory, std::wstring& streamName, HANDLE& stream,
+    bool shareDelete = false)
 {
     UNICODE_STRING name{};
     if (streamName.size() > USHRT_MAX / sizeof(wchar_t))
@@ -179,8 +180,12 @@ inline DWORD CreateAlternateStream(HANDLE directory, std::wstring& streamName, H
     // the same operation tells us whether we created it.
     IO_STATUS_BLOCK status{};
     HANDLE opened = nullptr;
+    // A base-file handle with DELETE access requires delete sharing on all
+    // named streams. Keep read/write sharing denied on this stream; the
+    // caller's retained base handle continues to prevent external deletion.
+    const DWORD sharing = shareDelete ? FILE_SHARE_DELETE : 0u;
     const NTSTATUS result = open(&opened, FILE_WRITE_DATA | SYNCHRONIZE, &object, &status,
-        nullptr, FILE_ATTRIBUTE_NORMAL, 0, FILE_OPEN_IF, FILE_SYNCHRONOUS_IO_NONALERT, nullptr, 0);
+        nullptr, FILE_ATTRIBUTE_NORMAL, sharing, FILE_OPEN_IF, FILE_SYNCHRONOUS_IO_NONALERT, nullptr, 0);
 #ifdef SALAMANDER_MUTATION_DACL_DIAGNOSTICS
     std::fprintf(stderr, "ADS: NtCreateFile status=0x%08lX information=%llu\n",
         static_cast<unsigned long>(static_cast<ULONG>(result)),
@@ -197,7 +202,8 @@ inline DWORD CreateAlternateStream(HANDLE directory, std::wstring& streamName, H
     return ERROR_SUCCESS;
 }
 
-inline DWORD Copy(HANDLE original, HANDLE staging, const Inventory& expected)
+inline DWORD Copy(HANDLE original, HANDLE staging, const Inventory& expected,
+    bool shareDelete = false)
 {
     constexpr DWORD prefix = static_cast<DWORD>(offsetof(WIN32_STREAM_ID, cStreamName));
     static_assert(prefix == 20, "Unexpected Win32 backup stream header layout");
@@ -249,7 +255,7 @@ inline DWORD Copy(HANDLE original, HANDLE staging, const Inventory& expected)
         // The inventory has already validated this as a single named $DATA
         // stream. Create it from the pinned directory, even if it is empty.
         HANDLE stream = INVALID_HANDLE_VALUE;
-        error = CreateAlternateStream(staging, name, stream);
+        error = CreateAlternateStream(staging, name, stream, shareDelete);
         if (error != ERROR_SUCCESS)
             return error;
         struct CloseStream

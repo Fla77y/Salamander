@@ -6,6 +6,8 @@
 
 <a id="aud-plugin-7z-0002"></a>
 
+**13.12.** Archiv-ADS-RED auf fd3fd70a (Win32 32), NTFS-Sharing-Korrektur für kurzlebigen ADS-Handle; Basis-Handles unverändert. GREEN offen. [Nachweis](../Entwicklungsjournal.md#nachweis-2026-12-13-archiv-ads-sharing).
+
 **12.12., `542c0030`.** Standard-Archivfälle in der verfügbaren Windows-Sitzung teilweise RED. Der gezielte Parent-Gegenlauf belegt Win32 1314 beim Öffnen des isolierten Originalarchivs mit Audit-Zugriff. Dem DACL-/Owner-Group-Test fehlen verifizierbare Sicherheits-Fixtures. Zusammenhängende Ursachen und verbleibende Einzelfälle stehen im [Journal](../Entwicklungsjournal.md#nachweis-2026-12-12-test-all-fortsetzung).
 
 ## AUD-PLUGIN-7Z-0002 – Von der Engine gelieferter W-Name wird vor der Panelübergabe verengt

@@ -41,7 +41,10 @@ inline DWORD PreserveArchiveNamedStreams(HANDLE original, HANDLE staging)
         !SetFilePointerEx(original, zero, nullptr, FILE_BEGIN))
         return GetLastError();
 
-    error = Copy(original, staging, expected);
+    // Archive staging holds DELETE access for later handle-based rename.
+    // Only the transient ADS handle needs FILE_SHARE_DELETE; never loosen
+    // sharing on the retained original or staging base handle.
+    error = Copy(original, staging, expected, true);
     if (error != ERROR_SUCCESS)
         return error;
     Inventory sourceAfter, stagedAfter;
