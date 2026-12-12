@@ -222,3 +222,7 @@ Ausgangs-HEAD `fe3bd9e13dd362f38269f28389a5947897671dfb`: die beiden W-F8-Eintr�
 ## 13.12.2026 – Rotation Standardnachweis
 
 Quell-HEAD `fd3fd70a4bbfd885f0c145554932a960d8f9a3d2`, ursprünglicher Pfad `docs/maintenance/Entwicklungsjournal.md`, Git-Blob `ceb350f739937e8db3871e00619e677eb97b8498`, 29927 Zeichen. [Byteidentisches Original](2026-12-13-fd3fd70a/Entwicklungsjournal.md#nachweis-2026-12-12-test-all-fortsetzung). Nur historischer Standardnachweis rotiert, Anker und aktive RED/GREEN-Nachweise erhalten.
+
+## 13.12.2026 – A12-Nachrotation auf 35bd7e03
+
+Ausgangs-HEAD `35bd7e039811fd70a651cdcd0ef2bd1f971e7993`. ZIP-W-Create-Eintrag `nachweis-2026-12-12-zip-unicode-create-red` vollständig wortgleich im vorhandenen [Originaljournal fd3fd70a](2026-12-13-fd3fd70a/Entwicklungsjournal.md#nachweis-2026-12-12-zip-unicode-create-red) (Blob `ceb350f739937e8db3871e00619e677eb97b8498`); keine neue Archivkopie. Aktiver Anker bleibt erhalten, Journal 29716 → 28874 Zeichen inklusive neuem Nachweis. Strukturgegenlauf im folgenden Volltest offen.

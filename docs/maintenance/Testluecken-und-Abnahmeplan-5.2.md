@@ -84,13 +84,13 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 
 ### [ ] UP-03 – Archive und externe/virtuelle Dateisysteme (**P0**, OFFEN)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [UP-03](abnahme-details/UP-03.md#up-03). ZIP-SPL inkl. AES-Kombinationsmatrix Debug x64 GREEN auf cf2e4a71; produktive ZIP-W-Panel-/F5-Anbindung mit V3-Decline und Passwortdialog Debug/Release x64 je 4/4 GREEN (87a5a929/888475be); UnicodeDelete Debug RED auf 5f1a42cc (Fehler 50, unverändertes Archiv); W-Dateilöschung transaktional implementiert, unveränderter Debug/Release-Gegenlauf je 1/1 GREEN auf c4b2cb4f/86943148; Session 18/18 GREEN auf d0aca422 (2 Starts); reguläre Regression 18/18 GREEN auf fe3bd9e1; UnicodeCreate RED auf 5e92fe63 (ANSI-Pack-Subject, Ziel nicht erstellt), W-Create für einzelne reguläre Datei implementiert; ZIP-/7z-Hostmatrizen auf `65b04e33` GREEN. Native Archiv-ADS-Veröffentlichung RED→GREEN auf `fd3fd70a`/`41881555`, 1/1. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-13-archiv-ads-green). Restparität offen. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-zip-unicode-create-red).
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [UP-03](abnahme-details/UP-03.md#up-03). ZIP-SPL inkl. AES-Kombinationsmatrix Debug x64 GREEN auf cf2e4a71; produktive ZIP-W-Panel-/F5-Anbindung mit V3-Decline und Passwortdialog Debug/Release x64 je 4/4 GREEN (87a5a929/888475be); UnicodeDelete Debug RED auf 5f1a42cc (Fehler 50, unverändertes Archiv); W-Dateilöschung transaktional implementiert, unveränderter Debug/Release-Gegenlauf je 1/1 GREEN auf c4b2cb4f/86943148; Session 18/18 GREEN auf d0aca422 (2 Starts); reguläre Regression 18/18 GREEN auf fe3bd9e1; UnicodeCreate RED auf 5e92fe63 (ANSI-Pack-Subject, Ziel nicht erstellt), W-Create für einzelne reguläre Datei implementiert; ZIP-/7z-Hostmatrizen auf `65b04e33` GREEN. Native Archiv-ADS-Veröffentlichung RED→GREEN auf `fd3fd70a`/`41881555`, 1/1. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-13-archiv-ads-green). Verwandte Archivregression auf `35bd7e03` 3/3 GREEN. Restparität offen. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-zip-unicode-create-red).
 
 <a id="up-04"></a>
 
 ### [ ] UP-04 – Kopieren/Bewegen über Volume- und Worker-Grenzen (**P0**, TEILBELEGT)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [UP-04](abnahme-details/UP-04.md#up-04). Native ADS-Regression samt direkter Kollisionsprobe am 12.12. x64 und Win32 GREEN; Archiv-ADS-Sharing-Korrektur lässt diese Standardroute unverändert, verwandte Regression jetzt fällig (Fall 83 GREEN auf `41881555`). Filtergegenläufe vom 09.12. kumulativ 36/36. Weitere Abnahme offen, siehe [Übergabe](Arbeitsstand-und-Uebergabe.md).
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [UP-04](abnahme-details/UP-04.md#up-04). Native ADS-Regression samt direkter Kollisionsprobe am 12.12. x64 und Win32 GREEN; Archiv-ADS-Sharing-Korrektur lässt diese Standardroute unverändert, verwandte ADS-/Kompressionsregression auf `35bd7e03` 2/2 GREEN. Filtergegenläufe vom 09.12. kumulativ 36/36. Weitere Abnahme offen, siehe [Übergabe](Arbeitsstand-und-Uebergabe.md).
 
 <a id="up-05"></a>
 
@@ -142,7 +142,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 
 ### [ ] MGMT-03 – Test-Registry gegen unbemerkte Auslassungen (**P2**, TEILBELEGT)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [MGMT-03](abnahme-details/MGMT-03.md#mgmt-03). Registry (169 Quellen), Session `--check` und `--list` PASS. Volltest auf `65b04e33` 595/1/0 von 596, alle Voraussetzungen erfüllt; Archiv-ADS (83) isoliert GREEN auf `41881555`; kumulativ 596/596, integrierter GREEN offen. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-13-archiv-ads-green). Sechs separate Gates und CI offen. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-volltest-595).
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [MGMT-03](abnahme-details/MGMT-03.md#mgmt-03). Registry (169 Quellen), Session `--check` und `--list` PASS. Volltest auf `65b04e33` 595/1/0 von 596, alle Voraussetzungen erfüllt; Archiv-ADS (83) isoliert GREEN auf `41881555`; kumulativ 596/596; verwandte Regression 5/5 GREEN auf `35bd7e03`, Volltest jetzt fällig. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-13-ads-regression-green). Sechs separate Gates und CI offen. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-volltest-595).
 
 ## 7. A5 – Release-7z/Setup/saubere VM
 

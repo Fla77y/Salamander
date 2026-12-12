@@ -6,7 +6,7 @@
 
 <a id="aud-plugin-7z-0002"></a>
 
-**13.12.** Archiv-ADS-RED auf fd3fd70a (Win32 32), NTFS-Sharing-Korrektur für kurzlebigen ADS-Handle; Basis-Handles unverändert. Unveränderter Gegenlauf auf 41881555 GREEN, Exit 0; verwandte Regression offen. [Nachweis](../Entwicklungsjournal.md#nachweis-2026-12-13-archiv-ads-green).
+**13.12.** Archiv-ADS-RED auf fd3fd70a (Win32 32), NTFS-Sharing-Korrektur für kurzlebigen ADS-Handle; Basis-Handles unverändert. Unveränderter Gegenlauf auf 41881555 GREEN, Exit 0; verwandte Archivregression auf 35bd7e03 3/3 GREEN; Volltest offen. [Nachweis](../Entwicklungsjournal.md#nachweis-2026-12-13-ads-regression-green). [Nachweis](../Entwicklungsjournal.md#nachweis-2026-12-13-archiv-ads-green).
 
 **12.12., `542c0030`.** Standard-Archivfälle in der verfügbaren Windows-Sitzung teilweise RED. Der gezielte Parent-Gegenlauf belegt Win32 1314 beim Öffnen des isolierten Originalarchivs mit Audit-Zugriff. Dem DACL-/Owner-Group-Test fehlen verifizierbare Sicherheits-Fixtures. Zusammenhängende Ursachen und verbleibende Einzelfälle stehen im [Journal](../Entwicklungsjournal.md#nachweis-2026-12-12-test-all-fortsetzung).
 
