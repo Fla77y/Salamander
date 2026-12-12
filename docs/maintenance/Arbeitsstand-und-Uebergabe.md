@@ -40,29 +40,22 @@ Vollständige Nachweise einschließlich Logs, Hashes, Varianten, Assertions und 
 
 **Vorrang (A11):** Volltest `a67c3589` 569/14/0 von 583; alle 14 Fokus-REDs gezielt GREEN auf `7c88f5494c1fea4ae5f34ca0ceb4a6a917ee79f2`. In jedem Hostlauf controlId=1001, Klasse Edit, abgesicherter einmaliger Escape, anschließend echter F3/Viewer/Quellbytes PASS; beide Plugin-Manager mit 33 SPL und UnRAR PASS. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-09-pictview-fokus-green). Kein integrierter GREEN.
 
-**Nächster Schritt (QA-03):** Struktur-/Vertragsprüfungen auf `e2b5be2d` GREEN, Registry-Snapshot Command Line=1 / Command Line Focused=1; vier PictView-/Plugin-Sessiongruppen erwartungsgemäß BLOCKED. Volltestlog 130–138 ausgewertet: letzter regulärer Vorgänger Slot 130 (Debug kurzer Recycle-Restore), Slots 131–133 nachweislich mit `-IsolatedConfiguration`. Slot 130 führt keinen expliziten SaveConfig aus; der Treiber beendet den eigenen Host per Kill/WaitForExit, regulärer SaveConfig bei explizitem Speichern/Export oder AutoSave beim Schließen. Damit kein Beleg, dass Slot 130 den Fokuswert gesetzt hat; historischer Vorzustand fehlt. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-fokus-isolation).
+**QA-03 – Nutzerentscheidung 12.12.:** Weitere isolierte Fokus-/VM-Diagnoseserien zurückgestellt, Entwicklung fortsetzen. Registry-Snapshot 1/1 bestätigt, letzte reguläre Vorgängerposition 130, konkrete Schreibursache unbewiesen. Die 14 früheren Fokus-REDs sind gezielt GREEN; integrierter GREEN offen. Begleitlogging `FOCUS-REGISTRY` in regulären Managerläufen vor/nach tatsächlich ausgeführten Invoke-TestCase-Fällen, im Session-Runner vor Host-/Workerstart, nach Worker/Cleanup und am Varianten-/Sessionende. Nur lesend, zwei boolesche Registry-Werte (oder missing/invalid/unavailable), UTC, Fallname und Runner-/bekannter Host-PID; keine Inhalte/Pfade. Manager-Transcript bzw. Session `focus-registry.log`. Keine Testassertionen, Start-/Cleanup-Verträge, Produktcode, Registry oder Testmatrix geändert. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-fokus-begleitlogging).
 
-**Diagnose BLOCKIERT:** Nutzerlauf auf `bf5355b6` vor GUI-Start an Vorzustandsprüfung abgebrochen; lesender Folgesnapshot auf `7ade999c` bestätigt erneut Command Line=1 / Command Line Focused=1. Separates Testprofil nicht bestätigt, kein neuer RED/GREEN und keine kausale Zuordnung des Registry-Writers. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-fokus-snapshot-bestaetigt). Keine weiteren identischen Snapshots oder Wiederholungen. Diagnose erst in einem separaten Testprofil mit Fokus 0 fortsetzen; bis dahin QA-03 offen. Für die Vorbereitung ausschließlich dort die Kommandozeile sichtbar lassen, Dateipanel fokussieren und Salamander regulär schließen (normaler AutoSave muss aktiv sein); anschließend den definierten Vorzustand lesend prüfen. Keine Änderung des produktiven Profils.
-
-**Gezielte Diagnose:** Keine weitere Volltestserie, kein Rebuild, keine Änderung des produktiven Profils. Nur in einem bereits eingerichteten, separaten Windows-Testbenutzerprofil/VM mit regulären x64-Binärdateien und vorhandener Konfiguration (Command Line=1, Command Line Focused=0); keine fremden Salamander-Instanzen. Einen einzigen bisherigen Vorgängerfall ausführen, beide Registry-Werte und Exitcode davor/danach lesen. Keine automatische Registry-Änderung; bei abweichendem Vorzustand/fehlender Testumgebung abbrechen. Falls kein separates Profil verfügbar, Diagnose offenlassen statt das produktive Profil zu manipulieren.
+**Nächster Schritt:** Begleitlogging einmal ohne GUI auf Syntax/Lesbarkeit prüfen, bestehende Runner-/Strukturverträge unverändert prüfen; keine Wiederholung der Fokus-GUI-Fälle. Danach weitere Produktarbeit anhand Audit/Gaps, insbesondere AUD-PLUGIN-ZIP-0001 / UP-03 (exakte W-Namensidentität im ZIP-Zentralverzeichnis; zunächst Quell-/RED-Abgleich, keine Änderung ohne belegten Defekt).
 
 ```powershell
 git pull --ff-only origin bugfix/v5.2
 if ($LASTEXITCODE -ne 0) { throw 'Fast-forward fehlgeschlagen' }
-if (Get-Process salamand -ErrorAction SilentlyContinue) { throw 'Salamander zuerst schliessen' }
-$key = 'HKCU:\Software\Open Salamander\5.2\Configuration'
-$before = Get-ItemProperty -LiteralPath $key -ErrorAction Stop
-$before | Select-Object 'Command Line','Command Line Focused' | Format-List
-if ($before.'Command Line' -ne 1 -or $before.'Command Line Focused' -ne 0) { throw 'Definierter Testprofil-Vorzustand fehlt' }
-$exe = (Resolve-Path '.\.Build\salamander\Debug_x64\salamand.exe').Path
-pwsh -Sta -NoProfile -File .\tools\release\tests\Test-SalamanderGui-LongPaths.ps1 -SalamanderExe $exe -ShortUnicodeRecycleOnly -VerifyRecycleRestore
-$exitCode = $LASTEXITCODE
-Get-ItemProperty -LiteralPath $key -ErrorAction Stop | Select-Object 'Command Line','Command Line Focused' | Format-List
-Write-Host "Exitcode: $exitCode"
-if ($exitCode -ne 0) { throw 'Gezielte Diagnose fehlgeschlagen' }
+pwsh -NoProfile -Command '. .\tools\release\Gui-FocusDiagnostics.ps1; Write-GuiFocusDiagnostic -Runner smoke -Case read-only -Phase before'
+if ($LASTEXITCODE -ne 0) { throw 'Fokusdiagnostik fehlgeschlagen' }
+pwsh -NoProfile -File .\tools\release\tests\Test-TestRegistry.ps1
+if ($LASTEXITCODE -ne 0) { throw 'Registry-Vertragspruefung fehlgeschlagen' }
+pwsh -NoProfile -File .\manage-gui-session.ps1 --check
+if ($LASTEXITCODE -ne 0) { throw 'Session-Adapterpruefung fehlgeschlagen' }
 ```
 
-Ein unveränderter Wert widerlegt nur eine reproduzierbare Zustandsänderung dieses Falls unter den gewählten Bedingungen, nicht eine historische Schreiboperation oder einen gleichwertigen Registry-Write. Bei Änderung gezielt Schreibpfad/PID ermitteln; bei unverändertem Wert keine erneute Serie ohne Hypothese. Produktverhalten (Speichern/Wiederherstellen des Fokus) bleibt erhalten. Instrumentierte Läufe benötigen GUID-Profile; reguläre Produktionsbinärnachweise eine getrennte Umgebung. Session-Runner bleibt vertragsgemäß ein Host je Variante, separate Hostgruppen BLOCKED. Sechs separate Gates, Volltest/Setup, reguläre Build-/Win32-/Reload-Fehlerfallparität, weitere Worker-/Kollisions-/Metadaten-/Clipboard-, rekursive/privilegierte ACL-/Owner-Recovery-/EFS-/Dateisystemmatrix und Legacy-Parität offen. Nutzerentscheidung 08.12. zu Clipboard-Serien bleibt bestehen. Release NO-GO.
+Bei normalen Folgetests Fokuszeilen auswerten, bei Wertänderung Fallgrenze/Host-Identität und zugehörigen Logkontext sichern. Gleicher Wert beweist keine Schreibfreiheit; keine kausale Zuordnung allein aus Snapshot-Korrelation, kein PASS für Diagnose. Separates Testprofil/VM mit kontrolliertem Fokus 0 bleibt spätere Option; keine produktive Registry verändern. Sechs separate Gates, Volltest/Setup, reguläre Build-/Win32-/Reload-Fehlerfallparität, weitere Worker-/Kollisions-/Metadaten-/Clipboard-, rekursive/privilegierte ACL-/Owner-Recovery-/EFS-/Dateisystemmatrix und Legacy-Parität offen. Nutzerentscheidung 08.12. zu Clipboard-Serien bleibt bestehen. Release NO-GO.
 
 **Weitere offene Arbeitsbereiche:** [Abnahmeplan](Testluecken-und-Abnahmeplan-5.2.md) und [Auditindex](Code-Audit-und-Massnahmenkatalog-5.2.md) führen sämtliche verbleibenden Aufgaben und Restrisiken. Die neuen Arbeitsstandsblöcke der Einzelkarten trennen belegte Teilfälle, verbleibende Grenzen und nächsten Prüfauftrag.
 

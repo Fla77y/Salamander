@@ -2,9 +2,11 @@
 # Collect independent test failures without changing fail-fast behavior of --test.
 Set-StrictMode -Version Latest
 . (Join-Path $PSScriptRoot 'Gui-WaitTiming.ps1')
+. (Join-Path $PSScriptRoot 'Gui-FocusDiagnostics.ps1')
 
 function Initialize-TestRun {
-    param([switch]$CollectFailures, [string]$GuiTimingRoot)
+    param([switch]$CollectFailures, [string]$GuiTimingRoot, [switch]$ObserveGuiFocus)
+    $script:ObserveGuiFocus = [bool]$ObserveGuiFocus
     $script:GuiTimingRoot = $GuiTimingRoot
     $script:CollectTestFailures = [bool]$CollectFailures
     $script:TestOutcomes = [System.Collections.Generic.List[object]]::new()
@@ -124,6 +126,9 @@ function Invoke-TestCase {
         return
     }
 
+    if ($script:ObserveGuiFocus) {
+        Write-GuiFocusDiagnostic -Runner manager -Case $Name -Phase before
+    }
     $watch = [Diagnostics.Stopwatch]::StartNew()
     $timingPassed = $false
     $script:CurrentTestSkipReason = $null
@@ -162,6 +167,9 @@ function Invoke-TestCase {
     }
     finally {
         $watch.Stop()
+        if ($script:ObserveGuiFocus) {
+            Write-GuiFocusDiagnostic -Runner manager -Case $Name -Phase after
+        }
         if ($RequiresGuiSafety -and $script:GuiTimingRoot) {
             try {
                 $dir = Get-GuiTimingDirectory -Root $script:GuiTimingRoot -Identity ('manager-v1|' + $Name)

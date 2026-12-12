@@ -818,6 +818,7 @@ if (-not $IsWindows -or [Threading.Thread]::CurrentThread.GetApartmentState() -n
     -not [Environment]::UserInteractive) { throw 'Run in an unlocked interactive Windows desktop: pwsh -Sta -NoProfile -File manage-gui-session.ps1 ...' }
 $null=Get-SessionDriver
 Initialize-SessionNative
+. (Join-Path $sessionRepo 'tools/release/Gui-FocusDiagnostics.ps1')
 if (@(Get-Process salamand -ErrorAction SilentlyContinue).Count -ne 0) {
     throw 'Close all existing Salamander instances; no foreign process will be attached or terminated.'
 }
@@ -838,6 +839,7 @@ $sessionLogs=Join-Path $sessionRepo ('.Build\logs\gui-session-'+(Get-Date -Forma
 $null=[IO.Directory]::CreateDirectory($sessionRoot)
 $null=[IO.Directory]::CreateDirectory($sessionLogs)
 $sessionReport=Join-Path $sessionLogs 'results.json'
+$sessionFocusLog=Join-Path $sessionLogs 'focus-registry.log'
 $sessionResults=[Collections.Generic.List[object]]::new()
 $sessionStarts=[Collections.Generic.List[object]]::new()
 $sessionApp=$null
@@ -894,6 +896,8 @@ try {
             if (-not $caseBlock -and -not $sessionBinaryHash) { $caseBlock="Missing built binary: $sessionExe" }
             if (-not $caseBlock -and $case.Parameters.ContainsKey('ZipHostEncryption') -and -not $sessionSevenZip) { $caseBlock='7z.exe not available' }
             if ($caseBlock) { Add-SessionResult $case.Name BLOCKED $caseBlock 0; continue }
+            $focusHostId = if ($null -eq $sessionApp) { 0 } else { $sessionApp.Id }
+            Write-GuiFocusDiagnostic -Runner session -Case $case.Name -Phase before -HostProcessId $focusHostId -LogPath $sessionFocusLog
             if ($null -eq $sessionApp) {
                 if (@(Get-Process salamand -ErrorAction SilentlyContinue).Count -ne 0) { throw 'Foreign Salamander appeared before launch.' }
                 $sessionGeneration=Join-Path $sessionRoot ([guid]::NewGuid().ToString('N'))
@@ -912,6 +916,7 @@ try {
                 Write-SessionReport
             }
             $sessionCasePid=$sessionApp.Id
+            Write-GuiFocusDiagnostic -Runner session -Case $case.Name -Phase before-worker -HostProcessId $sessionCasePid -LogPath $sessionFocusLog
             $sessionCaseClock=[Diagnostics.Stopwatch]::StartNew()
             $sessionCaseBase=Join-Path $sessionLogs ('case-{0:D3}' -f $sessionIndex)
             $sessionManifest=$sessionCaseBase+'.input.json'
@@ -954,12 +959,14 @@ try {
                 $sessionModeBlock="Previous case did not establish safe reusable state ($sessionHealth); no restart of a responsive/unknown host"
                 $sessionDetail=("$sessionDetail; $sessionModeBlock").Trim('; ')
             }
+            Write-GuiFocusDiagnostic -Runner session -Case $case.Name -Phase after -HostProcessId $sessionCasePid -LogPath $sessionFocusLog
             Add-SessionResult $case.Name $sessionStatus $sessionDetail $sessionCaseClock.ElapsedMilliseconds $sessionCasePid $sessionOut
         }
         # End of variant, not a recovery restart. Debug and Release are
         # different executables and cannot run in the same process.
         Stop-OwnedSession $sessionApp
         $sessionApp=$null
+        Write-GuiFocusDiagnostic -Runner session -Case $mode -Phase variant-cleanup -LogPath $sessionFocusLog
     }
 }
 catch {
@@ -993,6 +1000,7 @@ finally {
         catch { $sessionFailure='Session TEMP cleanup failed: '+$_.Exception.Message }
     } else { Write-Host "Session diagnostics retained: $sessionRoot" }
     $sessionWatch.Stop()
+    Write-GuiFocusDiagnostic -Runner session -Case 'session' -Phase final-cleanup -LogPath $sessionFocusLog
     Write-SessionReport
     Write-Host "JSON: $sessionReport"
     Write-Host "Starts: $($sessionStarts.Count); PASS: $(@($sessionResults | Where-Object Status -eq 'PASS').Count); FAIL: $(@($sessionResults | Where-Object Status -eq 'FAIL').Count); BLOCKED: $(@($sessionResults | Where-Object Status -eq 'BLOCKED').Count)"
