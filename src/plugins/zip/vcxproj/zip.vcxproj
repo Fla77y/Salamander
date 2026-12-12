@@ -120,6 +120,15 @@
       <LanguageStandard>stdcpplatest</LanguageStandard>
     </ClCompile>
   </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(OpenSalZipWideProbe)'=='true'">
+    <ClCompile>
+      <PreprocessorDefinitions>OPENSAL_ZIP_WIDE_PROBE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <Target Name="ValidateZipWideProbeBuild" BeforeTargets="PrepareForBuild" Condition="'$(OpenSalZipWideProbe)'=='true'">
+    <Error Condition="'$(Platform)'!='x64'" Text="ZIP wide extraction probe requires x64." />
+    <Error Condition="$([System.String]::Copy('$(OPENSAL_BUILD_DIR)').EndsWith('zip-wide-extraction-probe\')) != 'True'" Text="ZIP probe must use its dedicated build root." />
+  </Target>
   <ItemGroup>
     <ClCompile Include="..\..\shared\dbg.cpp">
     </ClCompile>

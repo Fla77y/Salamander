@@ -67,6 +67,24 @@ extern "C" BOOL WINAPI SalamanderPluginQueryUnicodeArchiveListing(
     return TRUE;
 }
 
+#ifdef OPENSAL_ZIP_WIDE_PROBE
+// Not a production SDK capability. This export exists only in the isolated
+// probe build and exercises the same service boundary as the host adapter.
+extern "C" __declspec(dllexport) DWORD WINAPI OpenSalZipWideExtractionProbeV1(
+    const WCHAR* path, const SalamanderSdk::UnicodeArchiveMemberV1* expected, DWORD count,
+    const SalamanderSdk::UnicodeArchiveOutputV1* output, CSalamanderZLIBAbstract* library,
+    CZipList::WideProgress progress, void* progressContext)
+{
+    try
+    {
+        CZipList zip;
+        return zip.TransferWideFilesWithServices(path, expected, count, output, library, progress, progressContext);
+    }
+    catch (const std::bad_alloc&) { return ERROR_NOT_ENOUGH_MEMORY; }
+    catch (...) { return ERROR_INVALID_DATA; }
+}
+#endif
+
 // plugin interface object whose methods Salamander calls
 CPluginInterface PluginInterface;
 // additional parts of the CPluginInterface

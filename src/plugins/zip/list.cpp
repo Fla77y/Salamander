@@ -12,6 +12,7 @@
 #include "zip_wide_preflight.h"
 #include "zip_wide_payload.h"
 #include "spl_zlib.h"
+#include "../../common/crc32.h"
 #include "../../common/win32_long_path.h"
 
 #include "spl_com.h"
@@ -178,11 +179,11 @@ DWORD CZipList::ListMembersW(const WCHAR* path, SalamanderSdk::UnicodeArchiveMem
 DWORD CZipList::PrepareWideExtraction(const WCHAR* path,
                                       const SalamanderSdk::UnicodeArchiveMemberV1* expected,
                                       DWORD count, std::vector<WideExtractionMember>& output,
-                                      CSalamanderForOperationsAbstract* operations)
+                                      WideProgress progress, void* progressContext)
 {
     if (!expected || !count || !output.empty())
         return ERROR_INVALID_PARAMETER;
-    if (operations && !operations->ProgressAddSize(0, TRUE))
+    if (progress && !progress(progressContext, 0))
         return ERROR_CANCELLED;
     std::map<DWORD, const SalamanderSdk::UnicodeArchiveMemberV1*> selection;
     for (DWORD i = 0; i < count; ++i)
@@ -208,7 +209,7 @@ DWORD CZipList::PrepareWideExtraction(const WCHAR* path,
     DWORD index = 0;
     while (offset != centralEnd)
     {
-        if (operations && index % 128u == 0 && !operations->ProgressAddSize(0, TRUE))
+        if (progress && index % 128u == 0 && !progress(progressContext, 0))
             return ERROR_CANCELLED;
         if (index >= CentralEntryCount || offset > centralEnd || centralEnd - offset < sizeof(CFileHeader))
             return ERROR_BAD_FORMAT;
@@ -283,7 +284,7 @@ DWORD CZipList::PrepareWideExtraction(const WCHAR* path,
     std::sort(candidate.begin(), candidate.end(), [](const auto& a, const auto& b) {
         return a.Index < b.Index;
     });
-    if (operations && !operations->ProgressAddSize(0, TRUE))
+    if (progress && !progress(progressContext, 0))
         return ERROR_CANCELLED;
     output.swap(candidate);
     return ERROR_SUCCESS;
@@ -363,16 +364,33 @@ DWORD CZipList::TransferWideFiles(CSalamanderForOperationsAbstract* operations, 
                                   const SalamanderSdk::UnicodeArchiveMemberV1* expected, DWORD count,
                                   const SalamanderSdk::UnicodeArchiveOutputV1* output)
 {
-    if (!operations || !operations->ProgressGetHWND() || !output || output->Size != sizeof(*output) ||
-        !output->WriteMember || !output->CompleteMember || !SalamanderGeneral)
+    if (!operations || !operations->ProgressGetHWND() || !SalamanderGeneral)
         return ERROR_INVALID_PARAMETER;
+    return TransferWideFilesWithServices(path, expected, count, output, SalamanderGeneral->GetSalamanderZLIB(),
+        [](void* context, int size) -> BOOL {
+            return static_cast<CSalamanderForOperationsAbstract*>(context)->ProgressAddSize(size, TRUE);
+        }, operations);
+}
 
+DWORD CZipList::TransferWideFilesWithServices(const WCHAR* path,
+                                               const SalamanderSdk::UnicodeArchiveMemberV1* expected, DWORD count,
+                                               const SalamanderSdk::UnicodeArchiveOutputV1* output,
+                                               CSalamanderZLIBAbstract* library, WideProgress progress, void* progressContext)
+{
+    if (!progress || !output || output->Size != sizeof(*output) || !output->WriteMember || !output->CompleteMember)
+        return ERROR_INVALID_PARAMETER;
     std::vector<WideExtractionMember> selection;
-    const DWORD prepared = PrepareWideExtraction(path, expected, count, selection, operations);
+    const DWORD prepared = PrepareWideExtraction(path, expected, count, selection, progress, progressContext);
     if (prepared != ERROR_SUCCESS)
         return prepared;
 
-    CSalamanderZLIBAbstract* library = SalamanderGeneral->GetSalamanderZLIB();
+    // Same CRC implementation already linked into the ZIP module for W names.
+    struct CrcTable
+    {
+        DWORD Values[256];
+        CrcTable() { MakeCrcTable(Values); }
+    };
+    static const CrcTable crcTable;
     if (!library && std::any_of(selection.begin(), selection.end(), [](const auto& member) { return member.Method == 8; }))
         return ERROR_NOT_SUPPORTED;
 
@@ -404,16 +422,16 @@ DWORD CZipList::TransferWideFiles(CSalamanderForOperationsAbstract* operations, 
                     ioError = WideSinkError(accepted);
                     return false;
                 }
-                if (!operations->ProgressAddSize(static_cast<int>(size), TRUE))
+                if (!progress(progressContext, static_cast<int>(size)))
                 {
                     ioError = ERROR_CANCELLED;
                     return false;
                 }
                 return true;
             },
-            [&]() { return operations->ProgressAddSize(0, TRUE) != FALSE; },
+            [&]() { return progress(progressContext, 0) != FALSE; },
             [&](const unsigned char* data, std::uint32_t size, std::uint32_t crc) {
-                return static_cast<std::uint32_t>(SalamanderGeneral->UpdateCrc32(data, size, crc));
+                return static_cast<std::uint32_t>(UpdateCrc(reinterpret_cast<const char*>(data), size, crc, crcTable.Values));
             },
             [&](unsigned char* data, std::uint32_t size, unsigned char* dest, std::uint32_t capacity) {
                 return inflater.Step(data, size, dest, capacity);

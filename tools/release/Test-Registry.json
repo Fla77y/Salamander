@@ -734,6 +734,18 @@
       "Reason": ""
     },
     {
+      "Path": "tools/release/tests/Test-ZipWideExtraction.ps1",
+      "Kind": "Automatic",
+      "Owner": "tools/Manage-Salamander.ps1",
+      "Reason": ""
+    },
+    {
+      "Path": "tools/release/tests/Zip-WideExtractionProbe.cpp",
+      "Kind": "Helper",
+      "Owner": "tools/release/tests/Test-ZipWideExtraction.ps1",
+      "Reason": "Native instrumented SPL probe with bundled zlib adapter and isolated fixtures."
+    },
+    {
       "Path": "tools/release/tests/Test-ZipUnicode-Listing.ps1",
       "Kind": "Automatic",
       "Owner": "tools/Manage-Salamander.ps1",

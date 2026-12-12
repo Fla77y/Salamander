@@ -500,6 +500,11 @@ function Run-Tests {
         Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $pluginCoverageInventory)
     }
 
+    $zipWideExtractionProbe = Join-Path $repository 'tools\release\tests\Test-ZipWideExtraction.ps1'
+    Invoke-TestCase -Name 'Test-ZipWideExtraction.ps1' -Action {
+        Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $zipWideExtractionProbe)
+    }
+
     $zipUnicodeListingTest = Join-Path $repository 'tools\release\tests\Test-ZipUnicode-Listing.ps1'
     Invoke-TestCase -Name 'Test-ZipUnicode-Listing.ps1' -Action {
         Invoke-Native 'pwsh.exe' @('-NoProfile', '-File', $zipUnicodeListingTest)

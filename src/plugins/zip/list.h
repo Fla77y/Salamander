@@ -11,6 +11,7 @@ class CZipList : public CZipCommon
     DWORD OpenWideArchive(const WCHAR* path);
 
 public:
+    using WideProgress = BOOL (*)(void*, int);
     struct WideExtractionMember
     {
         DWORD Index;
@@ -26,10 +27,16 @@ public:
     // object is destroyed; offsets must never be reused with another handle.
     DWORD PrepareWideExtraction(const WCHAR* path, const SalamanderSdk::UnicodeArchiveMemberV1* expected,
                                 DWORD count, std::vector<WideExtractionMember>& output,
-                                CSalamanderForOperationsAbstract* operations = nullptr);
+                                WideProgress progress = nullptr, void* progressContext = nullptr);
     DWORD TransferWideFiles(CSalamanderForOperationsAbstract* operations, const WCHAR* path,
                             const SalamanderSdk::UnicodeArchiveMemberV1* expected, DWORD count,
                             const SalamanderSdk::UnicodeArchiveOutputV1* output);
+
+    // Internal service boundary, shared by the host adapter and isolated SPL probe.
+    DWORD TransferWideFilesWithServices(const WCHAR* path,
+                                        const SalamanderSdk::UnicodeArchiveMemberV1* expected, DWORD count,
+                                        const SalamanderSdk::UnicodeArchiveOutputV1* output,
+                                        CSalamanderZLIBAbstract* library, WideProgress progress, void* progressContext);
 
     CZipList(const char* zipName, CSalamanderForOperationsAbstract* salamander) : CZipCommon(zipName, "", salamander, NULL)
     {
