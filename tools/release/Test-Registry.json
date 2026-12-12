@@ -1022,6 +1022,7 @@
     "--test-gui-zip-host",
     "--test-gui-zip-mutation",
     "--test-gui-zip-unicode-delete",
+    "--test-gui-zip-unicode-create",
     "--test-gui-7zip-host",
     "--test-gui-7zip-resolved-recovery",
     "--test-gui-archive-recovery",

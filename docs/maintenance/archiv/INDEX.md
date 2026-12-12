@@ -212,3 +212,7 @@ Ausgangs-HEAD `cf2e4a716085e27598a8782500208d4b140d986b`; [byteidentisches Origi
 ## 12.12.2026 – A12-Journalrotation auf d0aca422
 
 Originalpfad `docs/maintenance/Entwicklungsjournal.md`, Branch `bugfix/v5.2`, Quell-HEAD `d0aca422007ef15ebabb2397254de9e13516d25f`. [Unverändertes Original](2026-12-12-d0aca422/Entwicklungsjournal.md), Git-Blob `532f08edd1d43bd7e8083cf2489e20ca42a8c7eb`, 34518 Zeichen (JS UTF-16), ursprüngliche Zeilen 196–218 (sechs ZIP-Nachweise RTC/AES/Host bis Release-GREEN). Alle Anker im aktiven Journal bleiben mit Direktverweisen erhalten; alte relative Links bei Bedarf in der [ursprünglichen Repository-Ansicht](https://github.com/Fla77y/Salamander/blob/d0aca422007ef15ebabb2397254de9e13516d25f/docs/maintenance/Entwicklungsjournal.md) auflösen. Keine Änderung der Anforderungen oder Tests. Aktives Journal nach Rotation und neuem Nachweis: 28440 Zeichen.
+
+## 12.12.2026 – A12-Nachrotation auf fe3bd9e1
+
+Ausgangs-HEAD `fe3bd9e13dd362f38269f28389a5947897671dfb`: die beiden W-F8-Einträge `nachweis-2026-12-12-zip-unicode-delete-green` und `nachweis-2026-12-12-zip-unicode-delete-release-green` sind bereits vollständig und wortgleich im unveränderten [Originaljournal auf d0aca422](2026-12-12-d0aca422/Entwicklungsjournal.md) (Blob `532f08edd1d43bd7e8083cf2489e20ca42a8c7eb`) vorhanden. Absatzgleichheit geprüft; deshalb keine weitere redundante Archivkopie, aktive Anker mit Kurzbefunden und direkten Originalverweisen erhalten. Aktives Journal 28440 → 27840 Zeichen (JS UTF-16) einschließlich neuem Nachweis. Strukturgegenlauf offen.

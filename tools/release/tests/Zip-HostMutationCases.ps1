@@ -4,6 +4,7 @@
 # Independent ASCII short-path ZIP write scenarios, using the existing GUI driver.
 function Initialize-ZipHostMutation {
     if ($ZipHostMutation -ceq 'UnicodeDelete') { return (Initialize-ZipHostWideFixture) }
+    if ($ZipHostMutation -ceq 'UnicodeCreate') { return (Initialize-ZipHostWideCreate) }
     if ($root -match '[^\x20-\x7e]' -or $root.Length -ge 200) {
         throw 'ZIP mutation baseline requires a short ASCII temporary path.'
     }
@@ -84,6 +85,7 @@ function Get-ZipMutationObservationHash([string]$Path) {
 function Test-ZipHostMutation {
     param([Parameter(Mandatory)]$Fixture)
     if ($ZipHostMutation -ceq 'UnicodeDelete') { Test-ZipHostWideDeletion -Fixture $Fixture; return }
+    if ($ZipHostMutation -ceq 'UnicodeCreate') { Test-ZipHostWideCreate -Fixture $Fixture; return }
     Assert-True ((Read-PanelPath) -ceq $source) 'ZIP mutation source panel'
     Send-Keys '{TAB}'
     Assert-True ((Read-PanelPath) -ceq $destination) 'ZIP mutation destination panel'
@@ -214,4 +216,90 @@ function Test-ZipHostWideDeletion {
     Send-Keys '{END}'
     Assert-True ((Read-FocusedFilename) -ceq $Fixture.Control) 'Refreshed panel shows exact remaining member'
     Write-Host 'PASS: real ZIP Unicode F8 deletion with exact remaining member and SHA-256 integrity.'
+}
+
+
+# Independent disk-to-ZIP W creation contract. Existing mutation scenarios
+# retain their original fixtures, paths, dialog checks and assertions.
+function Initialize-ZipHostWideCreate {
+    if ($root -match '[^\x20-\x7e]' -or $root.Length -ge 200) { throw 'ZIP UnicodeCreate requires a short ASCII fixture root.' }
+    $module = Join-Path (Split-Path -Parent $SalamanderExe) 'plugins\zip\zip.spl'
+    if (-not (Test-Path -LiteralPath $module -PathType Leaf)) { throw "Missing built ZIP plugin: $module" }
+    if (-not (Test-Path -LiteralPath $ZipHostSevenZip -PathType Leaf)) { throw 'Missing independent fixture tool.' }
+    $null = [IO.Directory]::CreateDirectory($destination)
+    $member = 'payload-' + [char]0x6771 + [char]0x4EAC + [char]::ConvertFromUtf32(0x1F600) + '-e' + [char]0x0301 + '.txt'
+    $disk = Join-Path $source $member
+    $control = Join-Path $source 'keep.txt'
+    [IO.File]::WriteAllText($disk, ('UNICODE-ZIP-CREATE-0123456789' * 4096), [Text.Encoding]::ASCII)
+    [IO.File]::WriteAllText($control, 'unselected source control', [Text.Encoding]::ASCII)
+    $archive = Join-Path $destination 'fixture.zip'
+    Assert-True (-not [IO.File]::Exists($archive)) 'Fresh UnicodeCreate archive target'
+    [pscustomobject]@{
+        Archive = $archive; Member = $member; Disk = $disk; Control = $control
+        Plugin = [IO.Path]::GetFullPath($module)
+        PayloadHash = (Get-FileHash -LiteralPath $disk -Algorithm SHA256).Hash
+        ControlHash = (Get-FileHash -LiteralPath $control -Algorithm SHA256).Hash
+    }
+}
+
+function Test-ZipHostWideCreate {
+    param([Parameter(Mandatory)]$Fixture)
+    $ordinal = [StringComparison]::Ordinal
+    Assert-True ((Read-PanelPath) -ceq $source) 'UnicodeCreate source panel'
+    Send-Keys '{TAB}'
+    Assert-True ((Read-PanelPath) -ceq $destination) 'UnicodeCreate destination panel'
+    Send-Keys '{TAB}'
+    Assert-True ((Read-PanelPath) -ceq $source) 'UnicodeCreate source active'
+    Send-Keys '{END}'
+    Assert-True ([string]::Equals((Read-FocusedFullname), $Fixture.Disk, $ordinal)) 'Exact UTF-16 disk source before pack'
+    Assert-True ([string]::Equals((Read-FocusedFilename), $Fixture.Member, $ordinal)) 'Exact UTF-16 disk leaf before pack'
+    Send-Keys '{UP}'
+    Assert-True ([string]::Equals((Read-FocusedFullname), $Fixture.Control, $ordinal)) 'Exact unselected disk control'
+    Send-Keys '{DOWN}'
+    Assert-True ([string]::Equals((Read-FocusedFullname), $Fixture.Disk, $ordinal)) 'Exact Unicode disk source reselected'
+    Assert-True (@([IO.Directory]::EnumerateFileSystemEntries($destination)).Count -eq 0) 'Fresh empty UnicodeCreate destination'
+    Assert-True ((Get-FileHash -LiteralPath $Fixture.Disk -Algorithm SHA256).Hash -ceq $Fixture.PayloadHash) 'Original Unicode source unchanged before pack'
+    [ZipHostDialogs]::PostPack($mainWindowHandle, [uint32]$process.Id)
+    try {
+        Wait-Until {
+            if ($process.HasExited) { throw 'Host exited before UnicodeCreate Pack dialog.' }
+            [ZipHostDialogs]::TryMutation($mainWindowHandle, [uint32]$process.Id, 'Pack', $Fixture.Archive, $Fixture.Member, $Fixture.Disk)
+        } 'verified UnicodeCreate Pack dialog with exact member and ZIP destination'
+        Wait-Until {
+            if ($process.HasExited) { throw 'Host exited before UnicodeCreate ZIP options.' }
+            [ZipHostDialogs]::TryMutation($mainWindowHandle, [uint32]$process.Id, 'Options', $Fixture.Archive, $Fixture.Member, $Fixture.Disk)
+        } 'verified UnicodeCreate ZIP options'
+        Wait-Until {
+            if ($process.HasExited) { throw 'Host exited during UnicodeCreate.' }
+            [SalamanderGuiNative]::IsWindowEnabled($mainWindowHandle) -and [IO.File]::Exists($Fixture.Archive)
+        } 'UnicodeCreate archive published and host enabled' -TimeoutSecondsOverride 60
+    }
+    catch {
+        Write-Host "UnicodeCreate dialog: $(Get-TestDialog)"
+        Write-Host "UnicodeCreate target exists: $([IO.File]::Exists($Fixture.Archive))"
+        if ([IO.File]::Exists($Fixture.Disk)) {
+            Write-Host "UnicodeCreate source unchanged: $((Get-FileHash -LiteralPath $Fixture.Disk -Algorithm SHA256).Hash -ceq $Fixture.PayloadHash)"
+        }
+        throw
+    }
+    Wait-ForGuiResponsive
+    $process.Refresh()
+    Assert-True (@($process.Modules | Where-Object {
+        [string]::Equals($_.FileName, $Fixture.Plugin, [StringComparison]::OrdinalIgnoreCase)
+    }).Count -eq 1) 'Exact built ZIP SPL loaded for UnicodeCreate'
+    $null = Invoke-ZipHostFixtureTool -Arguments @('t','-bd',$Fixture.Archive) -Directory $root
+    $archiveRead = [IO.Compression.ZipFile]::OpenRead($Fixture.Archive)
+    try {
+        $names = @($archiveRead.Entries | ForEach-Object FullName)
+        Assert-True ($names.Count -eq 1 -and [string]::Equals($names[0], $Fixture.Member, $ordinal)) 'Exact Unicode ZIP central member without duplicates or aliases'
+    }
+    finally { $archiveRead.Dispose() }
+    $verify = [IO.Directory]::CreateDirectory((Join-Path $root 'zip-wide-create-verify')).FullName
+    $null = Invoke-ZipHostFixtureTool -Arguments @('x','-bd','-y',"-o$verify",$Fixture.Archive) -Directory $root
+    $names = @([IO.Directory]::EnumerateFileSystemEntries($verify) | ForEach-Object { [IO.Path]::GetFileName($_) })
+    Assert-True ($names.Count -eq 1 -and [string]::Equals($names[0], $Fixture.Member, $ordinal)) 'Only exact Unicode member independently extracted'
+    Assert-True ((Get-FileHash -LiteralPath (Join-Path $verify $Fixture.Member) -Algorithm SHA256).Hash -ceq $Fixture.PayloadHash) 'Created Unicode ZIP member SHA-256'
+    Assert-True ((Get-FileHash -LiteralPath $Fixture.Disk -Algorithm SHA256).Hash -ceq $Fixture.PayloadHash) 'Original Unicode disk source preserved'
+    Assert-True ((Get-FileHash -LiteralPath $Fixture.Control -Algorithm SHA256).Hash -ceq $Fixture.ControlHash) 'Unselected disk control preserved'
+    Write-Host 'PASS: real ZIP UnicodeCreate with exact UTF-16 member and independent SHA-256 verification.'
 }
