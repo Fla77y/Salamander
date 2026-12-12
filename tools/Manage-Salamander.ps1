@@ -625,6 +625,7 @@ function Run-Tests {
         'tools\tests\archive_mutation_stage.cpp',
         'tools\tests\archive_mutation_original.cpp',
         'tools\tests\zip_wide_preflight.cpp',
+        'tools\tests\zip_wide_payload.cpp',
         'tools\tests\archive_mutation_parents.cpp',
         'tools\tests\archive_mutation_recovery.cpp',
         'tools\tests\archive_mutation_rollback.cpp',

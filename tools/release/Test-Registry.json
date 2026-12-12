@@ -704,6 +704,12 @@
       "Reason": ""
     },
     {
+      "Path": "tools/tests/zip_wide_payload.cpp",
+      "Kind": "Automatic",
+      "Owner": "tools/Manage-Salamander.ps1",
+      "Reason": ""
+    },
+    {
       "Path": "tools/tests/zip_wide_preflight.cpp",
       "Kind": "Automatic",
       "Owner": "tools/Manage-Salamander.ps1",

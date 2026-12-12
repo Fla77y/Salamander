@@ -25,7 +25,11 @@ public:
     // Internal preflight. The retained ZipFile owns the source until this
     // object is destroyed; offsets must never be reused with another handle.
     DWORD PrepareWideExtraction(const WCHAR* path, const SalamanderSdk::UnicodeArchiveMemberV1* expected,
-                                DWORD count, std::vector<WideExtractionMember>& output);
+                                DWORD count, std::vector<WideExtractionMember>& output,
+                                CSalamanderForOperationsAbstract* operations = nullptr);
+    DWORD TransferWideFiles(CSalamanderForOperationsAbstract* operations, const WCHAR* path,
+                            const SalamanderSdk::UnicodeArchiveMemberV1* expected, DWORD count,
+                            const SalamanderSdk::UnicodeArchiveOutputV1* output);
 
     CZipList(const char* zipName, CSalamanderForOperationsAbstract* salamander) : CZipCommon(zipName, "", salamander, NULL)
     {

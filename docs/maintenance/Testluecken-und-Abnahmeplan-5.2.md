@@ -84,7 +84,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 
 ### [ ] UP-03 – Archive und externe/virtuelle Dateisysteme (**P0**, OFFEN)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [UP-03](abnahme-details/UP-03.md#up-03). ZIP Debug-Listing GREEN auf db45574f; interne W-Extraktionspreflight Stufe 1, portable Prüfung GREEN, MSVC-/Decoder-/Panelnachweis offen. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-zip-preflight).
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [UP-03](abnahme-details/UP-03.md#up-03). ZIP Debug-Listing und MSVC-SPL-Build GREEN auf dc1d6e33; interne W-Payload-Stufe 2, portable Vertrags-/Raw-Deflate-Prüfungen GREEN, echte SDK-Sink-/Panelintegration offen. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-zip-payload).
 
 <a id="up-04"></a>
 

@@ -44,16 +44,25 @@ Vollständige Nachweise einschließlich Logs, Hashes, Varianten, Assertions und 
 
 **Begleitlogging:** Lesender Smoke auf `b250518a` GREEN (visible=1 focused=1); Registry 163 Quellen und Session --check inkl. Matrix/Exitcode/Adapter GREEN. Keine erneute GUI-Sonderdiagnose. Laufzeitprotokollierung an realen Fallgrenzen bleibt in regulären Folgeläufen zu beobachten. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-fokus-smoke-zip-abgleich).
 
-**Nächster Schritt (UP-03 / AUD-PLUGIN-ZIP-0001):** ZIP Debug x64 Listing einschließlich EOCD-/Präfixfällen auf `db45574f` GREEN. Native Extraktionsstufe 1: gemeinsamer W-Reader und interne Auswahl-/Local-Header-Preflight auf demselben offenen Read-Handle. Exakte W-Identität/Metadaten, doppelte/veraltete Auswahl, Links, Raw-Namen, Flags/Methode/CRC/Größen, Bereichsüberlauf und überlappende ausgewählte Datenbereiche prüfen; kein Output, keine Freischaltung des SDK-Exports. Portable neue isolierte Bounds-/Identitätsprüfung GCC GREEN; MSVC-/SPL-Integration offen. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-zip-preflight).
+**Nächster Schritt (UP-03 / AUD-PLUGIN-ZIP-0001):** MSVC-Debug-x64-SPL-Build und unveränderte W-Listingprobe nach Reader-Refaktor auf `dc1d6e33` GREEN. Native Extraktionsstufe 2 intern: Store-/Raw-Deflate-Datenübertragung in 32-KiB-Blöcken, 64-Bit-Grenzen, CRC, Abbruch, SDK-zlib und provisorischer Sink. Kein CompleteMember bei fehlerhafter Bytezahl/CRC/Decoderfreigabe. Portable neue Vertragsprüfung und echte Raw-Deflate-Gegenprobe mit System-zlib unter GCC GREEN. MSVC-/SDK-Sink-/Hostlauf offen; Export/Panel weiter nicht freigeschaltet. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-zip-payload).
+
+Gezielt in VS-2026-x64-Developer-PowerShell (oder über den vorhandenen VS-Resolver) die zwei neuen nativen Prüfungen und den geänderten SPL bauen. Keine Wiederholung unabhängiger Fälle.
 
 ```powershell
 git pull --ff-only origin bugfix/v5.2
 if ($LASTEXITCODE -ne 0) { throw 'Fast-forward fehlgeschlagen' }
+New-Item -ItemType Directory -Force .\.Build\tests | Out-Null
+foreach ($name in 'zip_wide_preflight','zip_wide_payload') {
+    cl.exe /nologo /W4 /WX /std:c++17 /EHsc /utf-8 "/Fo:.Build\tests\$name.obj" "/Fe:.Build\tests\$name.exe" "tools\tests\$name.cpp"
+    if ($LASTEXITCODE -ne 0) { throw "$name Build fehlgeschlagen" }
+    & ".\.Build\tests\$name.exe"
+    if ($LASTEXITCODE -ne 0) { throw "$name fehlgeschlagen" }
+}
 pwsh -NoProfile -File .\tools\release\tests\Test-ZipUnicode-Listing.ps1 -Configuration Debug
 if ($LASTEXITCODE -ne 0) { throw 'ZIP Debug Listing fehlgeschlagen' }
 ```
 
-Nächste Produktstufe: beschränkter Store-/Deflate-Sink mit CRC/Bytezahl und Abbruch, Daten-Deskriptor/ZIP64/weitere Methoden und Passwortvertrag separat; kein vorzeitiger W-Extraktions- oder Panel-Export. Neue Native-Prüfung automatisch im regulären Manager registriert; keine Änderungen an bisherigen Assertions. MSVC-Einzelprüfung in VS Developer PowerShell: `cl /nologo /W4 /WX /std:c++17 /EHsc /utf-8 /Fo:.Build\tests\zip_wide_preflight.obj /Fe:.Build\tests\zip_wide_preflight.exe tools\tests\zip_wide_preflight.cpp`, danach EXE (Ausgabeverzeichnis muss existieren). Kein Volltest. Release-Beleg der erweiterten Fixture aus vorhandenem Volltestlog bei Bedarf.
+Nächste Produktstufe: echte SPL-/SDK-Sink-Prüfung mit unabhängigen ZIP-Fixtures, Descriptor/ZIP64 und Passwort-/weitere Methodenverträge vor W-Panelintegration. Kein vollständiger Extraktionsnachweis aus portablen Tests oder Build/Listing. Registrierte bestehende fachliche Assertions unverändert. Kein Volltest.
 
 Bei normalen Folgetests Fokuszeilen auswerten, bei Wertänderung Fallgrenze/Host-Identität und zugehörigen Logkontext sichern. Gleicher Wert beweist keine Schreibfreiheit; keine kausale Zuordnung allein aus Snapshot-Korrelation, kein PASS für Diagnose. Separates Testprofil/VM mit kontrolliertem Fokus 0 bleibt spätere Option; keine produktive Registry verändern. Sechs separate Gates, Volltest/Setup, reguläre Build-/Win32-/Reload-Fehlerfallparität, weitere Worker-/Kollisions-/Metadaten-/Clipboard-, rekursive/privilegierte ACL-/Owner-Recovery-/EFS-/Dateisystemmatrix und Legacy-Parität offen. Nutzerentscheidung 08.12. zu Clipboard-Serien bleibt bestehen. Release NO-GO.
 

@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <map>
 #include "zip_wide_preflight.h"
+#include "zip_wide_payload.h"
+#include "spl_zlib.h"
 #include "../../common/win32_long_path.h"
 
 #include "spl_com.h"
@@ -175,10 +177,13 @@ DWORD CZipList::ListMembersW(const WCHAR* path, SalamanderSdk::UnicodeArchiveMem
 // until the payload transport and host integration are independently proven.
 DWORD CZipList::PrepareWideExtraction(const WCHAR* path,
                                       const SalamanderSdk::UnicodeArchiveMemberV1* expected,
-                                      DWORD count, std::vector<WideExtractionMember>& output)
+                                      DWORD count, std::vector<WideExtractionMember>& output,
+                                      CSalamanderForOperationsAbstract* operations)
 {
     if (!expected || !count || !output.empty())
         return ERROR_INVALID_PARAMETER;
+    if (operations && !operations->ProgressAddSize(0, TRUE))
+        return ERROR_CANCELLED;
     std::map<DWORD, const SalamanderSdk::UnicodeArchiveMemberV1*> selection;
     for (DWORD i = 0; i < count; ++i)
     {
@@ -203,6 +208,8 @@ DWORD CZipList::PrepareWideExtraction(const WCHAR* path,
     DWORD index = 0;
     while (offset != centralEnd)
     {
+        if (operations && index % 128u == 0 && !operations->ProgressAddSize(0, TRUE))
+            return ERROR_CANCELLED;
         if (index >= CentralEntryCount || offset > centralEnd || centralEnd - offset < sizeof(CFileHeader))
             return ERROR_BAD_FORMAT;
         CFileHeader& header = buffer->Header;
@@ -276,7 +283,161 @@ DWORD CZipList::PrepareWideExtraction(const WCHAR* path,
     std::sort(candidate.begin(), candidate.end(), [](const auto& a, const auto& b) {
         return a.Index < b.Index;
     });
+    if (operations && !operations->ProgressAddSize(0, TRUE))
+        return ERROR_CANCELLED;
     output.swap(candidate);
+    return ERROR_SUCCESS;
+}
+
+namespace
+{
+class WideRawInflater
+{
+    CSalamanderZLIBAbstract* Library;
+    CSalZLIB Stream{};
+    bool Active = false;
+
+public:
+    explicit WideRawInflater(CSalamanderZLIBAbstract* library) : Library(library) {}
+    ~WideRawInflater()
+    {
+        if (Active)
+            Library->InflateEnd(&Stream);
+    }
+    WideRawInflater(const WideRawInflater&) = delete;
+    WideRawInflater& operator=(const WideRawInflater&) = delete;
+
+    DWORD Start()
+    {
+        if (!Library)
+            return ERROR_NOT_SUPPORTED;
+        const int result = Library->InflateInit2(&Stream, -15);
+        Active = result == SAL_Z_OK;
+        return Active ? ERROR_SUCCESS : result == SAL_Z_MEM_ERROR ? ERROR_NOT_ENOUGH_MEMORY : ERROR_INVALID_DATA;
+    }
+
+    ZipWide::InflateStep Step(unsigned char* input, std::uint32_t inputSize,
+                              unsigned char* output, std::uint32_t outputSize)
+    {
+        using ZipWide::InflateResult;
+        if (!Active)
+            return {InflateResult::Invalid, 0, 0};
+        Stream.next_in = input;
+        Stream.avail_in = inputSize;
+        Stream.next_out = output;
+        Stream.avail_out = outputSize;
+        const int result = Library->Inflate(&Stream, SAL_Z_NO_FLUSH);
+        if (Stream.avail_in > inputSize || Stream.avail_out > outputSize)
+            return {InflateResult::Invalid, 0, 0};
+        const auto status = result == SAL_Z_STREAM_END ? InflateResult::End :
+                            result == SAL_Z_OK ? InflateResult::More :
+                            result == SAL_Z_MEM_ERROR ? InflateResult::NoMemory : InflateResult::Invalid;
+        return {status, inputSize - Stream.avail_in, outputSize - Stream.avail_out};
+    }
+
+    DWORD Finish()
+    {
+        if (!Active)
+            return ERROR_SUCCESS;
+        Active = false;
+        return Library->InflateEnd(&Stream) == SAL_Z_OK ? ERROR_SUCCESS : ERROR_INVALID_DATA;
+    }
+};
+
+DWORD WideSinkError(HRESULT result)
+{
+    if (result == E_ABORT)
+        return ERROR_CANCELLED;
+    if (result == E_OUTOFMEMORY)
+        return ERROR_NOT_ENOUGH_MEMORY;
+    if (FAILED(result) && HRESULT_FACILITY(result) == FACILITY_WIN32 && HRESULT_CODE(result) != 0)
+        return HRESULT_CODE(result);
+    return ERROR_WRITE_FAULT;
+}
+} // namespace
+
+// Internal only. The caller owns all provisional output and must discard the
+// entire failed batch. No destination path, file handle, or overwrite logic
+// is owned by this decoder. The optional SDK export is deliberately absent.
+DWORD CZipList::TransferWideFiles(CSalamanderForOperationsAbstract* operations, const WCHAR* path,
+                                  const SalamanderSdk::UnicodeArchiveMemberV1* expected, DWORD count,
+                                  const SalamanderSdk::UnicodeArchiveOutputV1* output)
+{
+    if (!operations || !operations->ProgressGetHWND() || !output || output->Size != sizeof(*output) ||
+        !output->WriteMember || !output->CompleteMember || !SalamanderGeneral)
+        return ERROR_INVALID_PARAMETER;
+
+    std::vector<WideExtractionMember> selection;
+    const DWORD prepared = PrepareWideExtraction(path, expected, count, selection, operations);
+    if (prepared != ERROR_SUCCESS)
+        return prepared;
+
+    CSalamanderZLIBAbstract* library = SalamanderGeneral->GetSalamanderZLIB();
+    if (!library && std::any_of(selection.begin(), selection.end(), [](const auto& member) { return member.Method == 8; }))
+        return ERROR_NOT_SUPPORTED;
+
+    for (const auto& member : selection)
+    {
+        WideRawInflater inflater(library);
+        if (member.Method == 8)
+        {
+            const DWORD result = inflater.Start();
+            if (result != ERROR_SUCCESS)
+                return result;
+        }
+        ZipFile->FilePointer = member.DataOffset;
+        DWORD ioError = ERROR_SUCCESS;
+        const auto result = ZipWide::TransferPayload(member.Method, member.PackedSize, member.UnpackedSize,
+            member.Crc,
+            [&](unsigned char* data, std::uint32_t size) {
+                if (!Read(ZipFile, data, size, NULL, NULL))
+                    return true;
+                ioError = GetLastError();
+                if (ioError == ERROR_SUCCESS)
+                    ioError = ERROR_READ_FAULT;
+                return false;
+            },
+            [&](const unsigned char* data, std::uint32_t size) {
+                const HRESULT accepted = output->WriteMember(output->Context, member.Index, data, size);
+                if (accepted != S_OK)
+                {
+                    ioError = WideSinkError(accepted);
+                    return false;
+                }
+                if (!operations->ProgressAddSize(static_cast<int>(size), TRUE))
+                {
+                    ioError = ERROR_CANCELLED;
+                    return false;
+                }
+                return true;
+            },
+            [&]() { return operations->ProgressAddSize(0, TRUE) != FALSE; },
+            [&](const unsigned char* data, std::uint32_t size, std::uint32_t crc) {
+                return static_cast<std::uint32_t>(SalamanderGeneral->UpdateCrc32(data, size, crc));
+            },
+            [&](unsigned char* data, std::uint32_t size, unsigned char* dest, std::uint32_t capacity) {
+                return inflater.Step(data, size, dest, capacity);
+            });
+
+        using ZipWide::PayloadResult;
+        switch (result)
+        {
+        case PayloadResult::Success: break;
+        case PayloadResult::ReadFailed: return ioError ? ioError : ERROR_READ_FAULT;
+        case PayloadResult::OutputFailed: return ioError ? ioError : ERROR_WRITE_FAULT;
+        case PayloadResult::Cancelled: return ERROR_CANCELLED;
+        case PayloadResult::CrcMismatch: return ERROR_CRC;
+        case PayloadResult::NoMemory: return ERROR_NOT_ENOUGH_MEMORY;
+        case PayloadResult::Unsupported: return ERROR_NOT_SUPPORTED;
+        default: return ERROR_INVALID_DATA;
+        }
+        const DWORD finished = inflater.Finish();
+        if (finished != ERROR_SUCCESS)
+            return finished;
+        const HRESULT complete = output->CompleteMember(output->Context, member.Index);
+        if (complete != S_OK)
+            return WideSinkError(complete);
+    }
     return ERROR_SUCCESS;
 }
 
