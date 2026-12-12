@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Independent ASCII short-path ZIP write scenarios, using the existing GUI driver.
 function Initialize-ZipHostMutation {
+    if ($ZipHostMutation -ceq 'UnicodeDelete') { return (Initialize-ZipHostWideFixture) }
     if ($root -match '[^\x20-\x7e]' -or $root.Length -ge 200) {
         throw 'ZIP mutation baseline requires a short ASCII temporary path.'
     }
@@ -82,6 +83,7 @@ function Get-ZipMutationObservationHash([string]$Path) {
 
 function Test-ZipHostMutation {
     param([Parameter(Mandatory)]$Fixture)
+    if ($ZipHostMutation -ceq 'UnicodeDelete') { Test-ZipHostWideDeletion -Fixture $Fixture; return }
     Assert-True ((Read-PanelPath) -ceq $source) 'ZIP mutation source panel'
     Send-Keys '{TAB}'
     Assert-True ((Read-PanelPath) -ceq $destination) 'ZIP mutation destination panel'
@@ -138,4 +140,78 @@ function Test-ZipHostMutation {
     }).Count -eq 1) 'Exact built ZIP plugin loaded'
     Assert-ZipMutationContents -Fixture $Fixture
     Write-Host "PASS: real ZIP plugin $ZipHostMutation with independent member and SHA-256 verification."
+}
+
+# New W-panel F8 contract, independent of the four legacy mutation cases.
+# Reuse the proven 7-Zip-created Unicode fixture, including its long control.
+function Test-ZipHostWideDeletion {
+    param([Parameter(Mandatory)]$Fixture)
+    Assert-True ((Read-PanelPath) -ceq $source) 'Unicode ZIP deletion source panel'
+    Send-Keys '{TAB}'
+    Assert-True ((Read-PanelPath) -ceq $destination) 'Unicode ZIP deletion destination panel'
+    Send-Keys '{TAB}'
+    Assert-True ((Read-PanelPath) -ceq $source) 'Unicode ZIP deletion source active'
+    Send-Keys '{END}'
+    Assert-True ((Read-FocusedFullname) -ceq $Fixture.Archive) 'Exact disposable Unicode ZIP selected'
+    Send-Keys '{ENTER}'
+    Wait-Until {
+        if ($process.HasExited) { throw 'Host exited opening Unicode ZIP.' }
+        if (Get-TestDialog) { throw "Unicode ZIP open displayed a dialog: $(Get-TestDialog)" }
+        (Read-PanelPath).TrimEnd([char]92) -ceq $Fixture.Archive
+    } 'Unicode ZIP archive panel open for deletion'
+    $process.Refresh()
+    Assert-True (@($process.Modules | Where-Object {
+        [string]::Equals($_.FileName, $Fixture.Plugin, [StringComparison]::OrdinalIgnoreCase)
+    }).Count -eq 1) 'Exact built ZIP SPL loaded before Unicode deletion'
+    Send-Keys '{END}'
+    Assert-True ((Read-FocusedFilename) -ceq $Fixture.Leaf) 'Exact Unicode ZIP deletion member'
+    Send-Keys '{UP}'
+    Assert-True ((Read-FocusedFilename) -ceq $Fixture.Control) 'Exact unselected long Unicode ZIP control'
+    Send-Keys '{DOWN}'
+    Assert-True ((Read-FocusedFilename) -ceq $Fixture.Leaf) 'Exact Unicode ZIP deletion member reselected'
+    Assert-True ((Read-PanelPath).TrimEnd([char]92) -ceq $Fixture.Archive) 'Exact disposable ZIP before F8'
+    Assert-True ((Get-FileHash -LiteralPath $Fixture.Archive -Algorithm SHA256).Hash -ceq $Fixture.ArchiveHash) 'Original ZIP unchanged before F8'
+    [SalamanderGuiNative]::PostVerifiedDirectoryDeleteCommand($mainWindowHandle, [uint32]$process.Id)
+    try {
+        Wait-Until {
+            if ($process.HasExited) { throw 'Host exited before Unicode ZIP delete confirmation.' }
+            [ZipHostDialogs]::TryMutation($mainWindowHandle, [uint32]$process.Id, 'Delete', $Fixture.Archive, $Fixture.Leaf, $Fixture.SourceFile)
+        } 'verified Unicode ZIP delete confirmation with exact member'
+    }
+    catch {
+        $dialog = Get-TestDialog
+        Write-Host "Unicode ZIP F8 dialog: $dialog"
+        if ([IO.File]::Exists($Fixture.Archive)) {
+            Write-Host "Unicode ZIP archive unchanged: $((Get-ZipMutationObservationHash $Fixture.Archive) -ceq $Fixture.ArchiveHash)"
+        }
+        throw
+    }
+    Wait-Until {
+        if ($process.HasExited) { throw 'Host exited during Unicode ZIP deletion.' }
+        if (-not [SalamanderGuiNative]::IsWindowEnabled($mainWindowHandle) -or
+            -not [IO.File]::Exists($Fixture.Archive)) { return $false }
+        try { (Get-ZipMutationObservationHash $Fixture.Archive) -cne $Fixture.ArchiveHash }
+        catch [IO.IOException] { return $false }
+    } 'Unicode ZIP delete archive change and enabled host' -TimeoutSecondsOverride 60
+    Wait-ForGuiResponsive
+    $null = Invoke-ZipHostFixtureTool -Arguments @('t','-bd',$Fixture.Archive) -Directory $root
+    # Check the central directory separately from independent 7-Zip extraction:
+    # extracting alone could hide duplicate or unexpectedly removed entries.
+    $archiveRead = [IO.Compression.ZipFile]::OpenRead($Fixture.Archive)
+    try {
+        $names = @($archiveRead.Entries | ForEach-Object FullName)
+        Assert-True ($names.Count -eq 1 -and $names[0] -ceq $Fixture.Control) 'Exact remaining Unicode ZIP member without duplicates'
+    }
+    finally { $archiveRead.Dispose() }
+    $verify = [IO.Directory]::CreateDirectory((Join-Path $root 'zip-wide-delete-verify')).FullName
+    $null = Invoke-ZipHostFixtureTool -Arguments @('x','-bd','-y',"-o$verify",$Fixture.Archive) -Directory $root
+    $names = @([IO.Directory]::EnumerateFileSystemEntries($verify) | ForEach-Object { [IO.Path]::GetFileName($_) })
+    Assert-True ($names.Count -eq 1 -and $names[0] -ceq $Fixture.Control) 'Only unselected control independently extracted'
+    Assert-True ((Get-FileHash -LiteralPath (Join-Path $verify $Fixture.Control) -Algorithm SHA256).Hash -ceq $Fixture.ControlHash) 'Remaining ZIP member SHA-256 unchanged'
+    Assert-True ((Get-FileHash -LiteralPath $Fixture.SourceFile -Algorithm SHA256).Hash -ceq $Fixture.PayloadHash) 'Independent deleted-member source unchanged'
+    Assert-True ((Get-FileHash -LiteralPath $Fixture.ControlFile -Algorithm SHA256).Hash -ceq $Fixture.ControlHash) 'Independent control source unchanged'
+    Assert-True ((Read-PanelPath).TrimEnd([char]92) -ceq $Fixture.Archive) 'Archive panel retained after F8'
+    Send-Keys '{END}'
+    Assert-True ((Read-FocusedFilename) -ceq $Fixture.Control) 'Refreshed panel shows exact remaining member'
+    Write-Host 'PASS: real ZIP Unicode F8 deletion with exact remaining member and SHA-256 integrity.'
 }

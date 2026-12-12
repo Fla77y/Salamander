@@ -32,7 +32,7 @@ $sessionRepo = $PSScriptRoot
 $sessionDriverRelative = 'tools/release/tests/Test-SalamanderGui-LongPaths.ps1'
 $sessionDriver = Join-Path $sessionRepo $sessionDriverRelative
 $sessionDriverRoot = Split-Path -Parent $sessionDriver
-$sessionExpectedBlob = 'ef80be7aaf19cfcd7d653c7d8091cc631f5b5765'
+$sessionExpectedBlob = '979f368910e034ab79966599e3f0f586f0f4dee0'
 
 function Replace-SessionLiteral([string]$Text,[string]$Old,[string]$New) {
     # Get-SessionDriver normalizes the source to LF. Multiline literals in
@@ -442,7 +442,7 @@ $sessionSingles=[ordered]@{
     '--test-gui-max-path'='MaximumPathOnly'
     '--test-gui'=''
 }
-$sessionGroups=@('--test-gui-unicode-open','--test-gui-zip-host','--test-gui-zip-mutation','--test-gui-7zip-host','--test-gui-7zip-resolved-recovery','--test-gui-renamer','--test-recycle-restore')
+$sessionGroups=@('--test-gui-unicode-open','--test-gui-zip-host','--test-gui-zip-mutation','--test-gui-zip-unicode-delete','--test-gui-7zip-host','--test-gui-7zip-resolved-recovery','--test-gui-renamer','--test-recycle-restore')
 $sessionBlocked=[ordered]@{
     '--test-gui-archive-recovery'='Dedicated recovery startup mode must run in a separate process; use manage.cmd --test-gui-archive-recovery'
     '--test-gui-large-unicode-copy'='Instrumented copy startup and independent checkpoints'
@@ -727,7 +727,7 @@ if ($sessionSet.Contains('--check')) {
     $renamer=@(Get-ValidatedCases RenamerHostCase)
     $seven=@(Get-ValidatedCases SevenZipHostCase)
     $zip=@(Get-ValidatedCases ZipHostMutation)
-    if ($renamer.Count -ne 124 -or $seven.Count -ne 25 -or $zip.Count -ne 4) { throw 'Pinned GUI matrix count mismatch.' }
+    if ($renamer.Count -ne 124 -or $seven.Count -ne 25 -or $zip.Count -ne 5) { throw 'Pinned GUI matrix count mismatch.' }
     Write-Host "PASS: adapter parses; Renamer=$($renamer.Count), 7-Zip=$($seven.Count), ZIP mutations=$($zip.Count)"
     # Exercise the actual public plan path, not a copy of the selection logic.
     # -and and -or have equal precedence in PowerShell; both explicit flags
@@ -780,8 +780,12 @@ foreach ($mode in $sessionModes) {
     if ($sessionSet.Contains('--test-gui-zip-host')) {
         foreach ($case in @(Get-ValidatedCases ZipHostEncryption)) { Add-SessionCase $mode "$mode ZIP Deflate $case" @{ZipHostEncryption=$case} }
     }
-    if ($sessionSet.Contains('--test-gui-zip-mutation')) {
-        foreach ($case in @(Get-ValidatedCases ZipHostMutation)) { Add-SessionCase $mode "$mode ZIP $case" @{ZipHostEncryption='None';ZipHostMutation=$case} }
+    if ($sessionSet.Contains('--test-gui-zip-mutation') -or $sessionSet.Contains('--test-gui-zip-unicode-delete')) {
+        foreach ($case in @(Get-ValidatedCases ZipHostMutation)) {
+            if ($sessionSet.Contains('--test-gui-zip-mutation') -or $case -ceq 'UnicodeDelete') {
+                Add-SessionCase $mode "$mode ZIP $case" @{ZipHostEncryption='None';ZipHostMutation=$case}
+            }
+        }
     }
     if ($sessionSet.Contains('--test-gui-7zip-host') -or $sessionSet.Contains('--test-gui-7zip-resolved-recovery')) {
         foreach ($case in @(Get-ValidatedCases SevenZipHostCase)) {
