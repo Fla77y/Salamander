@@ -33,6 +33,7 @@ $fixture = Join-Path $output ([guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($fixture)
 try {
     $zlib = Join-Path $repository 'src\common\dep\zlib'
+    $crypt = Join-Path $repository 'src\common\dep\crypt'
     $source = Join-Path $PSScriptRoot 'Zip-WideExtractionProbe.cpp'
     $exe = Join-Path $fixture 'probe.exe'
     $cmd = Join-Path $fixture 'compile.cmd'
@@ -42,6 +43,12 @@ try {
         $object = Join-Path $fixture ($name + '.obj')
         $objects += '"' + $object + '"'
         $commands += ('cl /nologo /TC /c /W0 /D_CRT_SECURE_NO_WARNINGS /Fo:"' + $object + '" "' + (Join-Path $zlib ($name + '.c')) + '"')
+        $commands += 'if errorlevel 1 exit /b 1'
+    }
+    foreach ($name in 'aescrypt','aeskey','aestab','fileenc','hmac','pwd2key','sha1') {
+        $object = Join-Path $fixture ($name + '.obj')
+        $objects += '"' + $object + '"'
+        $commands += ('cl /nologo /TC /c /W0 /D_CRT_SECURE_NO_WARNINGS /Fo:"' + $object + '" "' + (Join-Path $crypt ($name + '.c')) + '"')
         $commands += 'if errorlevel 1 exit /b 1'
     }
     $commands += ('cl /nologo /W4 /WX /std:c++17 /EHsc /utf-8 /Fo:"' + (Join-Path $fixture 'probe.obj') + '" /Fe:"' + $exe + '" "' + $source + '" ' + ($objects -join ' '))

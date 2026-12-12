@@ -7,6 +7,8 @@
 #include <vector>
 #include <string_view>
 
+class CSalamanderCryptAbstract;
+
 class CZipList : public CZipCommon
 {
     DWORD OpenWideArchive(const WCHAR* path);
@@ -25,6 +27,8 @@ public:
         unsigned Method;
         bool Encrypted;
         unsigned char PasswordCheck;
+        unsigned AesVersion;
+        unsigned AesStrength;
     };
 
     // Internal preflight. The retained ZipFile owns the source until this
@@ -41,7 +45,7 @@ public:
                                         const SalamanderSdk::UnicodeArchiveMemberV1* expected, DWORD count,
                                         const SalamanderSdk::UnicodeArchiveOutputV1* output,
                                         CSalamanderZLIBAbstract* library, WideProgress progress, void* progressContext,
-                                        const std::string_view* password = nullptr);
+                                        const std::string_view* password = nullptr, CSalamanderCryptAbstract* cryptLibrary = nullptr);
 
     CZipList(const char* zipName, CSalamanderForOperationsAbstract* salamander) : CZipCommon(zipName, "", salamander, NULL)
     {

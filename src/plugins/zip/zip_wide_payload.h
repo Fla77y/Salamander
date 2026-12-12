@@ -24,7 +24,7 @@ struct InflateStep
 template<class Read, class Write, class Continue, class Crc, class Inflate>
 PayloadResult TransferPayload(unsigned method, std::uint64_t packed, std::uint64_t unpacked,
                               std::uint32_t expectedCrc, Read read, Write write,
-                              Continue keepGoing, Crc updateCrc, Inflate inflate)
+                              Continue keepGoing, Crc updateCrc, Inflate inflate, bool verifyCrc = true)
 {
     constexpr std::uint32_t chunk = 32768;
     if (method != 0 && method != 8)
@@ -107,7 +107,7 @@ PayloadResult TransferPayload(unsigned method, std::uint64_t packed, std::uint64
     }
     if (written != unpacked)
         return PayloadResult::Invalid;
-    if (crc != expectedCrc)
+    if (verifyCrc && crc != expectedCrc)
         return PayloadResult::CrcMismatch;
     return keepGoing() ? PayloadResult::Success : PayloadResult::Cancelled;
 }

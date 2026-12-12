@@ -24,11 +24,55 @@ inline std::uint64_t ReadLayoutLE(std::string_view bytes)
     return value;
 }
 
+// WinZip AES extra field: version, vendor "AE", strength and actual method.
+struct AesMember
+{
+    unsigned Version = 0;
+    unsigned Strength = 0;
+    unsigned Method = 0;
+    std::uint64_t Overhead() const { return 4u * Strength + 16u; }
+};
+
+inline LayoutResult ParseAesMember(std::string_view extra, AesMember& output)
+{
+    AesMember candidate{};
+    bool found = false;
+    while (!extra.empty())
+    {
+        if (extra.size() < 4)
+            return LayoutResult::Invalid;
+        const auto tag = ReadLayoutLE(extra.substr(0, 2));
+        const auto length = static_cast<std::size_t>(ReadLayoutLE(extra.substr(2, 2)));
+        extra.remove_prefix(4);
+        if (length > extra.size())
+            return LayoutResult::Invalid;
+        if (tag == 0x9901u)
+        {
+            if (found || length != 7)
+                return LayoutResult::Invalid;
+            found = true;
+            candidate.Version = static_cast<unsigned>(ReadLayoutLE(extra.substr(0, 2)));
+            candidate.Strength = static_cast<unsigned>(ReadLayoutLE(extra.substr(4, 1)));
+            candidate.Method = static_cast<unsigned>(ReadLayoutLE(extra.substr(5, 2)));
+            if (extra.substr(2, 2) != "AE" || candidate.Strength < 1 || candidate.Strength > 3)
+                return LayoutResult::Invalid;
+            if ((candidate.Version != 1 && candidate.Version != 2) ||
+                (candidate.Method != 0 && candidate.Method != 8))
+                return LayoutResult::Unsupported;
+        }
+        extra.remove_prefix(length);
+    }
+    if (!found)
+        return LayoutResult::Invalid;
+    output = candidate;
+    return LayoutResult::Valid;
+}
+
 inline LayoutResult ResolveExtendedLayout(const MemberLayout& central, const MemberLayout& local,
                                            std::string_view extra, bool centralZip64Sizes,
                                            std::uint64_t prefix, std::uint64_t headerOffset,
                                            std::uint64_t centralOffset, ExtendedLayout& output,
-                                           bool allowTraditionalEncryption = false)
+                                           bool allowTraditionalEncryption = false, std::uint64_t aesOverhead = 0)
 {
     constexpr std::uint64_t marker = 0xffffffffu;
     const bool descriptor = (central.Flags & 8u) != 0;
@@ -55,7 +99,7 @@ inline LayoutResult ResolveExtendedLayout(const MemberLayout& central, const Mem
                              (allowTraditionalEncryption ? 1u : 0u);
     if ((central.Method != 0 && central.Method != 8) || (central.Flags & ~allowed) != 0)
         return LayoutResult::Unsupported;
-    const std::uint64_t overhead = encrypted ? ZipCrypto::HeaderSize : 0;
+    const std::uint64_t overhead = encrypted ? (aesOverhead ? aesOverhead : ZipCrypto::HeaderSize) : 0;
     if (central.Packed < overhead ||
         (central.Method == 0 && central.Packed - overhead != central.Unpacked))
         return LayoutResult::Invalid;

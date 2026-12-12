@@ -12,6 +12,7 @@
 #include "zip_wide_extended_layout.h"
 #include "zip_wide_payload.h"
 #include "spl_zlib.h"
+#include "spl_crypt.h"
 #include "../../common/crc32.h"
 #include "../../common/win32_long_path.h"
 
@@ -271,14 +272,33 @@ DWORD CZipList::PrepareWideExtraction(const WCHAR* path,
             return error ? error : ERROR_READ_FAULT;
         }
 
-        const ZipWide::MemberLayout central{header.Flag, header.Method, header.Crc, info.CompSize, info.Size,
+        ZipWide::MemberLayout central{header.Flag, header.Method, header.Crc, info.CompSize, info.Size,
             {reinterpret_cast<const char*>(&header + 1), header.NameLen}};
-        const ZipWide::MemberLayout localLayout{local.Flag, local.Method, local.Crc,
+        ZipWide::MemberLayout localLayout{local.Flag, local.Method, local.Crc,
             local.CompSize, local.Size, localName};
+        ZipWide::AesMember aes{};
+        if (header.Method == CM_AES)
+        {
+            if (!(header.Flag & GPF_ENCRYPTED) || local.Method != CM_AES)
+                return ERROR_BAD_FORMAT;
+            const auto centralExtra = std::string_view(reinterpret_cast<const char*>(&header + 1) + header.NameLen, header.ExtraLen);
+            auto status = ZipWide::ParseAesMember(centralExtra, aes);
+            if (status != ZipWide::LayoutResult::Valid)
+                return status == ZipWide::LayoutResult::Unsupported ? ERROR_NOT_SUPPORTED : ERROR_BAD_FORMAT;
+            ZipWide::AesMember localAes{};
+            status = ZipWide::ParseAesMember(localExtra, localAes);
+            if (status != ZipWide::LayoutResult::Valid)
+                return status == ZipWide::LayoutResult::Unsupported ? ERROR_NOT_SUPPORTED : ERROR_BAD_FORMAT;
+            if (aes.Version != localAes.Version || aes.Strength != localAes.Strength || aes.Method != localAes.Method ||
+                (aes.Version == 2 && (header.Crc != 0 || local.Crc != 0)))
+                return ERROR_BAD_FORMAT;
+            central.Method = localLayout.Method = static_cast<std::uint16_t>(aes.Method);
+        }
         ZipWide::ExtendedLayout resolved{};
         const bool centralZip64Sizes = header.CompSize == 0xffffffffu || header.Size == 0xffffffffu;
         const auto layout = ZipWide::ResolveExtendedLayout(central, localLayout, localExtra, centralZip64Sizes,
-                                                           ExtraBytes, localOffset, centralStart, resolved, true);
+                                                           ExtraBytes, localOffset, centralStart, resolved, true,
+                                                           aes.Version ? aes.Overhead() : 0);
         if (layout != ZipWide::LayoutResult::Valid)
             return layout == ZipWide::LayoutResult::Unsupported ? ERROR_NOT_SUPPORTED : ERROR_BAD_FORMAT;
         QWORD recordEnd = resolved.PayloadEnd;
@@ -301,11 +321,11 @@ DWORD CZipList::PrepareWideExtraction(const WCHAR* path,
             recordEnd += consumed;
         }
         const bool encrypted = (header.Flag & GPF_ENCRYPTED) != 0;
-        if (encrypted && resolved.Descriptor && local.Time != header.Time)
+        if (encrypted && !aes.Version && resolved.Descriptor && local.Time != header.Time)
             return ERROR_BAD_FORMAT;
         const auto check = static_cast<unsigned char>(resolved.Descriptor ? local.Time >> 8 : header.Crc >> 24);
         candidate.push_back({member.Index, localOffset, resolved.DataOffset, recordEnd,
-                             info.CompSize, info.Size, header.Crc, header.Method, encrypted, check});
+                             info.CompSize, info.Size, header.Crc, central.Method, encrypted, check, aes.Version, aes.Strength});
     }
     if (index != CentralEntryCount || candidate.size() != count)
         return ERROR_BAD_FORMAT;
@@ -379,6 +399,67 @@ public:
     }
 };
 
+// Reuse the host's WinZip AES implementation. Context and derived keys
+// are scrubbed even when the caller rejects provisional output or cancels.
+class WideAesDecryptor
+{
+    CSalamanderCryptAbstract* Library;
+    CSalAES Context{};
+    bool Active = false;
+
+public:
+    explicit WideAesDecryptor(CSalamanderCryptAbstract* library) : Library(library) {}
+    ~WideAesDecryptor()
+    {
+        if (Active)
+        {
+            BYTE discarded[10]{};
+            Library->AESEnd(&Context, discarded, nullptr);
+            SecureZeroMemory(discarded, sizeof(discarded));
+        }
+        SecureZeroMemory(&Context, sizeof(Context));
+    }
+    WideAesDecryptor(const WideAesDecryptor&) = delete;
+    WideAesDecryptor& operator=(const WideAesDecryptor&) = delete;
+
+    DWORD Open(unsigned strength, std::string_view password, BYTE* salt, const BYTE* expected)
+    {
+        if (!Library)
+            return ERROR_NOT_SUPPORTED;
+        if (password.size() > SAL_AES_MAX_PWD_LENGTH)
+            return ERROR_INVALID_PASSWORD;
+        WORD verifier = 0;
+        const int result = Library->AESInit(&Context, static_cast<int>(strength),
+            password.empty() ? "" : password.data(), password.size(), salt, &verifier);
+        if (result != SAL_AES_ERR_GOOD_RETURN)
+            return ERROR_INVALID_DATA;
+        Active = true;
+        const BYTE* actual = reinterpret_cast<const BYTE*>(&verifier);
+        const bool same = (actual[0] ^ expected[0] | actual[1] ^ expected[1]) == 0;
+        SecureZeroMemory(&verifier, sizeof(verifier));
+        return same ? ERROR_SUCCESS : ERROR_INVALID_PASSWORD;
+    }
+
+    void Decode(BYTE* data, std::uint32_t size)
+    {
+        Library->AESDecrypt(&Context, data, size);
+    }
+
+    DWORD Finish(const BYTE (&expected)[10])
+    {
+        BYTE actual[10]{};
+        DWORD length = sizeof(actual);
+        Library->AESEnd(&Context, actual, &length);
+        Active = false;
+        unsigned different = 0;
+        for (unsigned i = 0; i < sizeof(actual); ++i)
+            different |= actual[i] ^ expected[i];
+        SecureZeroMemory(actual, sizeof(actual));
+        SecureZeroMemory(&Context, sizeof(Context));
+        return length == sizeof(actual) && different == 0 ? ERROR_SUCCESS : ERROR_CRC;
+    }
+};
+
 DWORD WideSinkError(HRESULT result)
 {
     if (result == E_ABORT)
@@ -403,14 +484,14 @@ DWORD CZipList::TransferWideFiles(CSalamanderForOperationsAbstract* operations, 
     return TransferWideFilesWithServices(path, expected, count, output, SalamanderGeneral->GetSalamanderZLIB(),
         [](void* context, int size) -> BOOL {
             return static_cast<CSalamanderForOperationsAbstract*>(context)->ProgressAddSize(size, TRUE);
-        }, operations);
+        }, operations, nullptr, SalamanderGeneral->GetSalamanderCrypt());
 }
 
 DWORD CZipList::TransferWideFilesWithServices(const WCHAR* path,
                                                const SalamanderSdk::UnicodeArchiveMemberV1* expected, DWORD count,
                                                const SalamanderSdk::UnicodeArchiveOutputV1* output,
                                                CSalamanderZLIBAbstract* library, WideProgress progress, void* progressContext,
-                                               const std::string_view* password)
+                                               const std::string_view* password, CSalamanderCryptAbstract* cryptLibrary)
 {
     if (!progress || !output || output->Size != sizeof(*output) || !output->WriteMember || !output->CompleteMember)
         return ERROR_INVALID_PARAMETER;
@@ -435,6 +516,7 @@ DWORD CZipList::TransferWideFilesWithServices(const WCHAR* path,
     if (password && password->size() > 4096)
         return ERROR_INVALID_PARAMETER;
     std::vector<std::unique_ptr<ZipWide::ZipCrypto>> decryptors(selection.size());
+    std::vector<std::unique_ptr<WideAesDecryptor>> aesDecryptors(selection.size());
     for (std::size_t i = 0; i < selection.size(); ++i)
     {
         const auto& member = selection[i];
@@ -444,6 +526,25 @@ DWORD CZipList::TransferWideFilesWithServices(const WCHAR* path,
             return ERROR_INVALID_PASSWORD;
         if (!progress(progressContext, 0))
             return ERROR_CANCELLED;
+        if (member.AesVersion)
+        {
+            if (!cryptLibrary)
+                return ERROR_NOT_SUPPORTED;
+            const unsigned saltSize = SAL_AES_SALT_LENGTH(member.AesStrength);
+            BYTE header[SAL_AES_MAX_SALT_LENGTH + SAL_AES_PWD_VER_LENGTH]{};
+            ZipFile->FilePointer = member.DataOffset;
+            if (Read(ZipFile, header, saltSize + SAL_AES_PWD_VER_LENGTH, NULL, NULL))
+            {
+                const DWORD error = GetLastError();
+                return error ? error : ERROR_READ_FAULT;
+            }
+            auto aes = std::make_unique<WideAesDecryptor>(cryptLibrary);
+            const DWORD error = aes->Open(member.AesStrength, *password, header, header + saltSize);
+            if (error != ERROR_SUCCESS)
+                return error;
+            aesDecryptors[i] = std::move(aes);
+            continue;
+        }
         unsigned char encryptedHeader[ZipWide::ZipCrypto::HeaderSize];
         ZipFile->FilePointer = member.DataOffset;
         if (Read(ZipFile, encryptedHeader, sizeof(encryptedHeader), NULL, NULL))
@@ -461,7 +562,10 @@ DWORD CZipList::TransferWideFilesWithServices(const WCHAR* path,
     {
         const auto& member = selection[i];
         auto* crypto = decryptors[i].get();
-        const QWORD overhead = crypto ? ZipWide::ZipCrypto::HeaderSize : 0;
+        auto* aes = aesDecryptors[i].get();
+        const QWORD leading = aes ? SAL_AES_SALT_LENGTH(member.AesStrength) + SAL_AES_PWD_VER_LENGTH :
+                              crypto ? ZipWide::ZipCrypto::HeaderSize : 0;
+        const QWORD trailing = aes ? SAL_AES_MAC_LENGTH(member.AesStrength) : 0;
         WideRawInflater inflater(library);
         if (member.Method == 8)
         {
@@ -469,13 +573,15 @@ DWORD CZipList::TransferWideFilesWithServices(const WCHAR* path,
             if (result != ERROR_SUCCESS)
                 return result;
         }
-        ZipFile->FilePointer = member.DataOffset + overhead;
+        ZipFile->FilePointer = member.DataOffset + leading;
         DWORD ioError = ERROR_SUCCESS;
-        const auto result = ZipWide::TransferPayload(member.Method, member.PackedSize - overhead, member.UnpackedSize,
+        const auto result = ZipWide::TransferPayload(member.Method, member.PackedSize - leading - trailing, member.UnpackedSize,
             member.Crc,
             [&](unsigned char* data, std::uint32_t size) {
                 if (!Read(ZipFile, data, size, NULL, NULL))
                 {
+                    if (aes)
+                        aes->Decode(data, size);
                     if (!crypto || crypto->Decode(data, size))
                         return true;
                     ioError = ERROR_INVALID_DATA;
@@ -506,7 +612,7 @@ DWORD CZipList::TransferWideFilesWithServices(const WCHAR* path,
             },
             [&](unsigned char* data, std::uint32_t size, unsigned char* dest, std::uint32_t capacity) {
                 return inflater.Step(data, size, dest, capacity);
-            });
+            }, member.AesVersion != 2);
 
         using ZipWide::PayloadResult;
         switch (result)
@@ -523,10 +629,26 @@ DWORD CZipList::TransferWideFilesWithServices(const WCHAR* path,
         const DWORD finished = inflater.Finish();
         if (finished != ERROR_SUCCESS)
             return finished;
+        if (aes)
+        {
+            BYTE mac[10]{};
+            ZipFile->FilePointer = member.DataOffset + member.PackedSize - trailing;
+            if (Read(ZipFile, mac, sizeof(mac), NULL, NULL))
+            {
+                const DWORD error = GetLastError();
+                return error ? error : ERROR_READ_FAULT;
+            }
+            const DWORD authenticated = aes->Finish(mac);
+            if (authenticated != ERROR_SUCCESS)
+                return authenticated;
+            if (!progress(progressContext, 0))
+                return ERROR_CANCELLED;
+        }
         const HRESULT complete = output->CompleteMember(output->Context, member.Index);
         if (complete != S_OK)
             return WideSinkError(complete);
         decryptors[i].reset();
+        aesDecryptors[i].reset();
     }
     return ERROR_SUCCESS;
 }

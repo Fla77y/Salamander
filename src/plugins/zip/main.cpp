@@ -101,6 +101,24 @@ extern "C" __declspec(dllexport) DWORD WINAPI OpenSalZipWideExtractionPasswordPr
     catch (const std::bad_alloc&) { return ERROR_NOT_ENOUGH_MEMORY; }
     catch (...) { return ERROR_INVALID_DATA; }
 }
+extern "C" __declspec(dllexport) DWORD WINAPI OpenSalZipWideExtractionAesProbeV1(
+    const WCHAR* path, const SalamanderSdk::UnicodeArchiveMemberV1* expected, DWORD count,
+    const SalamanderSdk::UnicodeArchiveOutputV1* output, CSalamanderZLIBAbstract* library,
+    CZipList::WideProgress progress, void* progressContext, const char* bytes, DWORD length,
+    CSalamanderCryptAbstract* cryptLibrary)
+{
+    if ((!bytes && length) || length > 4096)
+        return ERROR_INVALID_PARAMETER;
+    try
+    {
+        const std::string_view password(bytes ? bytes : "", length);
+        CZipList zip;
+        return zip.TransferWideFilesWithServices(path, expected, count, output, library, progress, progressContext,
+                                                 bytes ? &password : nullptr, cryptLibrary);
+    }
+    catch (const std::bad_alloc&) { return ERROR_NOT_ENOUGH_MEMORY; }
+    catch (...) { return ERROR_INVALID_DATA; }
+}
 #endif
 
 // plugin interface object whose methods Salamander calls

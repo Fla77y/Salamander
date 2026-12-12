@@ -3,8 +3,12 @@
 #include <windows.h>
 #include "../../../src/plugins/shared/spl_unicode.h"
 #include "../../../src/plugins/shared/spl_zlib.h"
+#include "../../../src/plugins/shared/spl_crypt.h"
+#include "../../../src/common/dep/crypt/fileenc.h"
+#include <map>
 #include "../../../src/common/dep/zlib/zlib.h"
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -86,6 +90,44 @@ public:
         return inflateEnd(&Stream);
     }
     bool Idle() const { return !Active; }
+};
+
+class Crypt final : public CSalamanderCryptAbstract
+{
+    std::map<CSalAES*, fcrypt_ctx> Contexts;
+
+public:
+    int WINAPI AESInit(CSalAES* aes, int mode, LPCSTR pwd, size_t length, LPBYTE salt, LPWORD verifier) override
+    {
+        if (length > SAL_AES_MAX_PWD_LENGTH) return SAL_AES_ERR_PASSWORD_TOO_LONG;
+        auto inserted = Contexts.try_emplace(aes);
+        if (!inserted.second) return SAL_AES_ERR_BAD_MODE;
+        const int result = fcrypt_init(mode, reinterpret_cast<const unsigned char*>(pwd),
+            static_cast<unsigned>(length), salt, reinterpret_cast<unsigned char*>(verifier), &inserted.first->second);
+        if (result != GOOD_RETURN) Contexts.erase(inserted.first);
+        return result;
+    }
+    void WINAPI AESEncrypt(CSalAES* aes, LPVOID data, size_t length) override
+    {
+        fcrypt_encrypt(static_cast<unsigned char*>(data), static_cast<unsigned>(length), &Contexts.at(aes));
+    }
+    void WINAPI AESDecrypt(CSalAES* aes, LPVOID data, size_t length) override
+    {
+        fcrypt_decrypt(static_cast<unsigned char*>(data), static_cast<unsigned>(length), &Contexts.at(aes));
+    }
+    void WINAPI AESEnd(CSalAES* aes, LPBYTE mac, LPDWORD length) override
+    {
+        auto& context = Contexts.at(aes);
+        const int size = fcrypt_end(mac, &context);
+        if (length) *length = static_cast<DWORD>(size);
+        SecureZeroMemory(&context, sizeof(context));
+        Contexts.erase(aes);
+    }
+    // Not used by ZIP AES; these operations are not part of this test.
+    void WINAPI SHA1Init(CSalSHA1*) override { std::abort(); }
+    void WINAPI SHA1Update(CSalSHA1*, const LPBYTE, size_t) override { std::abort(); }
+    void WINAPI SHA1Final(CSalSHA1*, BYTE[20]) override { std::abort(); }
+    bool Idle() const { return Contexts.empty(); }
 };
 
 void U16(std::string& bytes, unsigned value)
@@ -480,6 +522,123 @@ void VerifyTraditionalEncryption(const WCHAR* archivePath, UnicodeArchiveListing
     run(false, TraditionalFault::Payload, "fixture-password", ERROR_CRC);
     std::puts("PASS: actual ZIP SPL ZipCrypto stored/deflate, password and header checks, CRC, exact bytes and unchanged archive.");
 }
+enum class AesFault { None, Verifier, Mac, Crc, ExtraMismatch, MissingExtra, Short, Ae2Crc };
+
+std::string HexBytes(const char* hex)
+{
+    std::string bytes;
+    const auto digit = [](char c) -> unsigned {
+        return static_cast<unsigned>(c <= '9' ? c - '0' : c - 'a' + 10);
+    };
+    for (; *hex; hex += 2)
+        bytes.push_back(static_cast<char>((digit(hex[0]) << 4) | digit(hex[1])));
+    return bytes;
+}
+
+std::string AesZip(unsigned strength, unsigned version, unsigned method, AesFault fault)
+{
+    // Independent Python PBKDF2-HMAC-SHA1/AES-CTR/HMAC-SHA1 vectors.
+    static const char* vectors[3][2] = {
+        {"0001020304050607375bbe18fef9cfa1ec157ee31c29300429af919ffb",
+         "0001020304050607375bbc1efffbcba2e89af7e002938a30ac34d43143a304"},
+        {"000102030405060708090a0bd5e90c612db6989f6989eb106606255014d2856ddd",
+         "000102030405060708090a0bd5e90e672cb49c9c6d066230e2da2a3ba1644a6750a5c7"},
+        {"000102030405060708090a0b0c0d0e0f19647fc846c1a894b2a86b19efba83ade1b40c4ed2",
+         "000102030405060708090a0b0c0d0e0f19647dce47c3ac97b627e2ef44a902abf3689fd11d408b"}
+    };
+    auto packed = HexBytes(vectors[strength - 1][method == 8 ? 1 : 0]);
+    if (fault == AesFault::Verifier) packed[4u * strength + 4u] ^= 1;
+    if (fault == AesFault::Mac) packed.back() ^= 1;
+    if (fault == AesFault::Short) packed.resize(4);
+    unsigned crc = version == 1 || fault == AesFault::Ae2Crc ? Checksum("123456789") : 0;
+    if (fault == AesFault::Crc) crc ^= 1;
+    const std::string name = "\xe6\x9d\xb1\xe4\xba\xac.txt";
+    std::string extra;
+    U16(extra, 0x9901); U16(extra, 7); U16(extra, version);
+    extra += "AE"; extra.push_back(static_cast<char>(strength)); U16(extra, method);
+    std::string localExtra = extra;
+    if (fault == AesFault::ExtraMismatch) localExtra[8] = strength == 1 ? 2 : 1;
+    if (fault == AesFault::MissingExtra) localExtra.clear();
+    const auto size = static_cast<unsigned>(packed.size());
+    std::string bytes;
+    U32(bytes, 0x04034b50); U16(bytes, 51); U16(bytes, 0x0801); U16(bytes, 99);
+    U16(bytes, 0x1200); U16(bytes, 0x5821); U32(bytes, crc); U32(bytes, size); U32(bytes, 9);
+    U16(bytes, static_cast<unsigned>(name.size())); U16(bytes, static_cast<unsigned>(localExtra.size()));
+    bytes += name; bytes += localExtra; bytes += packed;
+    const auto central = static_cast<unsigned>(bytes.size());
+    U32(bytes, 0x02014b50); U16(bytes, 51); U16(bytes, 51); U16(bytes, 0x0801); U16(bytes, 99);
+    U16(bytes, 0x1200); U16(bytes, 0x5821); U32(bytes, crc); U32(bytes, size); U32(bytes, 9);
+    U16(bytes, static_cast<unsigned>(name.size())); U16(bytes, static_cast<unsigned>(extra.size())); U16(bytes, 0);
+    U16(bytes, 0); U16(bytes, 0); U32(bytes, FILE_ATTRIBUTE_ARCHIVE); U32(bytes, 0);
+    bytes += name; bytes += extra;
+    const auto centralSize = static_cast<unsigned>(bytes.size()) - central;
+    U32(bytes, 0x06054b50); U16(bytes, 0); U16(bytes, 0); U16(bytes, 1); U16(bytes, 1);
+    U32(bytes, centralSize); U32(bytes, central); U16(bytes, 0);
+    return "unrelated-prefix:" + bytes;
+}
+
+using AesProbe = DWORD (WINAPI*)(const WCHAR*, const UnicodeArchiveMemberV1*, DWORD,
+    const UnicodeArchiveOutputV1*, CSalamanderZLIBAbstract*, BOOL (*)(void*, int), void*,
+    const char*, DWORD, CSalamanderCryptAbstract*);
+
+void VerifyAesEncryption(const WCHAR* archivePath, UnicodeArchiveListingV1& listing, AesProbe probe)
+{
+    const std::filesystem::path file(L"\\\\?\\" + std::wstring(archivePath));
+    Decoder decoder;
+    Crypt crypt;
+    auto run = [&](unsigned strength, unsigned version, unsigned method, AesFault fault,
+                   const char* password, DWORD expected, bool reject = false) {
+        const auto original = AesZip(strength, version, method, fault);
+        {
+            std::ofstream out(file, std::ios::binary | std::ios::trunc);
+            out.write(original.data(), static_cast<std::streamsize>(original.size()));
+            out.close();
+            Require(static_cast<bool>(out), "AES fixture write");
+        }
+        Listing listed;
+        Require(listing.ListMembersW(archivePath, Listing::Collect, &listed) != FALSE &&
+                listed.Rows.size() == 1 && listed.Names == std::vector<std::wstring>{L"\u6771\u4eac.txt"} &&
+                listed.Rows[0].IsEncrypted, "AES exact listed identity");
+        listed.Rows[0].Path = listed.Names[0].c_str();
+        Output output(1);
+        output.Reject = reject;
+        const UnicodeArchiveOutputV1 sink{sizeof(UnicodeArchiveOutputV1), &output, Output::Write, Output::Complete};
+        const DWORD length = password ? static_cast<DWORD>(std::strlen(password)) : 0;
+        const DWORD actual = probe(archivePath, listed.Rows.data(), 1, &sink, &decoder, Output::Progress,
+                                   &output, password, length, &crypt);
+        if (actual != expected)
+            std::fprintf(stderr, "AES strength=%u version=%u method=%u fault=%d: expected %lu got %lu\n",
+                         strength, version, method, static_cast<int>(fault), expected, actual);
+        Require(actual == expected && decoder.Idle() && crypt.Idle(), "AES result and context release");
+        if (expected == ERROR_SUCCESS)
+            Require(output.Data[0] == "123456789" && output.Completions[0] == 1, "AES exact output");
+        else
+        {
+            Require(output.Completions[0] == 0, "AES failure never completes");
+            if (expected != ERROR_CRC && !reject)
+                Require(output.Writes == 0, "AES preflight failure before output");
+        }
+        std::ifstream in(file, std::ios::binary);
+        Require(static_cast<bool>(in), "AES source reopen");
+        const std::string after((std::istreambuf_iterator<char>(in)), {});
+        Require(after == original, "AES source unchanged");
+    };
+    for (unsigned strength = 1; strength <= 3; ++strength)
+        for (const unsigned version : {1u, 2u})
+            for (const unsigned method : {0u, 8u})
+                run(strength, version, method, AesFault::None, "fixture-password", ERROR_SUCCESS);
+    run(3, 2, 8, AesFault::None, nullptr, ERROR_INVALID_PASSWORD);
+    run(3, 2, 8, AesFault::None, "wrong", ERROR_INVALID_PASSWORD);
+    run(3, 2, 8, AesFault::Verifier, "fixture-password", ERROR_INVALID_PASSWORD);
+    run(3, 2, 8, AesFault::Mac, "fixture-password", ERROR_CRC);
+    run(1, 1, 0, AesFault::Crc, "fixture-password", ERROR_CRC);
+    run(2, 2, 8, AesFault::ExtraMismatch, "fixture-password", ERROR_BAD_FORMAT);
+    run(2, 2, 8, AesFault::MissingExtra, "fixture-password", ERROR_BAD_FORMAT);
+    run(2, 2, 8, AesFault::Short, "fixture-password", ERROR_BAD_FORMAT);
+    run(2, 2, 8, AesFault::Ae2Crc, "fixture-password", ERROR_BAD_FORMAT);
+    run(3, 2, 8, AesFault::None, "fixture-password", ERROR_CANCELLED, true);
+    std::puts("PASS: actual ZIP SPL AES AE-1/AE-2, all strengths, stored/deflate, authentication, CRC, sink failure and unchanged archive.");
+}
 } // namespace
 
 int wmain(int argc, WCHAR** argv)
@@ -495,6 +654,7 @@ int wmain(int argc, WCHAR** argv)
         Verify(argv[2], listing, Symbol<Probe>(module.Handle, "OpenSalZipWideExtractionProbeV1"));
         VerifyExtendedLayouts(argv[2], listing, Symbol<Probe>(module.Handle, "OpenSalZipWideExtractionProbeV1"));
         VerifyTraditionalEncryption(argv[2], listing, Symbol<PasswordProbe>(module.Handle, "OpenSalZipWideExtractionPasswordProbeV1"));
+        VerifyAesEncryption(argv[2], listing, Symbol<AesProbe>(module.Handle, "OpenSalZipWideExtractionAesProbeV1"));
         return 0;
     }
     catch (const std::exception& e)
