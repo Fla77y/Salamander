@@ -42,17 +42,16 @@ Vollständige Nachweise einschließlich Logs, Hashes, Varianten, Assertions und 
 
 **QA-03 – Nutzerentscheidung 12.12.:** Weitere isolierte Fokus-/VM-Diagnoseserien zurückgestellt, Entwicklung fortsetzen. Registry-Snapshot 1/1 bestätigt, letzte reguläre Vorgängerposition 130, konkrete Schreibursache unbewiesen. Die 14 früheren Fokus-REDs sind gezielt GREEN; integrierter GREEN offen. Begleitlogging `FOCUS-REGISTRY` in regulären Managerläufen vor/nach tatsächlich ausgeführten Invoke-TestCase-Fällen, im Session-Runner vor Host-/Workerstart, nach Worker/Cleanup und am Varianten-/Sessionende. Nur lesend, zwei boolesche Registry-Werte (oder missing/invalid/unavailable), UTC, Fallname und Runner-/bekannter Host-PID; keine Inhalte/Pfade. Manager-Transcript bzw. Session `focus-registry.log`. Keine Testassertionen, Start-/Cleanup-Verträge, Produktcode, Registry oder Testmatrix geändert. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-fokus-begleitlogging).
 
-**Nächster Schritt:** Begleitlogging einmal ohne GUI auf Syntax/Lesbarkeit prüfen, bestehende Runner-/Strukturverträge unverändert prüfen; keine Wiederholung der Fokus-GUI-Fälle. Danach weitere Produktarbeit anhand Audit/Gaps, insbesondere AUD-PLUGIN-ZIP-0001 / UP-03 (exakte W-Namensidentität im ZIP-Zentralverzeichnis; zunächst Quell-/RED-Abgleich, keine Änderung ohne belegten Defekt).
+**Begleitlogging:** Lesender Smoke auf `b250518a` GREEN (visible=1 focused=1); Registry 163 Quellen und Session --check inkl. Matrix/Exitcode/Adapter GREEN. Keine erneute GUI-Sonderdiagnose. Laufzeitprotokollierung an realen Fallgrenzen bleibt in regulären Folgeläufen zu beobachten. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-fokus-smoke-zip-abgleich).
+
+**Nächster Schritt (UP-03 / AUD-PLUGIN-ZIP-0001):** `zip.def` exportiert nur W-Listing V1, keine W-Extraktion und kein W-Panel-Listing V2. `src/plugins1.cpp:3771ff` benötigt die Extraktionsfähigkeit, bevor der W-Panelweg aktiviert wird; ZIP bleibt hier auf Legacy. Listing-Decoder bereits vorhanden, nicht neu implementieren. Bestehende ZIP-Hosttests sind ASCII-Kurzpfad-Baselines. Nächste fachliche Stufe: sichere native W-Extraktion nach bestehendem SDK-Sink-Vertrag, dann W-Panelintegration und W-Mutations-/Recovery-Parität; keine bloße Freischaltung ohne implementierte Fähigkeiten. Bestehende direkte Listingprobe einschließlich EOCD-/Präfixfällen ist identisch zum Vollteststand a67c3589; regulärer Manager ruft sie ohne Konfigurationsparameter (Release) auf. Nur noch nicht separat belegten Debug-Gegenlauf der erweiterten Fixture ausführen, Release-Beleg aus vorhandenem Volltestlog lesen. Kein Gesamtrebuild.
 
 ```powershell
 git pull --ff-only origin bugfix/v5.2
 if ($LASTEXITCODE -ne 0) { throw 'Fast-forward fehlgeschlagen' }
-pwsh -NoProfile -Command '. .\tools\release\Gui-FocusDiagnostics.ps1; Write-GuiFocusDiagnostic -Runner smoke -Case read-only -Phase before'
-if ($LASTEXITCODE -ne 0) { throw 'Fokusdiagnostik fehlgeschlagen' }
-pwsh -NoProfile -File .\tools\release\tests\Test-TestRegistry.ps1
-if ($LASTEXITCODE -ne 0) { throw 'Registry-Vertragspruefung fehlgeschlagen' }
-pwsh -NoProfile -File .\manage-gui-session.ps1 --check
-if ($LASTEXITCODE -ne 0) { throw 'Session-Adapterpruefung fehlgeschlagen' }
+Select-String -LiteralPath '.\.Build\logs\manage-20261209-182217-060-ee7d2a.log' -Pattern 'PASS.*Test-ZipUnicode-Listing\.ps1' 
+pwsh -NoProfile -File .\tools\release\tests\Test-ZipUnicode-Listing.ps1 -Configuration Debug
+if ($LASTEXITCODE -ne 0) { throw 'ZIP Debug Listing fehlgeschlagen' }
 ```
 
 Bei normalen Folgetests Fokuszeilen auswerten, bei Wertänderung Fallgrenze/Host-Identität und zugehörigen Logkontext sichern. Gleicher Wert beweist keine Schreibfreiheit; keine kausale Zuordnung allein aus Snapshot-Korrelation, kein PASS für Diagnose. Separates Testprofil/VM mit kontrolliertem Fokus 0 bleibt spätere Option; keine produktive Registry verändern. Sechs separate Gates, Volltest/Setup, reguläre Build-/Win32-/Reload-Fehlerfallparität, weitere Worker-/Kollisions-/Metadaten-/Clipboard-, rekursive/privilegierte ACL-/Owner-Recovery-/EFS-/Dateisystemmatrix und Legacy-Parität offen. Nutzerentscheidung 08.12. zu Clipboard-Serien bleibt bestehen. Release NO-GO.
