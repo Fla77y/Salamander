@@ -42,6 +42,8 @@ Vollständige Nachweise einschließlich Logs, Hashes, Varianten, Assertions und 
 
 **Nächster Schritt (QA-03):** Struktur-/Vertragsprüfungen auf `e2b5be2d` GREEN, Registry-Snapshot Command Line=1 / Command Line Focused=1; vier PictView-/Plugin-Sessiongruppen erwartungsgemäß BLOCKED. Volltestlog 130–138 ausgewertet: letzter regulärer Vorgänger Slot 130 (Debug kurzer Recycle-Restore), Slots 131–133 nachweislich mit `-IsolatedConfiguration`. Slot 130 führt keinen expliziten SaveConfig aus; der Treiber beendet den eigenen Host per Kill/WaitForExit, regulärer SaveConfig bei explizitem Speichern/Export oder AutoSave beim Schließen. Damit kein Beleg, dass Slot 130 den Fokuswert gesetzt hat; historischer Vorzustand fehlt. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-fokus-isolation).
 
+**Diagnose BLOCKIERT:** Nutzerlauf nach Fast-forward auf `bf5355b6` an der Vorzustandsprüfung abgebrochen, bevor ein Host gestartet wurde; aktuelle Einzelwerte nicht ausgegeben, separates Testprofil nicht bestätigt. Kein neuer RED oder GREEN. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-fokus-diagnose-blocked). Zunächst ausschließlich lesend die beiden Werte ausgeben. Den folgenden Versuch nur bei tatsächlich separatem Testprofil mit bestätigtem Vorzustand durchführen; andernfalls offenlassen.
+
 **Gezielte Diagnose:** Keine weitere Volltestserie, kein Rebuild, keine Änderung des produktiven Profils. Nur in einem bereits eingerichteten, separaten Windows-Testbenutzerprofil/VM mit regulären x64-Binärdateien und vorhandener Konfiguration (Command Line=1, Command Line Focused=0); keine fremden Salamander-Instanzen. Einen einzigen bisherigen Vorgängerfall ausführen, beide Registry-Werte und Exitcode davor/danach lesen. Keine automatische Registry-Änderung; bei abweichendem Vorzustand/fehlender Testumgebung abbrechen. Falls kein separates Profil verfügbar, Diagnose offenlassen statt das produktive Profil zu manipulieren.
 
 ```powershell
@@ -50,8 +52,8 @@ if ($LASTEXITCODE -ne 0) { throw 'Fast-forward fehlgeschlagen' }
 if (Get-Process salamand -ErrorAction SilentlyContinue) { throw 'Salamander zuerst schliessen' }
 $key = 'HKCU:\Software\Open Salamander\5.2\Configuration'
 $before = Get-ItemProperty -LiteralPath $key -ErrorAction Stop
-if ($before.'Command Line' -ne 1 -or $before.'Command Line Focused' -ne 0) { throw 'Definierter Testprofil-Vorzustand fehlt' }
 $before | Select-Object 'Command Line','Command Line Focused' | Format-List
+if ($before.'Command Line' -ne 1 -or $before.'Command Line Focused' -ne 0) { throw 'Definierter Testprofil-Vorzustand fehlt' }
 $exe = (Resolve-Path '.\.Build\salamander\Debug_x64\salamand.exe').Path
 pwsh -Sta -NoProfile -File .\tools\release\tests\Test-SalamanderGui-LongPaths.ps1 -SalamanderExe $exe -ShortUnicodeRecycleOnly -VerifyRecycleRestore
 $exitCode = $LASTEXITCODE
