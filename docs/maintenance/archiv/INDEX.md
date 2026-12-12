@@ -208,3 +208,7 @@ Ausgangs-HEAD `e72c9411a1ec95abe7d5f93d1f097020a12daf65`; [byteidentisches Origi
 ## 12.12.2026 – Journalrotation beim ZIP-Hostanschluss
 
 Ausgangs-HEAD `cf2e4a716085e27598a8782500208d4b140d986b`; [byteidentisches Originaljournal](2026-12-12-cf2e4a71/Entwicklungsjournal.md), Originalpfad `docs/maintenance/Entwicklungsjournal.md`, Git-Blob `2bbcae7e141398b2f3b2eabe9680029480bb8328`, 28572 UTF-16-Zeichen. Fünf historische ZIP-Stufennachweise zwischen `nachweis-2026-12-12-zip-preflight` und `nachweis-2026-12-12-zip-zipcrypto` durch Originalverweise erschlossen. Aktuelle RED/GREEN-, AES- und Hostanschlussnachweise bleiben aktiv.
+
+## 12.12.2026 – A12-Journalrotation auf d0aca422
+
+Originalpfad `docs/maintenance/Entwicklungsjournal.md`, Branch `bugfix/v5.2`, Quell-HEAD `d0aca422007ef15ebabb2397254de9e13516d25f`. [Unverändertes Original](2026-12-12-d0aca422/Entwicklungsjournal.md), Git-Blob `532f08edd1d43bd7e8083cf2489e20ca42a8c7eb`, 34518 Zeichen (JS UTF-16), ursprüngliche Zeilen 196–218 (sechs ZIP-Nachweise RTC/AES/Host bis Release-GREEN). Alle Anker im aktiven Journal bleiben mit Direktverweisen erhalten; alte relative Links bei Bedarf in der [ursprünglichen Repository-Ansicht](https://github.com/Fla77y/Salamander/blob/d0aca422007ef15ebabb2397254de9e13516d25f/docs/maintenance/Entwicklungsjournal.md) auflösen. Keine Änderung der Anforderungen oder Tests. Aktives Journal nach Rotation und neuem Nachweis: 28440 Zeichen.
