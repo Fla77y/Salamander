@@ -196,3 +196,7 @@ Ausgangsbranch `bugfix/v5.2`, HEAD `a67c3589726a786dc885269a776dfb79ceed5720`. [
 ## 09.12.2026 – Journalrotation nach PictView-Fokus-GREEN
 
 Ausgangsbranch `bugfix/v5.2`, HEAD `7c88f5494c1fea4ae5f34ca0ceb4a6a917ee79f2`. [Byteidentisches Journal vor Rotation](2026-12-09-7c88f549/Entwicklungsjournal.md), Originalpfad `docs/maintenance/Entwicklungsjournal.md`, Git-Blob `3ba8516f959fbe55222766fe3567586bfe1984dc`, 29132 Zeichen (UTF-16); [Quellstand](https://github.com/Fla77y/Salamander/blob/7c88f5494c1fea4ae5f34ca0ceb4a6a917ee79f2/docs/maintenance/Entwicklungsjournal.md). Vorherigen Volltest-RED auf Anker, Kurzbefund und Originalverweis reduziert; alle anderen Einträge erhalten.
+
+## 12.12.2026 – Journalrotation
+
+Ausgangs-HEAD `db45574f505a03fc5baef2deb7997b363e566b3b`; [Originaljournal](2026-12-12-db45574f/Entwicklungsjournal.md), Originalpfad `docs/maintenance/Entwicklungsjournal.md`, Git-Blob `46d774dc590d242d66de289581d5e2830d7a7a26`, 34853 UTF-16-Zeichen. Historische Chronologie zwischen `nachweis-2026-12-09-directory-streams-green` und vor `nachweis-2026-12-09-volltest-fokus-red` in die unveränderte Originaldatei ausgelagert, aktive Anker führen zu den exakten Einträgen. Aktuelle Nachweise/Entscheidungen und Gap-Verträge bleiben erhalten.

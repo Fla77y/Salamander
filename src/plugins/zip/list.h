@@ -4,10 +4,29 @@
 #pragma once
 
 #include "spl_unicode.h"
+#include <vector>
 
 class CZipList : public CZipCommon
 {
+    DWORD OpenWideArchive(const WCHAR* path);
+
 public:
+    struct WideExtractionMember
+    {
+        DWORD Index;
+        QWORD HeaderOffset;
+        QWORD DataOffset;
+        QWORD PackedSize;
+        QWORD UnpackedSize;
+        DWORD Crc;
+        unsigned Method;
+    };
+
+    // Internal preflight. The retained ZipFile owns the source until this
+    // object is destroyed; offsets must never be reused with another handle.
+    DWORD PrepareWideExtraction(const WCHAR* path, const SalamanderSdk::UnicodeArchiveMemberV1* expected,
+                                DWORD count, std::vector<WideExtractionMember>& output);
+
     CZipList(const char* zipName, CSalamanderForOperationsAbstract* salamander) : CZipCommon(zipName, "", salamander, NULL)
     {
         Extract = true;

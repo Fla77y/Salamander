@@ -77,112 +77,73 @@ niemals stillschweigend umschreiben; Korrekturen als neue datierte Zeile.
 
 Die bisherige Chronologie einschließlich aller Einträge vom 09.12.2026 wurde **unverändert rotiert**, nicht umgeschrieben. [Vollständiges Journal](archiv/2026-12-09-18435806/Entwicklungsjournal.md) · [Quellstand](https://github.com/Fla77y/Salamander/blob/1843580624d305e4bcacda886956630e282da6c6/docs/maintenance/Entwicklungsjournal.md). Ältere Archive über [Archivindex](archiv/INDEX.md). Aktuelle Ergebnisse und offene Schritte ausschließlich in der [Übergabe](Arbeitsstand-und-Uebergabe.md).
 
+**Rotierte Nachweise 08.–09.12.2026:** unveränderte vollständige Einträge im [Originaljournal](archiv/2026-12-12-db45574f/Entwicklungsjournal.md), Quellstand `db45574f505a03fc5baef2deb7997b363e566b3b`; die nachfolgenden Anker führen direkt zum jeweiligen Original. Aktive Übergabe und Gap-Karten behalten die aktuellen Ergebnisse und offenen Grenzen.
+
 <a id="nachweis-2026-12-09-directory-streams-green"></a>
-
-[Originalnachweis: nachweis-2026-12-09-directory-streams-green](https://github.com/Fla77y/Salamander/blob/1843580624d305e4bcacda886956630e282da6c6/docs/maintenance/Entwicklungsjournal.md?plain=1#L109-L111).
-
-Wortgetreu aus dem rotierten Original wieder in den aktiven Nachweis aufgenommen (09.12., Qualitätssicherung):
-
-**09.12.2026 – Isolierter GUI DirectoryStreams-Gegenlauf GREEN (AUD-WORKER-0003/0005; A0-01 / UP-04 / UP-06 / QA-01 / QA-03 / MGMT-03).** Nutzerprotokoll: Fast-forward `e44214ea..c0f7ea23`, Teststand `c0f7ea2363079d14f677d90a7b77a70787a1888d` (lokaler HEAD nicht separat ausgegeben); Remote bei Auswertung nach zwischenzeitlicher A12-Konsolidierung `a4798ea362f93075b17659624661955aebecc5ad`, nur Dokumentation/Anforderung 12 geändert. `Invoke-IsolatedLongPaths.ps1 -Configuration Release -Scenario SavedUnicodeRecursiveDirectoryStreams`: isolierter x64-Neubau, Exit 0, kein FAIL/SKIP, GUID-Profil, nicht erhöht, GUI 4416 ms, 8 erfolgreiche Waits, Timingreport `227f09ba830b424daa1eb93510455554.json`. Native Streaminventarisierung aus `6b544976` bestätigt gefüllte und leere ADS samt exakten Bytes und Anzahl an allen drei Quell-/Zielverzeichnispaaren (Wurzel, tiefer Unicode-Langpfad, leeres Verzeichnis) sowie regulären Datei-ADS; Baum-/Byte-/Quellassertions und Clipboard-Cleanup GREEN. Fixture-RED→GREEN belegt. Produktcode unverändert, keine neue Test-/Runneränderung, kein eigener Windows-/CI-Lauf. Release-Filtergruppe kumulativ 6/18 GREEN; zwölf nicht ausgeführt. Keine Gap-ID geschlossen, Release NO-GO. A11: Restfälle 007–018 in Manager-Reihenfolge gemäß [Übergabe](Arbeitsstand-und-Uebergabe.md), bei erstem FAIL stoppen; anschließend Debug-Filtergruppe.
+[Originalnachweis nachweis-2026-12-09-directory-streams-green](archiv/2026-12-12-db45574f/Entwicklungsjournal.md#nachweis-2026-12-09-directory-streams-green).
 
 <a id="nachweis-2026-12-09-a12-directory-streams"></a>
-
-[Originalnachweis: nachweis-2026-12-09-a12-directory-streams](https://github.com/Fla77y/Salamander/blob/1843580624d305e4bcacda886956630e282da6c6/docs/maintenance/Entwicklungsjournal.md?plain=1#L113-L115).
-
-Wortgetreu aus dem rotierten Original wieder in den aktiven Nachweis aufgenommen (09.12., Qualitätssicherung):
-
-**09.12.2026 – A12-Dokumentationsprüfungen und erneuter DirectoryStreams-Gegenlauf GREEN (A8/A11/A12; AUD-WORKER-0003/0005; A0-01 / UP-04 / UP-06 / QA-01 / QA-03 / MGMT-03).** Nutzertranskript 28.985 Bytes, SHA-256 `7ae069a2fd65d8553ab11e1f39a4af7b3961d679c510359eb2b3dd23dc72fea2`: Fast-forward `c0f7ea23..a4798ea3`, Quellstand `a4798ea362f93075b17659624661955aebecc5ad` laut Pull (lokaler HEAD/Arbeitsbaum nicht separat ausgegeben). Unveränderte Originalskripte `Test-DevelopmentContinuity.ps1` und `Test-TestGapTracker.ps1` melden PASS, einschließlich 35 stabiler Gap-IDs und Negativprüfungen; keine separat ausgegebenen numerischen Exitcodes. Danach `pwsh -NoProfile -File .\tools\release\tests\Invoke-IsolatedLongPaths.ps1 -Configuration Release -Scenario SavedUnicodeRecursiveDirectoryStreams`: isolierter x64-Neubau, Exit 0, 89 PASS-Zeilen, kein FAIL/SKIP, GUID-Profil, nicht erhöht, Zielpanel 394 UTF-16-Einheiten, GUI 4224 ms, acht erfolgreiche Waits, Timingreport `468eec42753d448d816604b4d581d315.json`. Exakte Baum-/Byte-/Namens-/Quellassertions, sechs vollständige Verzeichnis-Streaminventare (drei Quell-/Zielpaare mit gefülltem/leeren ADS), reguläre Datei-ADS/Inventar, keine zusätzlichen Ziele/Stagingbäume und Clipboard-Cleanup GREEN. Dieser zusätzliche Lauf ist vom vorherigen 4416-ms-Lauf zu unterscheiden; kein zusätzlicher Planfall, weiterhin 6/18 Release-Filterfälle belegt. Remote bei Auswertung `d792d7cc2a20a376ea2a88f62919c93d9b36c317`, paralleler Nachweiscommit bleibt unverändert erhalten. Keine Produkt-/Test-/Runneränderung, kein eigener Windows-/CI-Lauf, keine Gap-ID geschlossen, Release NO-GO. A11: nur die zwölf noch nicht ausgeführten Release-Fälle gemäß Übergabe, bei erstem FAIL stoppen; anschließend Debug-Gruppe.
-
-**09.12.2026 – Dritte A12-Dokumentationskonsolidierung (Nutzerauftrag; ausschließlich Dokumentation).** Ausgangs-HEAD `1843580624d305e4bcacda886956630e282da6c6`. Historische Journalchronologie unverändert rotiert; frühere Nachweisanker verweisen auf exakte Originalzeilen. Zentrale Gap-Liste auf Status/Priorität und direkte ID-Verträge reduziert, vollständige bisher zentrale Abnahmekriterien wortgetreu in die zugehörigen Einzelkarten übernommen; Audit-Ränge und Zustände unverändert. Historische Nachweislisten in betroffenen Karten verdichtet, ältere Migrations-/Audit-Themenberichte als Abschnittsindizes mit unveränderlichen Originalen erschlossen. Anforderungen, Masterprompt, AGENTS.md, Produkt-, Test- und Buildcode unverändert. Kein neuer Laufzeitnachweis, keine Gap-Schließung, Release NO-GO. Nächster Schritt unverändert: zwölf noch nicht ausgeführte Release-Filterfälle laut Übergabe, zuvor unveränderte Strukturprüfungen. Archividentitäten, Gap-Überschriften, Audit-Zeilen, Nachweisanker, Release-Checkboxen und Folge-Testbefehle statisch geprüft; PowerShell/Windows hier nicht verfügbar, Originalskripte nicht ausgeführt.
-
-**09.12.2026 – Gezielte Qualitätssicherung der A12-Konsolidierung (Nutzerauftrag; Dokumentation).** Ausgangs-HEAD `5bd95fa85b9c4891dfa3c316482a379ba3c6cf8e`. 35 Gap-Einzelkarten und 37 führende Audit-Einträge mit Arbeitsstands-/Restrisikoblöcken erschlossen, fachliche Renamer-Unterbefunde direkt verlinkt; bisherige Abnahmeverträge, historische Texte, Archive und führende Prioritäten/Zustände erhalten. Wesentliche zuvor zu weit verdichtete Ergebnisse und Nutzerentscheidungen im aktiven Kontext wiederauffindbar gemacht. Kein neues Produkt-/Testergebnis, keine Statusaufwertung. Release NO-GO; zwölf verbleibende Release-Filterfälle unverändert nach den Strukturprüfungen laut Übergabe. Die folgenden Originalbelege beziehen sich auf ihre jeweiligen historischen Quellstände, nicht auf den neuen Dokumentationscommit.
+[Originalnachweis nachweis-2026-12-09-a12-directory-streams](archiv/2026-12-12-db45574f/Entwicklungsjournal.md#nachweis-2026-12-09-a12-directory-streams).
 
 <a id="nachweis-2026-12-08-volltest-ab"></a>
-
-**Wieder erschlossene Originalnachweise vom 07./08.12.2026:**
-
-- Standard-Volltest `--test-all`: 528/0/0 auf `7b201fbaf089c3731c13f09a2c89aeb0f63b763b`, Log `manage-20261207-223050-991-ec486b.log`, 49:14.479, mit opt-in Diagnose; [Original einschließlich SHA-256 und Trace-Grenzen](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L2450), [Trace-Auswertung](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L2454).
-- Zweiter Volltest: 528/0/0 auf `199eb9d208bf87e97ffb8eb86d678b0c2999ea29`, Log `manage-20261207-233036-653-7f9d37.log`, 48:37.391, keine ClipboardTrace-Zeilen. Zusammen 1056/1056 Planplätze, je 494 nicht erhöhte GUI-Starts, keine separat belegten äußeren numerischen Exitcodes oder JSON-Prüfung; sporadische Publikation nicht abschließend erklärt. [Original](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L2458).
-- Privilegiertes Archiv-Gate `--test-privileged` 3/0/0 auf `424c2a9a1d01fd1437fca8165f31fdc5e827674b` (produkt-/testgleich zu zweitem Volltest), Log `manage-20261208-002329-913-ad077d.log`, 8,724 s. Owner/Group direkt und Kindtoken ohne SeSecurityPrivilege, Audit-SACL Collision/Replacement PASS; kein Nachweis für SACL-Erhalt bei nicht zugewiesenem Privileg. Äußerer numerischer Exitcode/JSON nicht separat belegt. [Original](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L2462).
-- A/B Debug auf `674706f3` 6/6 [Beleg](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L2466); Release auf `32299181` 4/6 PASS, 2 FAIL [Beleg](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L2470); erneut RED auf `ce999990e2015e36897a771c523281ee3795d062` (Isolated 1/AfterPrelude 1 PASS, AfterPrelude 2 FAIL, weitere Läufe abgebrochen/nicht begonnen, keine Summary.csv) [Beleg](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L2482). Nach ANSI-Erwerbsretry Debug auf `0238a1a86ad0748aafe92bcb9db7392138bace82` 6/6 Exit 0, drei korrelierte Refresh-Aufschübe, sechs Sentinel-Warnungen mit bestehenden Retries; Ursache nicht nachgewiesen, Release-Gegenlauf offen [Beleg](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L2484). **Nutzerentscheidung:** weitere isolierte Clipboard-Serien zurückgestellt, reguläre Folgetests beobachten, Produktarbeit fortsetzen; kein Test abgeschwächt und Release-A/B nicht abgenommen [Original](https://github.com/Fla77y/Salamander/blob/af4d0e1f0fabd4c2a6438e861c8f4d1a41941a7d/docs/maintenance/Entwicklungsjournal.md?plain=1#L2486).
-
-**Direkte Nachweiswege 09.12.2026:** [Standardregression 99/99](https://github.com/Fla77y/Salamander/blob/1843580624d305e4bcacda886956630e282da6c6/docs/maintenance/Entwicklungsjournal.md?plain=1#L95) · [Delta-Build](https://github.com/Fla77y/Salamander/blob/1843580624d305e4bcacda886956630e282da6c6/docs/maintenance/Entwicklungsjournal.md?plain=1#L97) · [CopyAttributes/CopySecurity](https://github.com/Fla77y/Salamander/blob/1843580624d305e4bcacda886956630e282da6c6/docs/maintenance/Entwicklungsjournal.md?plain=1#L99) · [IgnoreAds RED/GREEN](https://github.com/Fla77y/Salamander/blob/1843580624d305e4bcacda886956630e282da6c6/docs/maintenance/Entwicklungsjournal.md?plain=1#L101) / [Gegenlauf](https://github.com/Fla77y/Salamander/blob/1843580624d305e4bcacda886956630e282da6c6/docs/maintenance/Entwicklungsjournal.md?plain=1#L103) · [DirectoryStreams RED](https://github.com/Fla77y/Salamander/blob/1843580624d305e4bcacda886956630e282da6c6/docs/maintenance/Entwicklungsjournal.md?plain=1#L105) · [DirectoryStreams GREEN](#nachweis-2026-12-09-directory-streams-green) · [Strukturprüfungen und erneuter GREEN-Lauf](#nachweis-2026-12-09-a12-directory-streams).
+[Originalnachweis nachweis-2026-12-08-volltest-ab](archiv/2026-12-12-db45574f/Entwicklungsjournal.md#nachweis-2026-12-08-volltest-ab).
 
 <a id="nachweis-2026-12-09-volltest-red"></a>
-
-**09.12.2026:** Erster integrierter Volltest 41ea5e74 564/17/0 von 581; Rebuild erfolgreich, Setup nicht abgeschlossen. [Vollständiger Nachweis](archiv/2026-12-09-a67c3589/Entwicklungsjournal.md#nachweis-2026-12-09-volltest-red).
+[Originalnachweis nachweis-2026-12-09-volltest-red](archiv/2026-12-12-db45574f/Entwicklungsjournal.md#nachweis-2026-12-09-volltest-red).
 
 <a id="nachweis-2026-12-09-filter-gegenlauf"></a>
-
-**09.12.2026 – Sechs isolierte Filter-Gegenläufe GREEN und erneute Testvertragsprüfung (AUD-WORKER-0003/0005; UP-04/06, QA-01/03, MGMT-03).** Nutzertranskript 143651 Bytes, SHA-256 `8225993c505869d0e0857ae49d81bdb686431bfc8ccc55b50bb710c3324ab1ed`; Fast-forward `41ea5e74..0bb29fe5`, Teststand `0bb29fe51bb6a38d4bf8b9b3ea16f2d90df48bbf` laut Pull (lokaler HEAD/Arbeitsbaum nicht separat ausgegeben). `Invoke-IsolatedLongPaths.ps1` je Release/Debug x64 mit `SavedUnicodeRecursiveFileCompressionDefault`, `SavedUnicodeRecursiveFileCompressionPreserve`, `SavedUnicodeCopyFilter`, isolierte Buildpfade, GUID-Profile, nicht erhöht. Alle sechs vollständigen Fälle ohne FAIL/SKIP, Schleife mit Exitcode-Abbruchprüfung durchlaufen, letzte numerische Exitcodes nicht separat ausgegeben. GUI-Timing (ms/Report-ID, in Befehlsreihenfolge): Release 3131/`081e2f2a34e1452789f42e9974c425a6`, 3228/`7dd332289fe447d5bc3d6fb7e1447f36`, 4621/`2ecdae2c86ca42658c28a5ced89a03a5`; Debug 3347/`997c55cfce6f4d5e8f8864a6b6f10033`, 3569/`4cea00cbab1544899dfe2688e1e3af45`, 4822/`42155ad7140e4e67a5dd4a8082de24e6`; jeweils Clipboard-Snapshot restauriert/STA beendet. Kompression/ReadOnly/LastWrite/ADS-Bytes und -Anzahl (je vier Quell-/Zieldateien pro Fall), vollständige Baum-/Byteassertions, kein Extra-Staging; Einzel-/Zweifach-F5 ausgeschlossen, Quellbytes unverändert, leeres Ziel. Kumulativ je 18/18 Filterplätze (15 frühere PASS plus 3 Gegenläufe pro Variante), kein neuer integrierter Volltest. Erneuter Auditabgleich auf Nutzerfrage: alte/neue Testquellen und `src/fileswn8.cpp` geprüft; die native ADS-Inventarisierung ersetzt allein die fehlerhafte Providerabfrage bei Sollzahl 2. Der Produktcommit `9cd2a5eb05c0676fa224c0445a092831f3dffb25` (08.12.) hatte pauschale Filterablehnung bereits durch native Maskenauswertung ersetzt; [Auditvertrag](audit-details/AUD-WORKER-0003.md#aud-worker-0003) benennt explizit das unveränderte fachliche Soll statt des historischen Unsupported-Texts. Die Dialogassertion ist damit veraltet, keine Änderung der Daten-/Ausschlussassertions. Positive und gemischte reguläre Selektion, vollständiger Originaldialog, weitere Masken-/Advanced-/Worker-Parität bleiben offen; kein vollständiger Produktnachweis aus dem Negativfall. Elf Manager-REDs weiterhin offen; keine Gap-ID geschlossen. Nur Dokumentation in diesem Auftrag geändert; keine neuen Tests/Produktänderungen, kein eigener Windows-/CI-Lauf, Session-Adapterprüfung noch offen. Nächster Schritt [Übergabe](Arbeitsstand-und-Uebergabe.md). Release NO-GO.
+[Originalnachweis nachweis-2026-12-09-filter-gegenlauf](archiv/2026-12-12-db45574f/Entwicklungsjournal.md#nachweis-2026-12-09-filter-gegenlauf).
 
 <a id="nachweis-2026-12-09-session-check"></a>
-
-**09.12.2026 – Session-Adapterprüfung PASS; PictView-Diagnose (MGMT-03, WIC-02, QA-03).** Nutzerprotokoll: Fast-forward `0bb29fe5..921e3a24`, `pwsh -NoProfile -File .\\manage-gui-session.ps1 --check` auf `921e3a24506b2da8f1970ff1a7d73c3157c4e351` laut Pull (lokaler HEAD/Arbeitsbaum und numerischer Exit nicht separat ausgegeben). Renamer-Helfer parsebar; synthetische PASS/FAIL/BLOCKED-Status, JSON-Zähler und Prozessidentitäten korrekt; stdout/stderr inklusive Schlusszeilen und Worker-Exitcode, LF/CRLF sowie fehlende/mehrdeutige Adapteranker PASS; Adapter parsebar, Renamer 124, 7-Zip 25, ZIP-Mutationsfälle 4; exakte Renamer-Planselektion für Default-/Einzel-/Doppelvarianten und --test-all PASS. Keine reale GUI-Ausführung; Filtergruppe weiterhin isoliert/BLOCKED. PictView-Startpfad statisch bis InitViewer/LoadConfiguration und WIC-Optionspublikation geprüft: `pictview.cpp:359` verengt gepacktes uint64 ohne Maske auf DWORD, potenzieller RTC#1-Kandidat, aber nicht als Ursache der gemeldeten Initialisierung bestätigt. Hosttest beendet den eigenen Prozess bei Fehlerdialog, deshalb separate manuelle Debug-Reproduktion/Callstack vor Produktänderung; keine Teständerung, kein eigener Windows-/CI-Lauf, elf RED-Plätze offen, keine Gap-Schließung. [Übergabe](Arbeitsstand-und-Uebergabe.md). Release NO-GO.
+[Originalnachweis nachweis-2026-12-09-session-check](archiv/2026-12-12-db45574f/Entwicklungsjournal.md#nachweis-2026-12-09-session-check).
 
 <a id="nachweis-2026-12-09-pictview-rtc-fix"></a>
-
-**PictView RTC#1, 09.12.2026:** Nutzerdebugger lokalisierte `WicBitmapPresenter.cpp:28`; Produktkorrektur durch COLORREF-Byteextraktion ohne SDK-Makroverengung, Tests unverändert. [Vollständiger unveränderter Nachweis](archiv/2026-12-09-8d00d2db/Entwicklungsjournal.md#nachweis-2026-12-09-pictview-rtc-fix).
+[Originalnachweis nachweis-2026-12-09-pictview-rtc-fix](archiv/2026-12-12-db45574f/Entwicklungsjournal.md#nachweis-2026-12-09-pictview-rtc-fix).
 
 <a id="nachweis-2026-12-09-pictview-green"></a>
-
-**PictView RED→GREEN, 09.12.2026:** sauberer HEAD `b1b36e1f`, Delta-Build Debug/Release, 8/8 Debug-Managerplätze (Plugininitialisierung, sechs F3-Formate, UnicodeLongPath) und isoliertes Find ViewPictView 1/1 GREEN; kein neuer Release-GUI-/Volltest/Setup. [Logs, Hashes und Einzelassertions](archiv/2026-12-09-8d00d2db/Entwicklungsjournal.md#nachweis-2026-12-09-pictview-green). 14/17 ursprüngliche Manager-REDs behoben, Release NO-GO.
+[Originalnachweis nachweis-2026-12-09-pictview-green](archiv/2026-12-12-db45574f/Entwicklungsjournal.md#nachweis-2026-12-09-pictview-green).
 
 <a id="nachweis-2026-12-09-find-map-diagnose"></a>
-
-**09.12.2026:** Erste isolierte Mappingdiagnose: Baseline RED, Opt-in-Trace vorbereitet. [Unveränderter vollständiger Nachweis](archiv/2026-12-09-9e842b12/Entwicklungsjournal.md#nachweis-2026-12-09-find-map-diagnose).
+[Originalnachweis nachweis-2026-12-09-find-map-diagnose](archiv/2026-12-12-db45574f/Entwicklungsjournal.md#nachweis-2026-12-09-find-map-diagnose).
 
 <a id="nachweis-2026-12-09-find-map-diagnose-red"></a>
-
-**09.12.2026:** Debug-Diagnose auf 4d46b066: Exit 1, zwei Treffer, kein Trace; Fixture erhalten. [Unveränderter vollständiger Nachweis](archiv/2026-12-09-9e842b12/Entwicklungsjournal.md#nachweis-2026-12-09-find-map-diagnose-red).
+[Originalnachweis nachweis-2026-12-09-find-map-diagnose-red](archiv/2026-12-12-db45574f/Entwicklungsjournal.md#nachweis-2026-12-09-find-map-diagnose-red).
 
 <a id="nachweis-2026-12-09-find-map-diagnose-stufe2"></a>
-
-**09.12.2026:** Direkte Fixture-Prüfung: Trace fehlt; zweite isolierte Diagnose vor Inhaltsprüfung und nach Mapping implementiert. [Unveränderter vollständiger Nachweis](archiv/2026-12-09-9e842b12/Entwicklungsjournal.md#nachweis-2026-12-09-find-map-diagnose-stufe2).
+[Originalnachweis nachweis-2026-12-09-find-map-diagnose-stufe2](archiv/2026-12-12-db45574f/Entwicklungsjournal.md#nachweis-2026-12-09-find-map-diagnose-stufe2).
 
 <a id="nachweis-2026-12-09-find-map-unicode-fix"></a>
-
-**09.12.2026:** Unicode-Verlust beim Environment-Reload nachgewiesen und W-Produktkorrektur implementiert; isolierte TEMP/TMP-Overrides erhalten, temporäre Find-Traces entfernt. [Unveränderter vollständiger Nachweis](archiv/2026-12-09-7c6af489/Entwicklungsjournal.md#nachweis-2026-12-09-find-map-unicode-fix).
+[Originalnachweis nachweis-2026-12-09-find-map-unicode-fix](archiv/2026-12-12-db45574f/Entwicklungsjournal.md#nachweis-2026-12-09-find-map-unicode-fix).
 
 <a id="nachweis-2026-12-09-find-map-quiet-fix"></a>
-
-**09.12.2026:** Mapping-Gegenlauf zunächst Modal-Timeout RED, produktseitig HANDLES_Q für CreateFileMapping/MapViewOfFile; erfolgreiche Handles bleiben überwacht. [Unveränderter vollständiger Nachweis](archiv/2026-12-09-7c6af489/Entwicklungsjournal.md#nachweis-2026-12-09-find-map-quiet-fix).
+[Originalnachweis nachweis-2026-12-09-find-map-quiet-fix](archiv/2026-12-12-db45574f/Entwicklungsjournal.md#nachweis-2026-12-09-find-map-quiet-fix).
 
 <a id="nachweis-2026-12-09-find-map-green"></a>
-
-**09.12.2026:** Legacy Find Baseline Debug/Release GREEN auf 7c6af489 (Mappingfehler, exakt ein unbeeinträchtigter Treffer, Quellbytes, Ganzwortgrenzen/Settings). Environment-/Win32-Parität offen. [Unveränderter vollständiger Nachweis](archiv/2026-12-09-f1bbe753/Entwicklungsjournal.md#nachweis-2026-12-09-find-map-green).
+[Originalnachweis nachweis-2026-12-09-find-map-green](archiv/2026-12-12-db45574f/Entwicklungsjournal.md#nachweis-2026-12-09-find-map-green).
 
 <a id="nachweis-2026-12-09-renamer-export-fix"></a>
-
-**09.12.2026:** Renamer ExportOriginal RED, WM_COPY durch expliziten geprüften UTF-16-Clipboard-Export mit begrenzter Akquisition ersetzt; Tests unverändert, alte Sperrursache nicht direkt bewiesen. [Unveränderter vollständiger Nachweis](archiv/2026-12-09-f1bbe753/Entwicklungsjournal.md#nachweis-2026-12-09-renamer-export-fix).
+[Originalnachweis nachweis-2026-12-09-renamer-export-fix](archiv/2026-12-12-db45574f/Entwicklungsjournal.md#nachweis-2026-12-09-renamer-export-fix).
 
 <a id="nachweis-2026-12-09-renamer-export-green"></a>
-
-**09.12.2026:** Sauberer Produkt-HEAD eaaf0488, Delta-Build Debug/Release x64 GREEN; letzter Renamer-RED ExportOriginal Debug GREEN, 17/17 ursprüngliche REDs gezielt gegengeprüft, kein integrierter Gesamt-/Paketnachweis. [Unveränderter vollständiger Nachweis](archiv/2026-12-09-f1bbe753/Entwicklungsjournal.md#nachweis-2026-12-09-renamer-export-green).
+[Originalnachweis nachweis-2026-12-09-renamer-export-green](archiv/2026-12-12-db45574f/Entwicklungsjournal.md#nachweis-2026-12-09-renamer-export-green).
 
 <a id="nachweis-2026-12-09-renamer-clipboard-regression"></a>
-
-**09.12.2026:** Debug 6/6 und Release 7/7 neue Renamer-Clipboard-Fälle auf f1bbe753 (Produktbuild eaaf0488) GREEN, kumulativ 14/14. Exakte Daten/Metadaten, Vorschau, Endzustand, Clipboard-Restaurierung PASS; kein integrierter Volltest. [Vollständiger Nachweis](archiv/2026-12-09-27f113ad/Entwicklungsjournal.md#nachweis-2026-12-09-renamer-clipboard-regression).
+[Originalnachweis nachweis-2026-12-09-renamer-clipboard-regression](archiv/2026-12-12-db45574f/Entwicklungsjournal.md#nachweis-2026-12-09-renamer-clipboard-regression).
 
 <a id="nachweis-2026-12-09-environment-probe"></a>
-
-**09.12.2026:** Manueller Teilnachweis vor/nach WM_SETTINGCHANGE; Variante nicht eindeutig, Elternprozess ohne Variablen korrekt. [Original](archiv/2026-12-09-ea74ab44/Entwicklungsjournal.md#nachweis-2026-12-09-environment-probe).
+[Originalnachweis nachweis-2026-12-09-environment-probe](archiv/2026-12-12-db45574f/Entwicklungsjournal.md#nachweis-2026-12-09-environment-probe).
 
 <a id="nachweis-2026-12-09-environment-automation"></a>
-
-**09.12.2026:** Automatisierter isolierter x64-Fall, Runner/Registry synchron; Laufzeit damals offen. [Original](archiv/2026-12-09-ea74ab44/Entwicklungsjournal.md#nachweis-2026-12-09-environment-automation).
+[Originalnachweis nachweis-2026-12-09-environment-automation](archiv/2026-12-12-db45574f/Entwicklungsjournal.md#nachweis-2026-12-09-environment-automation).
 
 <a id="nachweis-2026-12-09-environment-shellid-red"></a>
-
-**09.12.2026:** ShellId-Testfehler 0/2 RED auf ea74ab44, drei Referenzen umbenannt. [Original](archiv/2026-12-09-74ccad74/Entwicklungsjournal.md#nachweis-2026-12-09-environment-shellid-red).
+[Originalnachweis nachweis-2026-12-09-environment-shellid-red](archiv/2026-12-12-db45574f/Entwicklungsjournal.md#nachweis-2026-12-09-environment-shellid-red).
 
 <a id="nachweis-2026-12-09-environment-green"></a>
-
-**09.12.2026:** Environment-Reload Debug/Release x64 isoliert 2/2 GREEN auf 74ccad74; [Vollnachweis](archiv/2026-12-09-3395b18e/Entwicklungsjournal.md#nachweis-2026-12-09-environment-green).
+[Originalnachweis nachweis-2026-12-09-environment-green](archiv/2026-12-12-db45574f/Entwicklungsjournal.md#nachweis-2026-12-09-environment-green).
 
 <a id="nachweis-2026-12-09-strukturpruefungen-green"></a>
-
-**09.12.2026:** Registry 163 Quellen, Kontinuität, 35 Gap-IDs und Session --check/--list auf 3395b18e PASS, Environment 2 erwartete BLOCKED-Gruppen. [Vollnachweis](archiv/2026-12-09-a67c3589/Entwicklungsjournal.md#nachweis-2026-12-09-strukturpruefungen-green).
+[Originalnachweis nachweis-2026-12-09-strukturpruefungen-green](archiv/2026-12-12-db45574f/Entwicklungsjournal.md#nachweis-2026-12-09-strukturpruefungen-green).
 
 <a id="nachweis-2026-12-09-volltest-fokus-red"></a>
 
@@ -211,6 +172,10 @@ Wortgetreu aus dem rotierten Original wieder in den aktiven Nachweis aufgenommen
 <a id="nachweis-2026-12-12-fokus-smoke-zip-abgleich"></a>
 
 **12.12.2026 – Fokus-Smoke und Runner-Verträge GREEN; ZIP-Anschlussanalyse (QA-03/MGMT-03/UP-03/AUD-PLUGIN-ZIP-0001).** Nutzer-Pull `42e308ec..b250518a` erfolgreich. Lesender Smoke `FOCUS-REGISTRY` UTC 16:07:16.5064254Z, runnerPid 7948, visible=1 focused=1; Registry 163 Quellen PASS; Session --check PASS (synthetische FAIL/BLOCKED erwartet, Ausgabe/Exitcode, LF/CRLF, Adapter, 124 Renamer/25 7-Zip/4 ZIP, Variantenselektion). Keine separat ausgegebenen numerischen Exitcodes, keine echte GUI-Fallgrenzenbeobachtung. Sonderdiagnose bleibt zurückgestellt. Produktanalyse: ZIP `zip.def`/`main.cpp` nur W-Listing V1; Host `plugins1.cpp:3771ff` verlangt für W-Panelpfad Extraktionsfähigkeit und optionalen Panel-V2-Vertrag; ZIP-Host- und Mutationsfixtures sind ASCII. `list.cpp`, `main.cpp`, `zip.def` und direkte Listingprobe bytegleich zu a67c3589. W-Listing nicht erneut implementieren; W-Extraktion mit bestehendem SDK-Sink und anschließende Panelintegration als nächste Produktstufe. Vorher lediglich neuer Debug-Gegenlauf der vorhandenen erweiterten EOCD-/Präfix-Fixture (Standardmanager Release), Release-Logauszug aus vorhandenem Volltest; keine pauschale Wiederholung. Nur Dokumentation geändert, kein neuer Produkt-/Testcode, kein eigener Windows-/CI-Lauf, keine Gap-Schließung, Release NO-GO.
+
+<a id="nachweis-2026-12-12-zip-preflight"></a>
+
+**12.12.2026 – ZIP-Listing Debug GREEN; W-Extraktionspreflight Stufe 1 (UP-03/AUD-PLUGIN-ZIP-0001).** Nutzer-Pull b250518a..db45574f, isolierter Debug-x64-Build `zip.spl` und unveränderte direkte Listingprobe PASS (lange Unicode-Pfade, exakte Mitglieder/Indizes, Metadaten, Abbruch, leeres/fehlendes Archiv, EOCD-Zählfehler, Präfix, Unicode-Path-Extra, unveränderte Quellbytes); numerischer Exit nicht separat ausgegeben. Produkt: `CZipList::OpenWideArchive` und gemeinsame `DescribeWideMember`-Interpretation; interne `PrepareWideExtraction` prüft auf demselben Read-Handle vollständigen Zentralverzeichnisdurchlauf, eindeutige Auswahl, exakte W-Metadaten, Links, lokalen Header/Raw-Namen, Methode/Flags/CRC/Größen, Grenzen und Überlappungen ausgewählter Bereiche. `zip_wide_preflight.h` vorerst Store/Deflate ohne Verschlüsselung, Descriptor oder ZIP64-Lokalsentinel; kein Output, Export/Panel/Legacy unverändert. Neue `zip_wide_preflight.cpp` unabhängig registriert, GCC C++17 -Wall -Wextra -Werror -pedantic lokal GREEN; kein Windows-/MSVC-Lauf, Integration und spätere Decoder-/Callback-Tests offen. Bestehende Tests unverändert. A12: bisheriges Journal byteidentisch archiviert, ältere Anker mit Originalverweisen erhalten. Nächster Schritt gezielter ZIP-Debug-Build/Listing nach Reader-Refaktor, dann Store-/Deflate-Sink mit CRC/Bytezahl/Cancel; kein Volltest, Release NO-GO.
 
 ## Vorlage für zukünftige Einträge
 
