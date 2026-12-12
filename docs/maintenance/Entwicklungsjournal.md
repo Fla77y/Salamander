@@ -200,6 +200,10 @@ Wortgetreu aus dem rotierten Original wieder in den aktiven Nachweis aufgenommen
 
 **12.12.2026 – Fokusdiagnose nicht gestartet (QA-03/WIC-02).** Nutzer-Pull `e2b5be2d..bf5355b6` erfolgreich. Vorzustandsprüfung auf Command Line=1 / Command Line Focused=0 warf vor GUI-Start „Definierter Ausgangszustand fehlt“; tatsächliche Werte und separates Testprofil nicht bestätigt. Kein Test-Exitcode, kein neuer Laufzeitnachweis, kein Produkt-/Testfehler. Diagnosesperre beibehalten, Ausgabe der beiden Werte vor Guard in Übergabe verschoben. Keine Registry-Manipulation, keine weiteren GUI-Läufe ohne isolierte Umgebung. Nur Dokumentation, kein eigener Windows-/CI-Lauf, Release NO-GO.
 
+<a id="nachweis-2026-12-12-fokus-snapshot-bestaetigt"></a>
+
+**12.12.2026 – Fokus-Snapshot erneut bestätigt (QA-03/WIC-02).** Nutzer-Pull `bf5355b6..7ade999c` erfolgreich, lesender Snapshot Command Line=1 / Command Line Focused=1. Separates Testprofil weiterhin nicht bestätigt. Der vorherige Diagnoseabbruch ist damit plausibel erklärt; keine historische Schreiboperation oder Inter-Test-Kausalität nachgewiesen. Keine weitere identische Abfrage oder GUI-Wiederholung im unveränderten Profil; kontrollierten Einzelversuch erst bei separatem Testprofil und Fokus 0 gemäß [Übergabe](Arbeitsstand-und-Uebergabe.md). Kein Produkt-/Testcode, kein eigener Windows-/CI-Lauf, keine Gap-Schließung, Release NO-GO.
+
 ## Vorlage für zukünftige Einträge
 
 Datum, Auftrag, betroffene AUD-/Gap-IDs, Ausgangs-/Test-SHA, Befund/Ursache, Entscheidung, betroffene Dateien, reale Tests (Befehl, Umgebung, Ergebnis/Exit, Log/Hash), Restrisiken und nächster Schritt. Offene Abnahme nicht aus statischer Prüfung schließen; Verweise statt Kopien in anderen Dokumenten. A12 bei jedem Pflegevorgang anwenden.

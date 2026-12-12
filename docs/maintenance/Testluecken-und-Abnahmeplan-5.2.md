@@ -270,7 +270,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 
 ### [ ] QA-03 – Wiederholbarkeit, GUI-Flakiness und Ressourcen (**P1**, TEILBELEGT)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [QA-03](abnahme-details/QA-03.md#qa-03). Volltest a67c3589 569/14/0; 14/14 Fokus-REDs gezielt GREEN auf 7c88f549. Registry-Snapshot 1/1 und Strukturprüfungen GREEN auf e2b5be2d; letzter regulärer Vorgänger Slot 130, konkrete Schreibursache und vollständige Testisolation offen; Diagnose vor GUI-Start wegen Vorzustand BLOCKIERT. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-fokus-diagnose-blocked). Environment/Find/Filter/Renamer im Volltest PASS.
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [QA-03](abnahme-details/QA-03.md#qa-03). Volltest a67c3589 569/14/0; 14/14 Fokus-REDs gezielt GREEN auf 7c88f549. Registry-Snapshot 1/1 und Strukturprüfungen GREEN auf e2b5be2d; letzter regulärer Vorgänger Slot 130, konkrete Schreibursache und vollständige Testisolation offen; Diagnose vor GUI-Start BLOCKIERT; Snapshot 1/1 auf 7ade999c erneut bestätigt, separater Testprofil-Vorzustand ausstehend. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-fokus-snapshot-bestaetigt). Environment/Find/Filter/Renamer im Volltest PASS.
 
 <a id="qa-04"></a>
 
