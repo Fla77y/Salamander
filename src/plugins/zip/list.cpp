@@ -9,7 +9,7 @@
 #include <memory>
 #include <algorithm>
 #include <map>
-#include "zip_wide_preflight.h"
+#include "zip_wide_extended_layout.h"
 #include "zip_wide_payload.h"
 #include "spl_zlib.h"
 #include "../../common/crc32.h"
@@ -239,8 +239,8 @@ DWORD CZipList::PrepareWideExtraction(const WCHAR* path,
             ((header.Version >> 8) == HS_UNIX && unixType != 0 && unixType != 0100000u))
             return ERROR_NOT_SUPPORTED;
 
-        // Only a fixed header and its bounded raw name are read. The central
-        // directory is never interpreted as local extra fields or payload.
+        // The fixed header, raw name, extra fields and optional descriptor
+        // must all remain before the central directory on this read handle.
         const QWORD localOffset = info.LocHeaderOffs;
         if (localOffset < ExtraBytes || localOffset > centralStart ||
             centralStart - localOffset < sizeof(CLocalFileHeader))
@@ -262,16 +262,46 @@ DWORD CZipList::PrepareWideExtraction(const WCHAR* path,
             return error ? error : ERROR_READ_FAULT;
         }
 
+        if (local.ExtraLen > centralStart - localOffset - sizeof(local) - local.NameLen)
+            return ERROR_BAD_FORMAT;
+        std::string localExtra(local.ExtraLen, '\0');
+        if (local.ExtraLen && Read(ZipFile, localExtra.data(), local.ExtraLen, NULL, NULL))
+        {
+            const DWORD error = GetLastError();
+            return error ? error : ERROR_READ_FAULT;
+        }
+
         const ZipWide::MemberLayout central{header.Flag, header.Method, header.Crc, info.CompSize, info.Size,
             {reinterpret_cast<const char*>(&header + 1), header.NameLen}};
         const ZipWide::MemberLayout localLayout{local.Flag, local.Method, local.Crc,
             local.CompSize, local.Size, localName};
-        std::uint64_t dataOffset = 0;
-        const auto layout = ZipWide::ValidateLocalMember(central, localLayout, ExtraBytes, localOffset,
-                                                         local.ExtraLen, centralStart, dataOffset);
+        ZipWide::ExtendedLayout resolved{};
+        const bool centralZip64Sizes = header.CompSize == 0xffffffffu || header.Size == 0xffffffffu;
+        const auto layout = ZipWide::ResolveExtendedLayout(central, localLayout, localExtra, centralZip64Sizes,
+                                                           ExtraBytes, localOffset, centralStart, resolved);
         if (layout != ZipWide::LayoutResult::Valid)
             return layout == ZipWide::LayoutResult::Unsupported ? ERROR_NOT_SUPPORTED : ERROR_BAD_FORMAT;
-        candidate.push_back({member.Index, localOffset, dataOffset, info.CompSize, info.Size, header.Crc, header.Method});
+        QWORD recordEnd = resolved.PayloadEnd;
+        if (resolved.Descriptor)
+        {
+            char descriptor[24];
+            const QWORD available = centralStart - recordEnd;
+            const auto length = static_cast<unsigned>(available < sizeof(descriptor) ? available : sizeof(descriptor));
+            if (length < (resolved.Descriptor64 ? 20u : 12u))
+                return ERROR_BAD_FORMAT;
+            ZipFile->FilePointer = recordEnd;
+            if (Read(ZipFile, descriptor, length, NULL, NULL))
+            {
+                const DWORD error = GetLastError();
+                return error ? error : ERROR_READ_FAULT;
+            }
+            std::uint32_t consumed = 0;
+            if (!ZipWide::ValidateDescriptor(central, resolved.Descriptor64, {descriptor, length}, consumed))
+                return ERROR_BAD_FORMAT;
+            recordEnd += consumed;
+        }
+        candidate.push_back({member.Index, localOffset, resolved.DataOffset, recordEnd,
+                             info.CompSize, info.Size, header.Crc, header.Method});
     }
     if (index != CentralEntryCount || candidate.size() != count)
         return ERROR_BAD_FORMAT;
@@ -279,7 +309,7 @@ DWORD CZipList::PrepareWideExtraction(const WCHAR* path,
         return a.HeaderOffset < b.HeaderOffset;
     });
     for (std::size_t i = 1; i < candidate.size(); ++i)
-        if (candidate[i].HeaderOffset < candidate[i - 1].DataOffset + candidate[i - 1].PackedSize)
+        if (candidate[i].HeaderOffset < candidate[i - 1].RecordEnd)
             return ERROR_BAD_FORMAT;
     std::sort(candidate.begin(), candidate.end(), [](const auto& a, const auto& b) {
         return a.Index < b.Index;

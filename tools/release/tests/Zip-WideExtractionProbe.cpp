@@ -273,6 +273,118 @@ void Verify(const WCHAR* archivePath, UnicodeArchiveListingV1& listing, Probe pr
     unchanged(badCrc);
     std::puts("PASS: actual ZIP SPL wide extraction: stored/deflate/empty, exact identity and bytes, preflight, CRC, sink failure, cancellation, unchanged archive.");
 }
+
+enum class ExtendedFault { None, DescriptorCrc, DescriptorTruncated, MissingExtra, ExtraSize };
+
+void U64(std::string& bytes, unsigned long long value)
+{
+    U32(bytes, static_cast<unsigned>(value));
+    U32(bytes, static_cast<unsigned>(value >> 32));
+}
+
+// Independent records, including local ZIP64 extra with a small payload.
+// These fixtures do not use the plugin's layout parser to construct headers.
+std::string ExtendedZip(bool wide, bool descriptor, bool signature, ExtendedFault fault)
+{
+    const std::string name = "\xe6\x9d\xb1\xe4\xba\xac.txt";
+    const std::string plain = "123456789";
+    const unsigned char raw[] = {0x33,0x34,0x32,0x36,0x31,0x35,0x33,0xb7,0xb0,0x04,0x00};
+    const std::string packed(reinterpret_cast<const char*>(raw), sizeof(raw));
+    const auto crc = Checksum(plain);
+    const auto packedSize = static_cast<unsigned>(packed.size());
+    const auto plainSize = static_cast<unsigned>(plain.size());
+    const unsigned flags = descriptor ? 0x0808u : 0x0800u;
+    const unsigned version = wide ? 45u : 20u;
+    const unsigned marker = 0xffffffffu;
+    std::string localExtra, centralExtra;
+    if (wide)
+    {
+        if (fault != ExtendedFault::MissingExtra)
+        {
+            U16(localExtra, 1); U16(localExtra, 16);
+            U64(localExtra, fault == ExtendedFault::ExtraSize ? 1u : descriptor ? 0u : plainSize);
+            U64(localExtra, descriptor ? 0u : packedSize);
+        }
+        U16(centralExtra, 1); U16(centralExtra, 16);
+        U64(centralExtra, plainSize); U64(centralExtra, packedSize);
+    }
+    std::string bytes;
+    U32(bytes, 0x04034b50); U16(bytes, version); U16(bytes, flags); U16(bytes, 8);
+    U16(bytes, 0); U16(bytes, 0x5821); U32(bytes, descriptor ? 0u : crc);
+    U32(bytes, wide ? marker : descriptor ? 0u : packedSize);
+    U32(bytes, wide ? marker : descriptor ? 0u : plainSize);
+    U16(bytes, static_cast<unsigned>(name.size())); U16(bytes, static_cast<unsigned>(localExtra.size()));
+    bytes += name; bytes += localExtra; bytes += packed;
+    if (descriptor)
+    {
+        if (signature) U32(bytes, 0x08074b50);
+        U32(bytes, fault == ExtendedFault::DescriptorCrc ? crc ^ 1u : crc);
+        if (wide) { U64(bytes, packedSize); U64(bytes, plainSize); }
+        else { U32(bytes, packedSize); U32(bytes, plainSize); }
+        if (fault == ExtendedFault::DescriptorTruncated) bytes.pop_back();
+    }
+    const auto central = static_cast<unsigned>(bytes.size());
+    U32(bytes, 0x02014b50); U16(bytes, version); U16(bytes, version); U16(bytes, flags); U16(bytes, 8);
+    U16(bytes, 0); U16(bytes, 0x5821); U32(bytes, crc);
+    U32(bytes, wide ? marker : packedSize); U32(bytes, wide ? marker : plainSize);
+    U16(bytes, static_cast<unsigned>(name.size())); U16(bytes, static_cast<unsigned>(centralExtra.size())); U16(bytes, 0);
+    U16(bytes, 0); U16(bytes, 0); U32(bytes, FILE_ATTRIBUTE_ARCHIVE); U32(bytes, 0);
+    bytes += name; bytes += centralExtra;
+    const auto centralSize = static_cast<unsigned>(bytes.size()) - central;
+    U32(bytes, 0x06054b50); U16(bytes, 0); U16(bytes, 0); U16(bytes, 1); U16(bytes, 1);
+    U32(bytes, centralSize); U32(bytes, central); U16(bytes, 0);
+    return "unrelated-prefix:" + bytes;
+}
+
+void VerifyExtendedLayouts(const WCHAR* archivePath, UnicodeArchiveListingV1& listing, Probe probe)
+{
+    const std::filesystem::path file(L"\\\\?\\" + std::wstring(archivePath));
+    Decoder decoder;
+    auto run = [&](bool wide, bool descriptor, bool signature, ExtendedFault fault) {
+        const auto original = ExtendedZip(wide, descriptor, signature, fault);
+        {
+            std::ofstream out(file, std::ios::binary | std::ios::trunc);
+            out.write(original.data(), static_cast<std::streamsize>(original.size()));
+            out.close();
+            Require(static_cast<bool>(out), "extended fixture write");
+        }
+        Listing listed;
+        Require(listing.ListMembersW(archivePath, Listing::Collect, &listed) != FALSE &&
+                listed.Rows.size() == 1 && listed.Names == std::vector<std::wstring>{L"\u6771\u4eac.txt"},
+                "extended layout exact listed identity");
+        listed.Rows[0].Path = listed.Names[0].c_str();
+        Output output(1);
+        const UnicodeArchiveOutputV1 sink{sizeof(UnicodeArchiveOutputV1), &output, Output::Write, Output::Complete};
+        const DWORD actual = probe(archivePath, listed.Rows.data(), 1, &sink, &decoder, Output::Progress, &output);
+        const DWORD expected = fault == ExtendedFault::None ? ERROR_SUCCESS : ERROR_BAD_FORMAT;
+        if (actual != expected)
+            std::fprintf(stderr, "Extended layout wide=%d descriptor=%d signature=%d fault=%d: expected %lu got %lu\n",
+                         static_cast<int>(wide), static_cast<int>(descriptor), static_cast<int>(signature),
+                         static_cast<int>(fault), expected, actual);
+        Require(actual == expected && decoder.Idle(), "extended layout result and decoder release");
+        if (fault == ExtendedFault::None)
+            Require(output.Data[0] == "123456789" && output.Completions[0] == 1, "extended layout exact output");
+        else
+            Require(output.Writes == 0 && output.Completions[0] == 0, "extended layout rejected before output");
+        std::ifstream in(file, std::ios::binary);
+        Require(static_cast<bool>(in), "extended source reopen");
+        const std::string after((std::istreambuf_iterator<char>(in)), {});
+        Require(after == original, "extended source unchanged");
+    };
+    for (const bool wide : {false, true})
+        for (const bool signature : {false, true})
+        {
+            run(wide, true, signature, ExtendedFault::None);
+            run(wide, true, signature, ExtendedFault::DescriptorCrc);
+            run(wide, true, signature, ExtendedFault::DescriptorTruncated);
+        }
+    run(true, false, false, ExtendedFault::None);
+    run(true, false, false, ExtendedFault::MissingExtra);
+    run(true, false, false, ExtendedFault::ExtraSize);
+    run(true, true, true, ExtendedFault::MissingExtra);
+    run(true, true, true, ExtendedFault::ExtraSize);
+    std::puts("PASS: actual ZIP SPL signed/unsigned 32/64-bit descriptors and ZIP64 local sizes, malformed layouts rejected before output.");
+}
 } // namespace
 
 int wmain(int argc, WCHAR** argv)
@@ -286,6 +398,7 @@ int wmain(int argc, WCHAR** argv)
         UnicodeArchiveListingV1 listing{};
         Require(NegotiateUnicodeArchiveListingV1(Symbol<QueryUnicodeArchiveListing>(module.Handle, UnicodeArchiveListingExportName), listing), "listing negotiation");
         Verify(argv[2], listing, Symbol<Probe>(module.Handle, "OpenSalZipWideExtractionProbeV1"));
+        VerifyExtendedLayouts(argv[2], listing, Symbol<Probe>(module.Handle, "OpenSalZipWideExtractionProbeV1"));
         return 0;
     }
     catch (const std::exception& e)

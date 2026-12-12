@@ -203,6 +203,9 @@
     <ClInclude Include="..\typecons.h">
       <Filter>h</Filter>
     </ClInclude>
+    <ClInclude Include="..\zip_wide_extended_layout.h">
+      <Filter>h</Filter>
+    </ClInclude>
     <ClInclude Include="..\zip_wide_payload.h">
       <Filter>h</Filter>
     </ClInclude>

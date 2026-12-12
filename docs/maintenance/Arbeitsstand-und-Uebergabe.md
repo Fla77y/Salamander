@@ -44,7 +44,7 @@ Vollständige Nachweise einschließlich Logs, Hashes, Varianten, Assertions und 
 
 **Begleitlogging:** Lesender Smoke auf `b250518a` GREEN (visible=1 focused=1); Registry 163 Quellen und Session --check inkl. Matrix/Exitcode/Adapter GREEN. Keine erneute GUI-Sonderdiagnose. Laufzeitprotokollierung an realen Fallgrenzen bleibt in regulären Folgeläufen zu beobachten. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-fokus-smoke-zip-abgleich).
 
-**Nächster Schritt (UP-03 / AUD-PLUGIN-ZIP-0001):** Auf `dc9633f9` beide neuen MSVC-Native-Verträge und Debug-x64-SPL-Build/Listing GREEN. Interne Extraktion nutzt jetzt gemeinsamen Dienstpfad für Hostadapter und isolierten SPL-Probe (SDK-Ausgabe, Fortschritt, gebündeltes zlib, vorhandene ZIP-CRC). Instrumentierter Build ausschließlich in `.Build/zip-wide-extraction-probe`, normaler Extraktions-/Panel-Export unverändert absent. Neue automatische Probe mit exakten UTF-16-Namen, langem präfixiertem Archiv, Store/Deflate/leerer Datei, Byte-/CRC-/Identitäts-/Cancel-/Sink-/Quellassertions. Implementiert, Windows-Ausführung offen. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-zip-spl-extraktionsprobe).
+**Nächster Schritt (UP-03 / AUD-PLUGIN-ZIP-0001):** Instrumentierte ZIP-SPL-Extraktion Debug x64 auf `f8a44013` GREEN. Layoutstufe 3: ZIP64-Lokalgrößen, 32-/64-Bit-Deskriptoren mit/ohne Signatur, exakte CRC-/Größenprüfung vor Ausgabe, Begrenzung auf Zentralverzeichnis, überlappende ausgewählte Records einschließlich Deskriptor verweigern. Neue portable Native-Prüfung GCC/Clang GREEN; zusätzlicher realer SPL-Fixtureblock unter Windows noch nicht ausgeführt. Vorhandene Assertions unverändert. Kein produktiver Extraktions-/Panel-Export. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-12-zip-descriptor-zip64).
 
 ```powershell
 git pull --ff-only origin bugfix/v5.2
@@ -53,7 +53,7 @@ pwsh -NoProfile -File .\tools\release\tests\Test-ZipWideExtraction.ps1 -Configur
 if ($LASTEXITCODE -ne 0) { throw 'ZIP SPL Extraktionsprobe fehlgeschlagen' }
 ```
 
-Danach weitere Layout-/Methodenverträge (Descriptor, ZIP64-Lokalsentinel, Passwort, weitere Methoden) und echte Host-/Panelintegration. Keine Wiederholung der unabhängigen Native-/Listingprüfungen in diesem Schritt. Kein Volltest.
+Neue Native-Prüfung separat in VS-2026-x64-Developer-PowerShell (oder regulärem Manager): `cl /nologo /W4 /WX /std:c++17 /EHsc /utf-8 /Fo:.Build\tests\zip_wide_extended_layout.obj /Fe:.Build\tests\zip_wide_extended_layout.exe tools\tests\zip_wide_extended_layout.cpp`, danach EXE. Nach GREEN Passwort-/weitere Methodenverträge und echte Host-/Panelintegration. Echte >4-GiB-Dateien und vollständige ZIP64-Endverzeichnisse nicht durch kleine SPL-Fixtures belegt. Kein Volltest.
 
 Bei normalen Folgetests Fokuszeilen auswerten, bei Wertänderung Fallgrenze/Host-Identität und zugehörigen Logkontext sichern. Gleicher Wert beweist keine Schreibfreiheit; keine kausale Zuordnung allein aus Snapshot-Korrelation, kein PASS für Diagnose. Separates Testprofil/VM mit kontrolliertem Fokus 0 bleibt spätere Option; keine produktive Registry verändern. Sechs separate Gates, Volltest/Setup, reguläre Build-/Win32-/Reload-Fehlerfallparität, weitere Worker-/Kollisions-/Metadaten-/Clipboard-, rekursive/privilegierte ACL-/Owner-Recovery-/EFS-/Dateisystemmatrix und Legacy-Parität offen. Nutzerentscheidung 08.12. zu Clipboard-Serien bleibt bestehen. Release NO-GO.
 

@@ -17,6 +17,7 @@ public:
         DWORD Index;
         QWORD HeaderOffset;
         QWORD DataOffset;
+        QWORD RecordEnd; // includes any verified data descriptor
         QWORD PackedSize;
         QWORD UnpackedSize;
         DWORD Crc;
