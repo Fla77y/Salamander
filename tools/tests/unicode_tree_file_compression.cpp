@@ -43,11 +43,20 @@ bool SetCompression(const std::wstring& path, bool compressed)
     return ok && actual != INVALID_FILE_ATTRIBUTES &&
         (((actual & FILE_ATTRIBUTE_COMPRESSED) != 0) == compressed);
 }
-bool Payload(const std::wstring& extended, BYTE seed, bool write)
+bool Payload(const std::wstring& extended, BYTE seed, bool write, bool alternateStream = false)
 {
+    const DWORD disposition = write ? (alternateStream ? OPEN_ALWAYS : CREATE_NEW) : OPEN_EXISTING;
+    SetLastError(ERROR_SUCCESS);
     const HANDLE file = CreateFileW(extended.c_str(), write ? GENERIC_WRITE : GENERIC_READ,
-        FILE_SHARE_READ, nullptr, write ? CREATE_NEW : OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        FILE_SHARE_READ, nullptr, disposition, FILE_ATTRIBUTE_NORMAL, nullptr);
+    const DWORD openError = GetLastError();
     if (file == INVALID_HANDLE_VALUE) return false;
+    // An ADS uses an existing base file. Only write a newly created stream.
+    if (write && alternateStream && openError != ERROR_SUCCESS)
+    {
+        CloseHandle(file);
+        return false;
+    }
     const BYTE expected[]{seed, 0, 0xff, 0x17};
     BYTE actual[5]{};
     DWORD count = 0;
@@ -143,7 +152,7 @@ int main()
     {
         const auto path = source + files[i];
         if (path.size() <= MAX_PATH || !Payload(Extended(path), seeds[i], true) ||
-            !Payload(Extended(path) + stream, static_cast<BYTE>(seeds[i] ^ 0x55), true) ||
+            !Payload(Extended(path) + stream, static_cast<BYTE>(seeds[i] ^ 0x55), true, true) ||
             !SetCompression(path, compressed[i]) || !CheckStamp(path, true) ||
             (readOnly[i] && !SetFileAttributesW(Extended(path).c_str(), FILE_ATTRIBUTE_READONLY)) ||
             !HasFlags(path, compressed[i], readOnly[i]) || !VerifyStreams(path,seeds[i])) return 1;

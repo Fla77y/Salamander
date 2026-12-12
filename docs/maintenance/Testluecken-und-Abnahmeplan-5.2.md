@@ -142,7 +142,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 
 ### [ ] MGMT-03 – Test-Registry gegen unbemerkte Auslassungen (**P2**, TEILBELEGT)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [MGMT-03](abnahme-details/MGMT-03.md#mgmt-03). Registry (169 Quellen), Session `--check` und `--list` PASS. Volltest auf `24700ea0` an EFS-Vorprüfung blockiert. CI offen.
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [MGMT-03](abnahme-details/MGMT-03.md#mgmt-03). Registry (169 Quellen), Session `--check` und `--list` PASS. Volltest auf `542c0030` an EFS-Vorprüfung blockiert. Standardfälle kumulativ 90/14/0. CI offen.
 
 ## 7. A5 – Release-7z/Setup/saubere VM
 

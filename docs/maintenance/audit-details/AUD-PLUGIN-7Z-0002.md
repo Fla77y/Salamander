@@ -6,6 +6,8 @@
 
 <a id="aud-plugin-7z-0002"></a>
 
+**12.12., `542c0030`.** Standard-Archivfälle in der verfügbaren Windows-Sitzung teilweise RED. Der gezielte Parent-Gegenlauf belegt Win32 1314 beim Öffnen des isolierten Originalarchivs mit Audit-Zugriff. Dem DACL-/Owner-Group-Test fehlen verifizierbare Sicherheits-Fixtures. Zusammenhängende Ursachen und verbleibende Einzelfälle stehen im [Journal](../Entwicklungsjournal.md#nachweis-2026-12-12-test-all-fortsetzung).
+
 ## AUD-PLUGIN-7Z-0002 – Von der Engine gelieferter W-Name wird vor der Panelübergabe verengt
 
 ### Arbeitsstand und Restrisiko (09.12.2026)
