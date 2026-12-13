@@ -15,6 +15,8 @@
 - **Offen / nächster fachlicher Schritt:** Reale finale Paket-/Installer-/VM-Abnahme mit unabhängiger Positivliste, Modulhashes und Herkunft; 09.12. Delta-Build kein Paketnachweis. [Ergänzende Fachquelle](PKG-02.md#pkg-02).
 - Status und Priorität führt allein der [Abnahmeplan](../Testluecken-und-Abnahmeplan-5.2.md#pkg-01); kein neuer Lauf, keine Schließung. Datierte ältere Aussagen unten nur historisch verwenden; vor Bearbeitung HEAD und verlinkte Originalbelege abgleichen. Aktuelle projektweite Reihenfolge: [Übergabe](../Arbeitsstand-und-Uebergabe.md).
 
+**13.12.2026 – Full-Rebuild/Setup `218bec2ec`:** Je Variante 33 SPLs, 40 Sidecars, fünf Pflichtmodule und SFX-/UnRAR-Payload GREEN; beide 7z-Tests und Installer-Kompilierungen GREEN; installierter Inhalt und Funktionsparität offen. [Nachweis](../Entwicklungsjournal.md#nachweis-2026-12-13-full-build-setup-green). Keine pauschale Schließung.
+
 #### Verbindlicher Abnahmevertrag (aus zentralem Plan, unverändert)
 
 - **Fälle:** Geändertes, fehlendes, zusätzliches oder an falscher Stelle

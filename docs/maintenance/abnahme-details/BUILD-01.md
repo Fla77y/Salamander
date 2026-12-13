@@ -15,6 +15,8 @@
 - **Offen / nächster fachlicher Schritt:** Vollständiger Clean-/Vierfachbuild auf demselben finalen SHA mit allen Projekten, Warnungs-/Binärinventar und Logs; kein Delta als Clean-Nachweis. [Ergänzende Fachquelle](BUILD-02.md#build-02).
 - Status und Priorität führt allein der [Abnahmeplan](../Testluecken-und-Abnahmeplan-5.2.md#build-01); kein neuer Lauf, keine Schließung. Datierte ältere Aussagen unten nur historisch verwenden; vor Bearbeitung HEAD und verlinkte Originalbelege abgleichen. Aktuelle projektweite Reihenfolge: [Übergabe](../Arbeitsstand-und-Uebergabe.md).
 
+**13.12.2026 – Full-Rebuild/Setup `218bec2ec`:** Full-Rebuild Debug/Release x64, 24 Win32-SFX-Projektaufrufe und 32 HTML-Help-Projekte GREEN; vollständige Clean-/Vierfachmatrix offen. [Nachweis](../Entwicklungsjournal.md#nachweis-2026-12-13-full-build-setup-green). Keine pauschale Schließung.
+
 #### Verbindlicher Abnahmevertrag (aus zentralem Plan, unverändert)
 
 - **Fälle:** Clean-Checkout/Solution mit Win32/x64 × Debug/Release; alle

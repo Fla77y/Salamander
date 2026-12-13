@@ -15,6 +15,8 @@
 - **Offen / nächster fachlicher Schritt:** Gesamtablauf mit expliziter Update-Autorisierung, Fehlercodes, Reihenfolge und Wiederholung; finale Paket-/Clean-Build-Nachweise nach Produktabnahme.
 - Status und Priorität führt allein der [Abnahmeplan](../Testluecken-und-Abnahmeplan-5.2.md#mgmt-01); kein neuer Lauf, keine Schließung. Datierte ältere Aussagen unten nur historisch verwenden; vor Bearbeitung HEAD und verlinkte Originalbelege abgleichen. Aktuelle projektweite Reihenfolge: [Übergabe](../Arbeitsstand-und-Uebergabe.md).
 
+**13.12.2026 – Full-Rebuild/Setup `218bec2ec`:** Kombinierter `--build --setup` GREEN, geprüfter SkipBuild statt Doppelrebuild; autorisierter Update-/Test-/Setup-Gesamtablauf und Clean-Nachweis offen. [Nachweis](../Entwicklungsjournal.md#nachweis-2026-12-13-full-build-setup-green). Keine pauschale Schließung.
+
 #### Verbindlicher Abnahmevertrag (aus zentralem Plan, unverändert)
 
 - **Fälle:** Autorisiert auf sauberem Test-Checkout

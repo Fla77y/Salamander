@@ -1,5 +1,7 @@
 # Auditdetail – AUD-PKG-0002
 
+**13.12.2026 – Full-Rebuild/Setup `218bec2ec`:** Realer Full-Buildrecord und SkipBuild mit 242 Hashes, vier Pakete und interne Artefaktprovenienz (`BuildVerified=True` laut Log) GREEN; JSON-/öffentliche Quellattestierung und finale CI offen. [Nachweis](../Entwicklungsjournal.md#nachweis-2026-12-13-full-build-setup-green). Keine pauschale Schließung.
+
 > Führender Status: [Auditindex](../Code-Audit-und-Massnahmenkatalog-5.2.md#aud-pkg-0002); [Gruppenindex](PKG.md#aud-pkg-0002); [Originalsektion](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/audit-details/PKG.md?plain=1#L145-L187), [byteidentisches Archiv](../archiv/2026-12-09-ea52c776/audit-details/PKG.md). Vor Bearbeitung relevante verlinkte historische Befunde/Restrisiken vollständig lesen und mit HEAD sowie jüngeren Nachweisen abgleichen. Historische Texte und Status nicht als aktuellen Testbeleg interpretieren.
 
 <a id="aud-pkg-0002"></a>

@@ -14,6 +14,8 @@
 - **Offen / nächster fachlicher Schritt:** Unveränderte unabhängige Allowlist, dynamische Abhängigkeiten/Lizenzen, Reparse-Negativfälle, öffentliches heruntergeladenes Artefakt und finaler Installer-/VM-Gegenlauf. [Ergänzende Fachquelle](../audit-details/AUD-PKG-0001.md).
 - Status und Priorität führt allein der [Abnahmeplan](../Testluecken-und-Abnahmeplan-5.2.md#pkg-02); kein neuer Lauf, keine Schließung. Datierte ältere Aussagen unten nur historisch verwenden; vor Bearbeitung HEAD und verlinkte Originalbelege abgleichen. Aktuelle projektweite Reihenfolge: [Übergabe](../Arbeitsstand-und-Uebergabe.md).
 
+**13.12.2026 – Full-Rebuild/Setup `218bec2ec`:** Release: 53 PE, 280 Payload-Dateien, unabhängige Positivliste/Origin-SHA, extrahierte 281 Dateien inkl. Manifest und 280 interne Hashes GREEN; öffentlicher Artefakt-/Lizenz-/VM-Nachweis offen. [Nachweis](../Entwicklungsjournal.md#nachweis-2026-12-13-full-build-setup-green). Keine pauschale Schließung.
+
 #### Verbindlicher Abnahmevertrag (aus zentralem Plan, unverändert)
 
 - **Fälle:** Release-only-Manifest; verbotene `.pdb/.lib/.exp/.obj/.pch/

@@ -15,6 +15,8 @@
 - **Offen / nächster fachlicher Schritt:** Finale CI-Matrix und tatsächliche Paket-/Setup-Ausführung auf identischem SHA mit Herkunftsnachweis und Run-IDs; älteren Buildfehler nicht ohne erneute konkrete Reproduktion als aktuellen Defekt behandeln. [Ergänzende Fachquelle](../audit-details/AUD-PKG-0002.md).
 - Status und Priorität führt allein der [Abnahmeplan](../Testluecken-und-Abnahmeplan-5.2.md#build-02); kein neuer Lauf, keine Schließung. Datierte ältere Aussagen unten nur historisch verwenden; vor Bearbeitung HEAD und verlinkte Originalbelege abgleichen. Aktuelle projektweite Reihenfolge: [Übergabe](../Arbeitsstand-und-Uebergabe.md).
 
+**13.12.2026 – Full-Rebuild/Setup `218bec2ec`:** Realer Full-Buildrecord, SkipBuild mit 242 Hashes, vier Artefakte und interne Provenienz GREEN; tatsächlicher JSON-/öffentlicher Hashabgleich und finale CI offen. [Nachweis](../Entwicklungsjournal.md#nachweis-2026-12-13-full-build-setup-green). Keine pauschale Schließung.
+
 #### Verbindlicher Abnahmevertrag (aus zentralem Plan, unverändert)
 
 - **Fälle:** Alle verpflichtenden PR-Workflows auf endgültigem Commit,
