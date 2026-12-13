@@ -57,6 +57,7 @@ Stop running Salamander instances first; use the matching freshly-built Release 
   this is evidence for the observed GUI execution, not an exact-commit
   attestation.
 - [ ] On the same clean source revision, standard `--test-all` under a non-elevated token and separate `--test-privileged` with a suitable token both pass. The latter must actually preserve distinct owner/group and audit ACEs; missing privileges or fixtures are not PASS. A standard-suite PASS is not a full release acceptance. Record both result logs and revision.
+  Current partial acceptance (2026-12-13): standard 596/0/0 on `dc1375ef369e850a40de2e680c42bbf0a2fa692b`, privileged 3/0/0 on `4bf20e3771a070712107d6f98de01a35068909b4`; Git comparison confirms documentation-only changes. See [standard evidence](../../docs/maintenance/Entwicklungsjournal.md#nachweis-2026-12-13-volltest-596) and [privileged evidence](../../docs/maintenance/Entwicklungsjournal.md#nachweis-2026-12-13-privileged-green). No final-candidate approval; exact final revision and all other release gates remain required.
 - [ ] Fresh `--test-pictview-window` and any required opt-in plug-in ABI,
   recycle restore and host-initialization checks on the final candidate, with
   dated evidence. These tests are intentionally not part of `--test-all`.
