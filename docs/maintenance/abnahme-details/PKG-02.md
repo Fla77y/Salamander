@@ -16,6 +16,8 @@
 
 **13.12.2026 – Full-Rebuild/Setup `218bec2ec`:** Release: 53 PE, 280 Payload-Dateien, unabhängige Positivliste/Origin-SHA, extrahierte 281 Dateien inkl. Manifest und 280 interne Hashes GREEN; öffentlicher Artefakt-/Lizenz-/VM-Nachweis offen. [Nachweis](../Entwicklungsjournal.md#nachweis-2026-12-13-full-build-setup-green). Keine pauschale Schließung.
 
+**13.12.2026 – Release-Hash-/Provenienzgegenlauf `35aa99fb` (Artefakt-SHA `218bec2ec`):** Realer lokaler Release-only-Manifestabgleich beider Dateien GREEN; heruntergeladenes öffentliches Artefakt, Lizenz-/VM-Nachweis offen. [Nachweis](../Entwicklungsjournal.md#nachweis-2026-12-13-artifact-provenance-green). Keine pauschale Schließung.
+
 #### Verbindlicher Abnahmevertrag (aus zentralem Plan, unverändert)
 
 - **Fälle:** Release-only-Manifest; verbotene `.pdb/.lib/.exp/.obj/.pch/

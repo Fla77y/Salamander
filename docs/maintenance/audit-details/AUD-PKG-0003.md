@@ -1,5 +1,7 @@
 # Auditdetail – AUD-PKG-0003
 
+**13.12.2026 – Release-Hash-/Provenienzgegenlauf `35aa99fb` (Artefakt-SHA `218bec2ec`):** Realer Provenienzrecord enthält exakt vier erwartete Artefakte bei SkipInstaller=False; lokale Release-Manifestprüfung GREEN. Realer SkipInstaller-/Altdatei-/Abbruchnachweis bleibt offen. [Nachweis](../Entwicklungsjournal.md#nachweis-2026-12-13-artifact-provenance-green). Keine pauschale Schließung.
+
 **13.12.2026 – Full-Rebuild/Setup `218bec2ec`:** Realer Lauf mit beiden Installern und beiden Archiven GREEN; Abschlussliste exakt vier erwartete Dateien. JSON/Manifest nicht separat eingesehen; realer SkipInstaller-/Altdatei-/Abbruchnachweis weiterhin offen. [Nachweis](../Entwicklungsjournal.md#nachweis-2026-12-13-full-build-setup-green). Keine pauschale Schließung.
 
 > Führender Status: [Auditindex](../Code-Audit-und-Massnahmenkatalog-5.2.md#aud-pkg-0003); [Gruppenindex](PKG.md#aud-pkg-0003); [Originalsektion](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/audit-details/PKG.md?plain=1#L188-L224), [byteidentisches Archiv](../archiv/2026-12-09-ea52c776/audit-details/PKG.md). Vor Bearbeitung relevante verlinkte historische Befunde/Restrisiken vollständig lesen und mit HEAD sowie jüngeren Nachweisen abgleichen. Historische Texte und Status nicht als aktuellen Testbeleg interpretieren.

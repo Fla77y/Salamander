@@ -17,6 +17,8 @@
 
 **13.12.2026 – Full-Rebuild/Setup `218bec2ec`:** Realer Full-Buildrecord, SkipBuild mit 242 Hashes, vier Artefakte und interne Provenienz GREEN; tatsächlicher JSON-/öffentlicher Hashabgleich und finale CI offen. [Nachweis](../Entwicklungsjournal.md#nachweis-2026-12-13-full-build-setup-green). Keine pauschale Schließung.
 
+**13.12.2026 – Release-Hash-/Provenienzgegenlauf `35aa99fb` (Artefakt-SHA `218bec2ec`):** Lokaler Release-Prüfsummenabgleich auf den realen Artefakten GREEN; vollständige Provenienz-JSON mit gleicher Build-/Packaging-SHA, 242 eindeutigen Payload- und vier Artefakthashes eingesehen. Öffentliche Attestierung, finale CI und spätere Veränderungsprüfung offen. [Nachweis](../Entwicklungsjournal.md#nachweis-2026-12-13-artifact-provenance-green). Keine pauschale Schließung.
+
 #### Verbindlicher Abnahmevertrag (aus zentralem Plan, unverändert)
 
 - **Fälle:** Alle verpflichtenden PR-Workflows auf endgültigem Commit,

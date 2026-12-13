@@ -17,6 +17,8 @@
 
 **13.12.2026 – Full-Rebuild/Setup `218bec2ec`:** Je Variante 33 SPLs, 40 Sidecars, fünf Pflichtmodule und SFX-/UnRAR-Payload GREEN; beide 7z-Tests und Installer-Kompilierungen GREEN; installierter Inhalt und Funktionsparität offen. [Nachweis](../Entwicklungsjournal.md#nachweis-2026-12-13-full-build-setup-green). Keine pauschale Schließung.
 
+**13.12.2026 – Release-Hash-/Provenienzgegenlauf `35aa99fb` (Artefakt-SHA `218bec2ec`):** Vier Artefaktnamen im Provenienzrecord bestätigt; beide Release-Dateien gegen lokales Manifest GREEN. Installierter Inhalt und Funktionsparität offen. [Nachweis](../Entwicklungsjournal.md#nachweis-2026-12-13-artifact-provenance-green). Keine pauschale Schließung.
+
 #### Verbindlicher Abnahmevertrag (aus zentralem Plan, unverändert)
 
 - **Fälle:** Geändertes, fehlendes, zusätzliches oder an falscher Stelle

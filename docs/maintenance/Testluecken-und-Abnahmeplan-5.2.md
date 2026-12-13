@@ -122,7 +122,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 
 ### [ ] BUILD-02 – CI-Gates und reproduzierbare Artefakte (**P1**, OFFEN)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [BUILD-02](abnahme-details/BUILD-02.md#build-02). Realer Full-Buildrecord, SkipBuild mit 242 Hashes, vier Artefakte und interne Provenienz GREEN; tatsächlicher JSON-/öffentlicher Hashabgleich und finale CI offen. SHA `218bec2ec`. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-13-full-build-setup-green)
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [BUILD-02](abnahme-details/BUILD-02.md#build-02). Realer Full-Buildrecord, SkipBuild mit 242 Hashes, vier Artefakte und interne Provenienz GREEN; lokaler Release-Hashabgleich und vollständige Provenienz-JSON GREEN auf `35aa99fb`; öffentliche Attestierung und finale CI offen. SHA `218bec2ec`. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-13-full-build-setup-green)
 
 ## 6. A4 – manage.cmd und Teststeuerung
 
@@ -156,7 +156,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 
 ### [ ] PKG-02 – Allowlist, Abhängigkeiten, Lizenzdateien (**P0**, TEILBELEGT)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [PKG-02](abnahme-details/PKG-02.md#pkg-02). Release: 53 PE, 280 Payload-Dateien, unabhängige Positivliste/Origin-SHA, extrahierte 281 Dateien inkl. Manifest und 280 interne Hashes GREEN; öffentlicher Artefakt-/Lizenz-/VM-Nachweis offen. SHA `218bec2ec`. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-13-full-build-setup-green)
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [PKG-02](abnahme-details/PKG-02.md#pkg-02). Release: 53 PE, 280 Payload-Dateien, unabhängige Positivliste/Origin-SHA, extrahierte 281 Dateien inkl. Manifest und 280 interne Hashes GREEN; lokaler Release-Manifestabgleich GREEN auf `35aa99fb`; öffentlicher Artefakt-/Lizenz-/VM-Nachweis offen. Artefakt-SHA `218bec2ec`. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-13-artifact-provenance-green) [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-13-full-build-setup-green)
 
 <a id="pkg-03"></a>
 

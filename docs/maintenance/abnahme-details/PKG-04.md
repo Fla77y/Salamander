@@ -14,6 +14,8 @@
 - **Offen / nächster fachlicher Schritt:** VM-Versuche laut Nutzerentscheidung 03.12. zurückgestellt. Danach sauberer Standardbenutzer/Snapshot, Installation, Deinstallation, Upgrade/Rollback, eigene Daten erhalten; keine Registry-Bereinigung oder automatische Altprofilbestätigung. [Ergänzende Fachquelle](../../../tools/release/Release-5.2-Gates.md).
 - Status und Priorität führt allein der [Abnahmeplan](../Testluecken-und-Abnahmeplan-5.2.md#pkg-04); kein neuer Lauf, keine Schließung. Datierte ältere Aussagen unten nur historisch verwenden; vor Bearbeitung HEAD und verlinkte Originalbelege abgleichen. Aktuelle projektweite Reihenfolge: [Übergabe](../Arbeitsstand-und-Uebergabe.md).
 
+**13.12.2026 – Release-Hash-/Provenienzgegenlauf `35aa99fb` (Artefakt-SHA `218bec2ec`):** Reale Release-Setup-Datei gegen lokales SHA-256-Manifest GREEN; Installer-Smoke auf diesem Artefakt mit unabhängig extrahierter portabler Referenz noch offen. [Nachweis](../Entwicklungsjournal.md#nachweis-2026-12-13-artifact-provenance-green). Keine pauschale Schließung.
+
 #### Verbindlicher Abnahmevertrag (aus zentralem Plan, unverändert)
 
 - **Fälle:** Separater frischer Snapshot; interaktive Installation,
