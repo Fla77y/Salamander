@@ -821,7 +821,7 @@
       "Path": "tools/release/tests/Zip-HostMutationCases.ps1",
       "Kind": "Helper",
       "Owner": "tools/release/tests/Test-SalamanderGui-LongPaths.ps1",
-      "Reason": "Independent ZIP mutation scenarios, including short Unicode archive creation and independent long source and target paths, executed by the shared GUI driver."
+      "Reason": "Independent ZIP mutation scenarios, including short Unicode archive creation and independent long source and target paths and verified Pack-options cancellation, executed by the shared GUI driver."
     },
     {
       "Path": "tools/tests/plugin_unicode_sdk.cpp",
@@ -1025,6 +1025,7 @@
     "--test-gui-zip-unicode-create",
     "--test-gui-zip-unicode-create-long-target",
     "--test-gui-zip-unicode-create-long-source",
+    "--test-gui-zip-unicode-create-cancel",
     "--test-gui-7zip-host",
     "--test-gui-7zip-resolved-recovery",
     "--test-gui-archive-recovery",

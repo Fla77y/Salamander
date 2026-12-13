@@ -424,7 +424,7 @@ public static class ZipHostDialogs
                 Control(dlg, 512, pid, "Button") != IntPtr.Zero &&
                 Text(subject).Contains(member, StringComparison.Ordinal);
         }
-        if (phase == "Options")
+        if (phase == "Options" || phase == "OptionsCancel")
         {
             var name = Control(dlg, 101, pid, "Static");
             return name != IntPtr.Zero && SamePath(Text(name), archive) &&
@@ -493,7 +493,7 @@ public static class ZipHostDialogs
             if (Number(move, 0x00F0, 0) != 0) throw new InvalidOperationException("Pack move option is checked.");
             SetText(Control(found, 210, pid, "ComboBox"), archive);
         }
-        else if (phase == "Options")
+        else if (phase == "Options" || phase == "OptionsCancel")
         {
             // OnOK reads these exact checkbox states. Do not save preferences.
             foreach (int check in new[] {102,104,106,110})
@@ -502,6 +502,7 @@ public static class ZipHostDialogs
                 if (Number(control, 0x00F0, 0) != 0)
                     throw new InvalidOperationException("Unexpected ZIP extended option; refusing to change archive type.");
             }
+            if (phase == "OptionsCancel") id = 2; // IDCANCEL on the verified options dialog.
         }
         else id = 6; // Add/Yes only; never Overwrite whole archive or All.
         var button = Control(found, id, pid, "Button");
