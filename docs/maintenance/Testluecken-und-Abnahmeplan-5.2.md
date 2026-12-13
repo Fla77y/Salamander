@@ -72,7 +72,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 
 ### [ ] UP-01 – Vollständiges Produktions-/Plugin-Inventar (**P0**, TEILBELEGT)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [UP-01](abnahme-details/UP-01.md#up-01).
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [UP-01](abnahme-details/UP-01.md#up-01). Aktuelle Rollenmatrix für alle 33 SPLs und zugeordnete Funktionsnachweise: [Plugin-Inventar](Plugin-Inventar-und-Testmatrix-5.2.md). Die modulweise Abnahme bleibt offen.
 
 <a id="up-02"></a>
 

@@ -226,3 +226,10 @@ Quell-HEAD `fd3fd70a4bbfd885f0c145554932a960d8f9a3d2`, ursprünglicher Pfad `doc
 ## 13.12.2026 – A12-Nachrotation auf 35bd7e03
 
 Ausgangs-HEAD `35bd7e039811fd70a651cdcd0ef2bd1f971e7993`. ZIP-W-Create-Eintrag `nachweis-2026-12-12-zip-unicode-create-red` vollständig wortgleich im vorhandenen [Originaljournal fd3fd70a](2026-12-13-fd3fd70a/Entwicklungsjournal.md#nachweis-2026-12-12-zip-unicode-create-red) (Blob `ceb350f739937e8db3871e00619e677eb97b8498`); keine neue Archivkopie. Aktiver Anker bleibt erhalten, Journal 29716 → 28874 Zeichen inklusive neuem Nachweis. Strukturgegenlauf im folgenden Volltest offen.
+
+## 13.12.2026 – UP-01-Inventar und Journalrotation
+
+Ausgangs-HEAD `9767ef61cabfd5de5060090af2e6ce728ead01d4` auf `bugfix/v5.2`.
+
+- [Historisches Inventar](2026-12-13-9767ef61/Plugin-Inventar-und-Testmatrix-5.2.md), Originalpfad `docs/maintenance/Plugin-Inventar-und-Testmatrix-5.2.md`, Git-Blob `80c64a1c0299ea34e0aa2c51bc401ea081d4cb59`. Die Originalfassung dokumentiert die 35-Projekte-Baseline und die damaligen Befehle, Grenzen und offenen Tests. Relative Links bei Bedarf im [Originalbaum](https://github.com/Fla77y/Salamander/blob/9767ef61cabfd5de5060090af2e6ce728ead01d4/docs/maintenance/Plugin-Inventar-und-Testmatrix-5.2.md) auflösen.
+- [Unverändertes Journal](2026-12-13-9767ef61/Entwicklungsjournal.md), Originalpfad `docs/maintenance/Entwicklungsjournal.md`, Git-Blob `3647a3f55839baeb8aec14e6b0956da4a47ffae3`. Neun historische Testabschnitte über die unveränderten Anker im aktiven Journal erschlossen. Relative Links bei Bedarf im [Originalbaum](https://github.com/Fla77y/Salamander/blob/9767ef61cabfd5de5060090af2e6ce728ead01d4/docs/maintenance/Entwicklungsjournal.md) auflösen.

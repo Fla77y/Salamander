@@ -8,6 +8,8 @@ Aktuell: [Übergabe](../Arbeitsstand-und-Uebergabe.md), [Abnahmeplan](../Testlue
 
 ## Was im Quellbaum tatsächlich vorhanden ist
 
+Aktueller UP-01-Abgleich auf `9767ef61cabfd5de5060090af2e6ce728ead01d4`: 33 Solution-SPLs, Release-Soll und vorgefundene Debug-/Release-x64-Pfade stimmen überein. Die [Modulmatrix](../Plugin-Inventar-und-Testmatrix-5.2.md) ordnet SDK-Rollen und fachliche Fälle zu. Vorhandene Payload-Nachweise sind getrennt von Funktionsnachweisen verlinkt. Restgrenzen folgen den einzelnen Providerkarten. [Journal](../Entwicklungsjournal.md#nachweis-2026-12-13-up-01-inventar).
+
 [Originalabschnitt, Zeilen 5–47](https://github.com/Fla77y/Salamander/blob/1843580624d305e4bcacda886956630e282da6c6/docs/maintenance/audit-5.2/Plugin-Matrix.md?plain=1#L5-L47).
 
 <a id="aud-test-plugin-0001"></a>
