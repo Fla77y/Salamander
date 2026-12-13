@@ -4,11 +4,9 @@
 
 # These extensions are optional for SDK-103-compatible modules in general.
 # A shipped provider already used by the host must retain its public names.
-function Get-RequiredSalamanderPluginExports {
+function Get-RequiredSalamanderPluginUnicodeExports {
     param([Parameter(Mandatory)][string]$Plugin)
 
-    'SalamanderPluginEntry'
-    'SalamanderPluginGetReqVer'
     if ($Plugin -in @('7zip', 'zip')) {
         'SalamanderPluginQueryUnicodeArchiveListing'
         'SalamanderPluginQueryUnicodeArchivePanelListing'

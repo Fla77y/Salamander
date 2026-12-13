@@ -36,6 +36,7 @@ if ([string]::IsNullOrWhiteSpace($dumpbin)) {
     throw "dumpbin.exe not found beneath $toolchainRoot"
 }
 
+$requiredExports = @('SalamanderPluginEntry', 'SalamanderPluginGetReqVer')
 $requiredPluginNames = @('7zip', 'checksum', 'filecomp', 'renamer', 'pictview')
 $inventory = @(Get-SalamanderPluginInventory -Repository $repository -BuiltDirectory $BuildDirectory)
 Assert-SalamanderBuiltPluginCompleteness -Inventory $inventory
@@ -85,7 +86,8 @@ foreach ($plugin in $builtPlugins) {
     if ($report -notmatch '(?im)^\s*8664\s+machine\b') {
         throw "Plug-in is not a supported x64 PE image: $binary"
     }
-    foreach ($symbol in (Get-RequiredSalamanderPluginExports -Plugin $name)) {
+    $optionalExports = @(Get-RequiredSalamanderPluginUnicodeExports -Plugin $name)
+    foreach ($symbol in ($requiredExports + $optionalExports)) {
         if (-not (Test-ModuleDefinitionExport -Definition $source -Name $symbol)) {
             throw "Export $symbol missing in $declaration"
         }
