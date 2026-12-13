@@ -4,7 +4,9 @@
 # Independent ASCII short-path ZIP write scenarios, using the existing GUI driver.
 function Initialize-ZipHostMutation {
     if ($ZipHostMutation -ceq 'UnicodeDelete') { return (Initialize-ZipHostWideFixture) }
-    if ($ZipHostMutation -ceq 'UnicodeCreate') { return (Initialize-ZipHostWideCreate) }
+    if ($ZipHostMutation -in @('UnicodeCreate','UnicodeCreateLongTarget')) {
+        return (Initialize-ZipHostWideCreate -LongTarget:($ZipHostMutation -ceq 'UnicodeCreateLongTarget'))
+    }
     if ($root -match '[^\x20-\x7e]' -or $root.Length -ge 200) {
         throw 'ZIP mutation baseline requires a short ASCII temporary path.'
     }
@@ -85,7 +87,10 @@ function Get-ZipMutationObservationHash([string]$Path) {
 function Test-ZipHostMutation {
     param([Parameter(Mandatory)]$Fixture)
     if ($ZipHostMutation -ceq 'UnicodeDelete') { Test-ZipHostWideDeletion -Fixture $Fixture; return }
-    if ($ZipHostMutation -ceq 'UnicodeCreate') { Test-ZipHostWideCreate -Fixture $Fixture; return }
+    if ($ZipHostMutation -in @('UnicodeCreate','UnicodeCreateLongTarget')) {
+        Test-ZipHostWideCreate -Fixture $Fixture
+        return
+    }
     Assert-True ((Read-PanelPath) -ceq $source) 'ZIP mutation source panel'
     Send-Keys '{TAB}'
     Assert-True ((Read-PanelPath) -ceq $destination) 'ZIP mutation destination panel'
@@ -222,6 +227,7 @@ function Test-ZipHostWideDeletion {
 # Independent disk-to-ZIP W creation contract. Existing mutation scenarios
 # retain their original fixtures, paths, dialog checks and assertions.
 function Initialize-ZipHostWideCreate {
+    param([switch]$LongTarget)
     if ($root -match '[^\x20-\x7e]' -or $root.Length -ge 200) { throw 'ZIP UnicodeCreate requires a short ASCII fixture root.' }
     $module = Join-Path (Split-Path -Parent $SalamanderExe) 'plugins\zip\zip.spl'
     if (-not (Test-Path -LiteralPath $module -PathType Leaf)) { throw "Missing built ZIP plugin: $module" }
@@ -233,6 +239,15 @@ function Initialize-ZipHostWideCreate {
     [IO.File]::WriteAllText($disk, ('UNICODE-ZIP-CREATE-0123456789' * 4096), [Text.Encoding]::ASCII)
     [IO.File]::WriteAllText($control, 'unselected source control', [Text.Encoding]::ASCII)
     $archive = Join-Path $destination 'fixture.zip'
+    if ($LongTarget) {
+        $parent = $destination
+        foreach ($index in 1..4) {
+            $segment = 'zip-' + [char]0x6771 + '-' + $index + '-' + ('x' * 64)
+            $parent = [IO.Directory]::CreateDirectory((Join-Path $parent $segment)).FullName
+        }
+        $archive = Join-Path $parent ([IO.Path]::ChangeExtension($member, '.zip'))
+        Assert-True ($archive.Length -gt 260) 'UnicodeCreate target exceeds MAX_PATH'
+    }
     Assert-True (-not [IO.File]::Exists($archive)) 'Fresh UnicodeCreate archive target'
     [pscustomobject]@{
         Archive = $archive; Member = $member; Disk = $disk; Control = $control
@@ -257,7 +272,8 @@ function Test-ZipHostWideCreate {
     Assert-True ([string]::Equals((Read-FocusedFullname), $Fixture.Control, $ordinal)) 'Exact unselected disk control'
     Send-Keys '{DOWN}'
     Assert-True ([string]::Equals((Read-FocusedFullname), $Fixture.Disk, $ordinal)) 'Exact Unicode disk source reselected'
-    Assert-True (@([IO.Directory]::EnumerateFileSystemEntries($destination)).Count -eq 0) 'Fresh empty UnicodeCreate destination'
+    $archiveParent = [IO.Path]::GetDirectoryName($Fixture.Archive)
+    Assert-True (@([IO.Directory]::EnumerateFileSystemEntries($archiveParent)).Count -eq 0) 'Fresh empty UnicodeCreate destination'
     Assert-True ((Get-FileHash -LiteralPath $Fixture.Disk -Algorithm SHA256).Hash -ceq $Fixture.PayloadHash) 'Original Unicode source unchanged before pack'
     [ZipHostDialogs]::PostPack($mainWindowHandle, [uint32]$process.Id)
     try {
@@ -301,5 +317,6 @@ function Test-ZipHostWideCreate {
     Assert-True ((Get-FileHash -LiteralPath (Join-Path $verify $Fixture.Member) -Algorithm SHA256).Hash -ceq $Fixture.PayloadHash) 'Created Unicode ZIP member SHA-256'
     Assert-True ((Get-FileHash -LiteralPath $Fixture.Disk -Algorithm SHA256).Hash -ceq $Fixture.PayloadHash) 'Original Unicode disk source preserved'
     Assert-True ((Get-FileHash -LiteralPath $Fixture.Control -Algorithm SHA256).Hash -ceq $Fixture.ControlHash) 'Unselected disk control preserved'
-    Write-Host 'PASS: real ZIP UnicodeCreate with exact UTF-16 member and independent SHA-256 verification.'
+    Assert-True (@([IO.Directory]::EnumerateFileSystemEntries($archiveParent)).Count -eq 1) 'No additional files in the ZIP destination'
+    Write-Host "PASS: real ZIP $ZipHostMutation with exact UTF-16 member, $($Fixture.Archive.Length)-unit target path and independent SHA-256 verification."
 }

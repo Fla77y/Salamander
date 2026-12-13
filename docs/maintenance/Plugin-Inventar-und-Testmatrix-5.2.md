@@ -48,7 +48,7 @@ Für jede Dateifunktion gelten die [Testdaten und Grenzfälle](Testluecken-und-A
 | unole | Archiv L/E für OLE Compound Files | Offen. Unicode-Streamname in OLE-Fixture, Extraktion und beschädigter Compound-Header. |
 | unrar | Archiv L/E für RAR mit UnRAR-Runtime | Offen. RAR4/5 im tatsächlichen Host extrahieren, Unicode-Namen, Verschlüsselung, falsches Passwort und Runtime-Identität prüfen. Loader-PASS allein belegt diese Fälle nicht. |
 | wmobile | FS-Panel für Windows Mobile. Liste, Navigation, F5/F6, Löschen, Umbenennen, Anzeigen, Verzeichnisanlage und Attribute | Offen. Kontrolliertes RAPI-Gerät, Unicode-Rundtrip und Verbindungsverlust. |
-| zip | Archiv L/E und M, Menü, W-Archivlisting/-panel/-extraktion/-delete/-create | Teilbelegt E4. W-Listing/F5, Datei-Create und Datei-Delete. W-Add/Replace sowie Verzeichnisse, Mehrfachauswahl und weitere Mutations-/Menüparität offen. |
+| zip | Archiv L/E und M, Menü, W-Archivlisting/-panel/-extraktion/-delete/-create | Teilbelegt E4. W-Listing/F5, Datei-Create einschließlich 447-Einheiten-Ziel und Datei-Delete. W-Add/Replace sowie Verzeichnisse, Mehrfachauswahl und weitere Mutations-/Menüparität offen. |
 
 ### Belegte Operationsgruppen
 
@@ -57,7 +57,7 @@ Für jede Dateifunktion gelten die [Testdaten und Grenzfälle](Testluecken-und-A
 | E1 | `--test-gui-7zip-host` im integrierten `--test-all`, x64 Debug/Release | PASS für registrierte Fälle auf `dc1375ef369e850a40de2e680c42bbf0a2fa692b`. [Lauf](Entwicklungsjournal.md#nachweis-2026-12-13-volltest-596) · [Grenzen](audit-details/AUD-PLUGIN-7Z-0002.md). |
 | E2 | `--test-pictview` nativ Win32/x64 und registrierte F3-Hostfälle im integrierten `--test-all` x64 | Native Tests auf lokalem damaligem Korrekturstand vom 12.12. PASS, der Einzelnachweis weist keinen separaten Test-SHA aus. F3-Hostfälle im Volltest auf `dc1375ef369e850a40de2e680c42bbf0a2fa692b` PASS. [Nativ](Entwicklungsjournal.md#nachweis-2026-12-12-test-all) · [F3](Entwicklungsjournal.md#nachweis-2026-12-13-volltest-596). |
 | E3 | `--test-gui-renamer` und native Renamer-Fälle im integrierten Volltest | Registrierte Hostfälle x64 Debug/Release PASS auf `dc1375ef369e850a40de2e680c42bbf0a2fa692b`. [Lauf](Entwicklungsjournal.md#nachweis-2026-12-13-volltest-596) · [Grenzen](audit-5.2/Renamer-Operationen.md). |
-| E4 | `--test-gui-zip-host` und `--test-gui-zip-mutation` im integrierten Volltest, plus Session-Einzelfall | Registrierte Fälle Debug/Release x64 PASS auf `dc1375ef369e850a40de2e680c42bbf0a2fa692b`. Session UnicodeCreate Release x64 1/1 PASS auf Checkout `2f398fd4bf900010de7a45b5216629e4addb9fce`. [Volltest](Entwicklungsjournal.md#nachweis-2026-12-13-volltest-596) · [Session](Entwicklungsjournal.md#nachweis-2026-12-13-zip-session-green) · [Grenzen](audit-details/AUD-PLUGIN-ZIP-0001.md). |
+| E4 | `--test-gui-zip-host` und `--test-gui-zip-mutation` im integrierten Volltest, plus Session-Einzelfall | Registrierte Fälle Debug/Release x64 PASS auf `dc1375ef369e850a40de2e680c42bbf0a2fa692b`. Session UnicodeCreate Release x64 1/1 PASS auf Checkout `2f398fd4bf900010de7a45b5216629e4addb9fce`. [Volltest](Entwicklungsjournal.md#nachweis-2026-12-13-volltest-596) · [Session](Entwicklungsjournal.md#nachweis-2026-12-13-zip-session-green) · [Grenzen](audit-details/AUD-PLUGIN-ZIP-0001.md). [Langziel](Entwicklungsjournal.md#nachweis-2026-12-13-up-03-zip-create-langziel). |
 
 ## Reproduzierbare Bestandsprüfung
 
