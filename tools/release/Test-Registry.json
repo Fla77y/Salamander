@@ -827,7 +827,7 @@
       "Path": "tools/tests/plugin_unicode_sdk.cpp",
       "Kind": "Automatic",
       "Owner": "tools/Manage-Salamander.ps1",
-      "Reason": ""
+      "Reason": "Exact UTF-16 viewer and ZIP names, ZIP64 records, and native negotiation of optional Unicode archive listing, panel, extraction, creation and deletion tables."
     },
     {
       "Path": "tools/tests/salopen_request.cpp",

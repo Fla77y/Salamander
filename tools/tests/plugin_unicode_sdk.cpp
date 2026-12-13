@@ -50,6 +50,12 @@ static_assert(sizeof(UnicodeArchiveListingV1) == 8 + sizeof(void*));
 static_assert(sizeof(UnicodeArchiveExtractionV1) == 8 + sizeof(void*));
 static_assert(sizeof(UnicodeArchivePanelListingV1) == 8 + sizeof(void*));
 static_assert(sizeof(UnicodeArchivePanelListingV2) == 8 + sizeof(void*));
+static_assert(sizeof(UnicodeArchivePanelListingV3) == 8 + sizeof(void*));
+static_assert(offsetof(UnicodeArchivePanelListingV3, ListPanelIfRequiredW) == 8);
+static_assert(sizeof(UnicodeArchiveCreationV1) == 8 + sizeof(void*));
+static_assert(offsetof(UnicodeArchiveCreationV1, CreateArchiveW) == 8);
+static_assert(sizeof(UnicodeArchiveDeletionV1) == 8 + sizeof(void*));
+static_assert(offsetof(UnicodeArchiveDeletionV1, DeleteMembersW) == 8);
 
 static BOOL WINAPI ListArchive(const WCHAR*, UnicodeArchiveMemberSinkV1, void*)
 {
@@ -71,6 +77,24 @@ static BOOL WINAPI ListPanel(const WCHAR*, UnicodeArchivePanelMemberSinkV1,
 static BOOL WINAPI ListPanelOrLegacy(const char*, CSalamanderDirectoryAbstract*,
                                      UnicodeArchivePanelMemberSinkV1, void*, BOOL*,
                                      CPluginDataInterfaceAbstract**)
+{
+    return TRUE;
+}
+
+static BOOL WINAPI SelectWidePanel(const WCHAR*, UnicodeArchivePanelMemberSinkV1,
+                                   void*, BOOL*, CPluginDataInterfaceAbstract**)
+{
+    return TRUE;
+}
+
+static BOOL WINAPI CreateArchive(CSalamanderForOperationsAbstract*, const WCHAR*, HANDLE, const WCHAR*)
+{
+    return TRUE;
+}
+
+static BOOL WINAPI DeleteArchiveMembers(CSalamanderForOperationsAbstract*, const WCHAR*,
+                                        CPluginDataInterfaceAbstract*, const UnicodeArchiveMemberV1*,
+                                        DWORD, const DWORD*, DWORD)
 {
     return TRUE;
 }
@@ -105,8 +129,23 @@ static BOOL WINAPI QueryArchiveExtraction(DWORD version, DWORD capacity, Unicode
     return FillArchiveQuery(version, capacity, table, {static_cast<DWORD>(sizeof(*table)), 1, ExtractArchive});
 }
 
+static BOOL WINAPI QueryArchiveCreation(DWORD version, DWORD capacity, UnicodeArchiveCreationV1* table)
+{
+    return FillArchiveQuery(version, capacity, table, {static_cast<DWORD>(sizeof(*table)), 1, CreateArchive});
+}
+
+static BOOL WINAPI QueryArchiveDeletion(DWORD version, DWORD capacity, UnicodeArchiveDeletionV1* table)
+{
+    return FillArchiveQuery(version, capacity, table, {static_cast<DWORD>(sizeof(*table)), 1, DeleteArchiveMembers});
+}
+
 static BOOL WINAPI QueryArchivePanel(DWORD version, DWORD capacity, UnicodeArchivePanelListingV1* table)
 {
+    if (version == 3)
+    {
+        return FillArchiveQuery(version, capacity, reinterpret_cast<UnicodeArchivePanelListingV3*>(table),
+                                {static_cast<DWORD>(sizeof(UnicodeArchivePanelListingV3)), 3, SelectWidePanel});
+    }
     if (version == 2)
     {
         return FillArchiveQuery(version, capacity, reinterpret_cast<UnicodeArchivePanelListingV2*>(table),
@@ -157,6 +196,12 @@ static bool UnicodeArchiveTablesNegotiateIndependently()
         QueryArchivePanel, 1, &UnicodeArchivePanelListingV1::ListPanelW, ListPanel));
     ok &= report("panel V2", ArchiveNegotiationRejectsIncompleteTables(NegotiateUnicodeArchivePanelListingV2,
         QueryArchivePanel, 2, &UnicodeArchivePanelListingV2::ListPanelOrLegacy, ListPanelOrLegacy));
+    ok &= report("panel V3", ArchiveNegotiationRejectsIncompleteTables(NegotiateUnicodeArchivePanelListingV3,
+        QueryArchivePanel, 3, &UnicodeArchivePanelListingV3::ListPanelIfRequiredW, SelectWidePanel));
+    ok &= report("create V1", ArchiveNegotiationRejectsIncompleteTables(NegotiateUnicodeArchiveCreationV1,
+        QueryArchiveCreation, 1, &UnicodeArchiveCreationV1::CreateArchiveW, CreateArchive));
+    ok &= report("delete V1", ArchiveNegotiationRejectsIncompleteTables(NegotiateUnicodeArchiveDeletionV1,
+        QueryArchiveDeletion, 1, &UnicodeArchiveDeletionV1::DeleteMembersW, DeleteArchiveMembers));
     return ok;
 }
 
@@ -311,7 +356,7 @@ int main()
         std::fputs("FAIL: Unicode archive SDK accepted a malformed table or retained an old callback\n", stderr);
         return 14;
     }
-    std::puts("PASS: optional Unicode archive listing, panel V1/V2 and extraction table contracts");
+    std::puts("PASS: optional Unicode archive listing, panel V1/V2/V3, extraction, creation and deletion table contracts");
     if (!Zip64MemberFields_RelocatesTheResolvedHeaderOffset() ||
         !Zip64MemberFields_ReadsOnlyFieldsMarkedInTheCentralHeader() ||
         !Zip64MemberFields_WhenARequiredFieldIsMissing_LeavesTheInputIntact() ||

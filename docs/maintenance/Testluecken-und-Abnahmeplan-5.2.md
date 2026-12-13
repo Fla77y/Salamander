@@ -78,7 +78,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 
 ### [ ] UP-02 – Unicode-Plugin-/SDK-Grenzen (**P0**, BLOCKIERT/TEILBELEGT)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [UP-02](abnahme-details/UP-02.md#up-02).
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [UP-02](abnahme-details/UP-02.md#up-02). Nativer Archiv-SDK-Vertrag einschließlich Panel V3, Create und Delete x64/Win32 GREEN. Gemischte Host-/SPL-Binärmatrix offen.
 
 <a id="up-03"></a>
 
