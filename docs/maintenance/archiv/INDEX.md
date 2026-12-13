@@ -237,3 +237,7 @@ Ausgangs-HEAD `9767ef61cabfd5de5060090af2e6ce728ead01d4` auf `bugfix/v5.2`.
 ## 13.12.2026 – UP-01-Nachweisrotation beim UP-03-ZIP-Test
 
 Ausgangs-HEAD `409cfc2e15d05bbba76ebf4b3edc99aad589e7b1`. [Byteidentisches Originaljournal](2026-12-13-409cfc2e/Entwicklungsjournal.md), Originalpfad `docs/maintenance/Entwicklungsjournal.md`, Git-Blob `a582a3e52dd68efea992fb9a1aba5fa9fa51fea8`. Der ältere Inventarnachweis UP-01 wurde über seinen Originalanker erschlossen. Beim Folgeauftrag ebenso den bereits identisch enthaltenen ersten PE-Exportnachweis UP-02 und den gezielten PE-Quellvertrags-Gegenlauf verlinkt. Beim Abbruchfall zusätzlich den bereits in diesem Blob identisch enthaltenen nativen Archiv-SDK-Gegenlauf verlinkt. Die aktuelle Modulmatrix und die offenen Verträge verbleiben an ihren führenden Stellen.
+
+## 13.12.2026 – ZIP-Langzielnachweis beim Kollisionslauf rotiert
+
+Ausgangs-HEAD `858b2400085f698c84917d91155a9adb30007483`, Originalpfad `docs/maintenance/Entwicklungsjournal.md`, Git-Blob `5baa37c95670498b4a2a26a6d47138ce3ba9ec03`. Der Langzielnachweis bleibt unverändert im [Originaljournal](2026-12-13-858b2400/Entwicklungsjournal.md#nachweis-2026-12-13-up-03-zip-create-langziel) und trägt den ursprünglichen Anker. Der Langquellnachweis aus demselben Blob bleibt ebenso [unter seinem Originalanker](2026-12-13-858b2400/Entwicklungsjournal.md#nachweis-2026-12-13-up-03-zip-create-langquelle) auffindbar.

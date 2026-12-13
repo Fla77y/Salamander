@@ -424,7 +424,7 @@ public static class ZipHostDialogs
                 Control(dlg, 512, pid, "Button") != IntPtr.Zero &&
                 Text(subject).Contains(member, StringComparison.Ordinal);
         }
-        if (phase == "Options" || phase == "OptionsCancel")
+        if (phase == "Options" || phase == "OptionsCancel" || phase == "OptionsObserve")
         {
             var name = Control(dlg, 101, pid, "Static");
             return name != IntPtr.Zero && SamePath(Text(name), archive) &&
@@ -449,6 +449,13 @@ public static class ZipHostDialogs
                 SamePath(Text(oldName), archive + "\\" + member) && SamePath(Text(newName), disk) &&
                 Control(dlg, 185, pid, "Button") != IntPtr.Zero &&
                 Control(dlg, 173, pid, "Button") != IntPtr.Zero;
+        }
+        if (phase == "CreateCollision")
+        {
+            // Debug SalMessageBox decorates the same resource caption.
+            string title = ArchiveWindowCaption(dlg);
+            return (title == "Pack" || title == "[#] Pack [#]") &&
+                Control(dlg, 1, pid, "Button") != IntPtr.Zero && HasPrompt(dlg, pid, "(183)", "");
         }
         if (phase == "Delete")
             return Caption(dlg) == "Confirm Delete" && Control(dlg, 7, pid, "Button") != IntPtr.Zero &&
@@ -493,7 +500,7 @@ public static class ZipHostDialogs
             if (Number(move, 0x00F0, 0) != 0) throw new InvalidOperationException("Pack move option is checked.");
             SetText(Control(found, 210, pid, "ComboBox"), archive);
         }
-        else if (phase == "Options" || phase == "OptionsCancel")
+        else if (phase == "Options" || phase == "OptionsCancel" || phase == "OptionsObserve")
         {
             // OnOK reads these exact checkbox states. Do not save preferences.
             foreach (int check in new[] {102,104,106,110})
@@ -502,9 +509,10 @@ public static class ZipHostDialogs
                 if (Number(control, 0x00F0, 0) != 0)
                     throw new InvalidOperationException("Unexpected ZIP extended option; refusing to change archive type.");
             }
+            if (phase == "OptionsObserve") return true;
             if (phase == "OptionsCancel") id = 2; // IDCANCEL on the verified options dialog.
         }
-        else id = 6; // Add/Yes only; never Overwrite whole archive or All.
+        else if (phase != "CreateCollision") id = 6; // Add/Yes only; never Overwrite whole archive or All.
         var button = Control(found, id, pid, "Button");
         if (!MutationMatch(found, main, pid, phase, archive, member, disk) ||
             button == IntPtr.Zero || !IsWindowEnabled(button) || !IsWindowVisible(button) ||

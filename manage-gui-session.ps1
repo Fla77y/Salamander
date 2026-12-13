@@ -32,7 +32,7 @@ $sessionRepo = $PSScriptRoot
 $sessionDriverRelative = 'tools/release/tests/Test-SalamanderGui-LongPaths.ps1'
 $sessionDriver = Join-Path $sessionRepo $sessionDriverRelative
 $sessionDriverRoot = Split-Path -Parent $sessionDriver
-$sessionExpectedBlob = '750c156af06a752f34f2945946b4bff6b7f683a8'
+$sessionExpectedBlob = 'a53b26543ccb2a13eb9bc46e7e2b5df1f8b97a29'
 
 function Replace-SessionLiteral([string]$Text,[string]$Old,[string]$New) {
     # Get-SessionDriver normalizes the source to LF. Multiline literals in
@@ -442,7 +442,7 @@ $sessionSingles=[ordered]@{
     '--test-gui-max-path'='MaximumPathOnly'
     '--test-gui'=''
 }
-$sessionGroups=@('--test-gui-unicode-open','--test-gui-zip-host','--test-gui-zip-mutation','--test-gui-zip-unicode-delete','--test-gui-zip-unicode-create','--test-gui-zip-unicode-create-long-target','--test-gui-zip-unicode-create-long-source','--test-gui-zip-unicode-create-cancel','--test-gui-7zip-host','--test-gui-7zip-resolved-recovery','--test-gui-renamer','--test-recycle-restore')
+$sessionGroups=@('--test-gui-unicode-open','--test-gui-zip-host','--test-gui-zip-mutation','--test-gui-zip-unicode-delete','--test-gui-zip-unicode-create','--test-gui-zip-unicode-create-long-target','--test-gui-zip-unicode-create-long-source','--test-gui-zip-unicode-create-cancel','--test-gui-zip-unicode-create-collision','--test-gui-7zip-host','--test-gui-7zip-resolved-recovery','--test-gui-renamer','--test-recycle-restore')
 $sessionBlocked=[ordered]@{
     '--test-gui-archive-recovery'='Dedicated recovery startup mode must run in a separate process; use manage.cmd --test-gui-archive-recovery'
     '--test-gui-large-unicode-copy'='Instrumented copy startup and independent checkpoints'
@@ -727,7 +727,7 @@ if ($sessionSet.Contains('--check')) {
     $renamer=@(Get-ValidatedCases RenamerHostCase)
     $seven=@(Get-ValidatedCases SevenZipHostCase)
     $zip=@(Get-ValidatedCases ZipHostMutation)
-    if ($renamer.Count -ne 124 -or $seven.Count -ne 25 -or $zip.Count -ne 9) { throw 'Pinned GUI matrix count mismatch.' }
+    if ($renamer.Count -ne 124 -or $seven.Count -ne 25 -or $zip.Count -ne 10) { throw 'Pinned GUI matrix count mismatch.' }
     Write-Host "PASS: adapter parses; Renamer=$($renamer.Count), 7-Zip=$($seven.Count), ZIP mutations=$($zip.Count)"
     # Exercise the actual public plan path, not a copy of the selection logic.
     # -and and -or have equal precedence in PowerShell; both explicit flags
@@ -782,14 +782,16 @@ foreach ($mode in $sessionModes) {
     }
     if ($sessionSet.Contains('--test-gui-zip-mutation') -or $sessionSet.Contains('--test-gui-zip-unicode-delete') -or
         $sessionSet.Contains('--test-gui-zip-unicode-create') -or $sessionSet.Contains('--test-gui-zip-unicode-create-long-target') -or
-        $sessionSet.Contains('--test-gui-zip-unicode-create-long-source') -or $sessionSet.Contains('--test-gui-zip-unicode-create-cancel')) {
+        $sessionSet.Contains('--test-gui-zip-unicode-create-long-source') -or $sessionSet.Contains('--test-gui-zip-unicode-create-cancel') -or
+        $sessionSet.Contains('--test-gui-zip-unicode-create-collision')) {
         foreach ($case in @(Get-ValidatedCases ZipHostMutation)) {
             if ($sessionSet.Contains('--test-gui-zip-mutation') -or
                 ($case -ceq 'UnicodeDelete' -and $sessionSet.Contains('--test-gui-zip-unicode-delete')) -or
                 ($case -ceq 'UnicodeCreate' -and $sessionSet.Contains('--test-gui-zip-unicode-create')) -or
                 ($case -ceq 'UnicodeCreateLongTarget' -and $sessionSet.Contains('--test-gui-zip-unicode-create-long-target')) -or
                 ($case -ceq 'UnicodeCreateLongSource' -and $sessionSet.Contains('--test-gui-zip-unicode-create-long-source')) -or
-                ($case -ceq 'UnicodeCreateCancel' -and $sessionSet.Contains('--test-gui-zip-unicode-create-cancel'))) {
+                ($case -ceq 'UnicodeCreateCancel' -and $sessionSet.Contains('--test-gui-zip-unicode-create-cancel')) -or
+                ($case -ceq 'UnicodeCreateCollision' -and $sessionSet.Contains('--test-gui-zip-unicode-create-collision'))) {
                 Add-SessionCase $mode "$mode ZIP $case" @{ZipHostEncryption='None';ZipHostMutation=$case}
             }
         }

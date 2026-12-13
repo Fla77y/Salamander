@@ -4,7 +4,7 @@
 # Independent ASCII short-path ZIP write scenarios, using the existing GUI driver.
 function Initialize-ZipHostMutation {
     if ($ZipHostMutation -ceq 'UnicodeDelete') { return (Initialize-ZipHostWideFixture) }
-    if ($ZipHostMutation -in @('UnicodeCreate','UnicodeCreateLongTarget','UnicodeCreateLongSource','UnicodeCreateCancel')) {
+    if ($ZipHostMutation -in @('UnicodeCreate','UnicodeCreateLongTarget','UnicodeCreateLongSource','UnicodeCreateCancel','UnicodeCreateCollision')) {
         return (Initialize-ZipHostWideCreate -PathCase $ZipHostMutation)
     }
     if ($root -match '[^\x20-\x7e]' -or $root.Length -ge 200) {
@@ -87,7 +87,7 @@ function Get-ZipMutationObservationHash([string]$Path) {
 function Test-ZipHostMutation {
     param([Parameter(Mandatory)]$Fixture)
     if ($ZipHostMutation -ceq 'UnicodeDelete') { Test-ZipHostWideDeletion -Fixture $Fixture; return }
-    if ($ZipHostMutation -in @('UnicodeCreate','UnicodeCreateLongTarget','UnicodeCreateLongSource','UnicodeCreateCancel')) {
+    if ($ZipHostMutation -in @('UnicodeCreate','UnicodeCreateLongTarget','UnicodeCreateLongSource','UnicodeCreateCancel','UnicodeCreateCollision')) {
         Test-ZipHostWideCreate -Fixture $Fixture
         return
     }
@@ -227,7 +227,7 @@ function Test-ZipHostWideDeletion {
 # Independent disk-to-ZIP W creation contract. Existing mutation scenarios
 # retain their original fixtures, paths, dialog checks and assertions.
 function Initialize-ZipHostWideCreate {
-    param([Parameter(Mandatory)][ValidateSet('UnicodeCreate','UnicodeCreateLongTarget','UnicodeCreateLongSource','UnicodeCreateCancel')][string]$PathCase)
+    param([Parameter(Mandatory)][ValidateSet('UnicodeCreate','UnicodeCreateLongTarget','UnicodeCreateLongSource','UnicodeCreateCancel','UnicodeCreateCollision')][string]$PathCase)
     if ($root -match '[^\x20-\x7e]' -or $root.Length -ge 200) { throw 'ZIP UnicodeCreate requires a short ASCII fixture root.' }
     $module = Join-Path (Split-Path -Parent $SalamanderExe) 'plugins\zip\zip.spl'
     if (-not (Test-Path -LiteralPath $module -PathType Leaf)) { throw "Missing built ZIP plugin: $module" }
@@ -255,8 +255,22 @@ function Initialize-ZipHostWideCreate {
     [IO.File]::WriteAllText($disk, ('UNICODE-ZIP-CREATE-0123456789' * 4096), [Text.Encoding]::ASCII)
     [IO.File]::WriteAllText($control, 'unselected source control', [Text.Encoding]::ASCII)
     Assert-True (-not [IO.File]::Exists($archive)) 'Fresh UnicodeCreate archive target'
+    $collisionSeed = $null
+    $collisionHash = $null
+    if ($PathCase -eq 'UnicodeCreateCollision') {
+        $collisionSeed = Join-Path $root 'collision-seed.zip'
+        $seedArchive = [IO.Compression.ZipFile]::Open($collisionSeed, [IO.Compression.ZipArchiveMode]::Create)
+        try {
+            $entry = $seedArchive.CreateEntry('keep.txt').Open()
+            try { $entry.WriteByte(42) }
+            finally { $entry.Dispose() }
+        }
+        finally { $seedArchive.Dispose() }
+        $collisionHash = (Get-FileHash -LiteralPath $collisionSeed -Algorithm SHA256).Hash
+    }
     [pscustomobject]@{
         Archive = $archive; Member = $member; Disk = $disk; Control = $control; SourcePanel = $sourcePanel
+        CollisionSeed = $collisionSeed; CollisionHash = $collisionHash
         Plugin = [IO.Path]::GetFullPath($module)
         PayloadHash = (Get-FileHash -LiteralPath $disk -Algorithm SHA256).Hash
         ControlHash = (Get-FileHash -LiteralPath $control -Algorithm SHA256).Hash
@@ -286,6 +300,7 @@ function Test-ZipHostWideCreate {
     Assert-True (@([IO.Directory]::EnumerateFileSystemEntries($archiveParent)).Count -eq 0) 'Fresh empty UnicodeCreate destination'
     Assert-True ((Get-FileHash -LiteralPath $Fixture.Disk -Algorithm SHA256).Hash -ceq $Fixture.PayloadHash) 'Original Unicode source unchanged before pack'
     $cancel = $ZipHostMutation -ceq 'UnicodeCreateCancel'
+    $collision = $ZipHostMutation -ceq 'UnicodeCreateCollision'
     $optionsPhase = if ($cancel) { 'OptionsCancel' } else { 'Options' }
     [ZipHostDialogs]::PostPack($mainWindowHandle, [uint32]$process.Id)
     try {
@@ -293,15 +308,28 @@ function Test-ZipHostWideCreate {
             if ($process.HasExited) { throw 'Host exited before UnicodeCreate Pack dialog.' }
             [ZipHostDialogs]::TryMutation($mainWindowHandle, [uint32]$process.Id, 'Pack', $Fixture.Archive, $Fixture.Member, $Fixture.Disk)
         } 'verified UnicodeCreate Pack dialog with exact member and ZIP destination'
+        if ($collision) {
+            Wait-Until {
+                if ($process.HasExited) { throw 'Host exited before observing the ZIP options.' }
+                [ZipHostDialogs]::TryMutation($mainWindowHandle, [uint32]$process.Id, 'OptionsObserve', $Fixture.Archive, $Fixture.Member, $Fixture.Disk)
+            } 'verified ZIP options before introducing the competing target'
+            [IO.File]::Copy($Fixture.CollisionSeed, $Fixture.Archive, $false)
+        }
         Wait-Until {
             if ($process.HasExited) { throw 'Host exited before UnicodeCreate ZIP options.' }
             [ZipHostDialogs]::TryMutation($mainWindowHandle, [uint32]$process.Id, $optionsPhase, $Fixture.Archive, $Fixture.Member, $Fixture.Disk)
         } "verified UnicodeCreate ZIP $optionsPhase dialog"
-        if ($cancel) {
+        if ($collision) {
             Wait-Until {
-                if ($process.HasExited) { throw 'Host exited after cancelling UnicodeCreate.' }
+                if ($process.HasExited) { throw 'Host exited before reporting the target collision.' }
+                [ZipHostDialogs]::TryMutation($mainWindowHandle, [uint32]$process.Id, 'CreateCollision', $Fixture.Archive, $Fixture.Member, $Fixture.Disk)
+            } 'verified Pack dialog reported ERROR_ALREADY_EXISTS'
+        }
+        if ($cancel -or $collision) {
+            Wait-Until {
+                if ($process.HasExited) { throw 'Host exited after refusing UnicodeCreate.' }
                 [SalamanderGuiNative]::IsWindowEnabled($mainWindowHandle) -and -not (Get-TestDialog)
-            } 'UnicodeCreate options closed after cancellation'
+            } 'UnicodeCreate modal sequence closed without publication'
         } else {
             Wait-Until {
                 if ($process.HasExited) { throw 'Host exited during UnicodeCreate.' }
@@ -322,6 +350,16 @@ function Test-ZipHostWideCreate {
     Assert-True (@($process.Modules | Where-Object {
         [string]::Equals($_.FileName, $Fixture.Plugin, [StringComparison]::OrdinalIgnoreCase)
     }).Count -eq 1) 'Exact built ZIP SPL loaded for UnicodeCreate'
+    if ($collision) {
+        $entries = @([IO.Directory]::EnumerateFileSystemEntries($archiveParent))
+        Assert-True ($entries.Count -eq 1 -and [string]::Equals($entries[0], $Fixture.Archive, $ordinal)) 'Only the competing archive exists at the exact W destination'
+        Assert-True ((Get-FileHash -LiteralPath $Fixture.Archive -Algorithm SHA256).Hash -ceq $Fixture.CollisionHash) 'Competing ZIP archive SHA-256 unchanged'
+        $null = Invoke-ZipHostFixtureTool -Arguments @('t','-bd',$Fixture.Archive) -Directory $root
+        Assert-True ((Get-FileHash -LiteralPath $Fixture.Disk -Algorithm SHA256).Hash -ceq $Fixture.PayloadHash) 'UnicodeCreate collision preserved source bytes'
+        Assert-True ((Get-FileHash -LiteralPath $Fixture.Control -Algorithm SHA256).Hash -ceq $Fixture.ControlHash) 'UnicodeCreate collision preserved control bytes'
+        Write-Host "PASS: real ZIP UnicodeCreateCollision preserved the competing archive at the $($Fixture.Archive.Length)-unit target."
+        return
+    }
     if ($cancel) {
         Assert-True (@([IO.Directory]::EnumerateFileSystemEntries($archiveParent)).Count -eq 0) 'Cancelled UnicodeCreate left no target or staging file'
         Assert-True ((Get-FileHash -LiteralPath $Fixture.Disk -Algorithm SHA256).Hash -ceq $Fixture.PayloadHash) 'Cancelled UnicodeCreate preserved source bytes'
