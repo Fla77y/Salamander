@@ -10,6 +10,7 @@
 
 #### Arbeitsstand und nächste Abnahme (09.12.2026)
 
+- **13.12.** Delta ea75b869 einschließlich Win32-SFX GREEN, MSB4175 nicht reproduziert; erwartungsgemäß kein wiederverwendbarer Paket-Buildrecord. [Nachweis](../Entwicklungsjournal.md#nachweis-2026-12-13-delta-sfx-green) Nächster realer Herkunfts-/Paketgegenlauf `manage.cmd --build --setup`.
 - **Belegt / implementiert:** 08.12. Provenienz-/Hash-Fixtures auf 57924d7a PASS; reale Paketpipeline auf 91f2ca32 und erneute ZIP-SFX-Probe d5939526 wegen MSB4175 abgebrochen, kein Push-Workflow auf 735db920 dokumentiert. 09.12. Delta-Build x64 inklusive ZIP-SFX wieder GREEN, kein vollständiger Paketgegenlauf. [Maßgeblicher Nachweis](https://github.com/Fla77y/Salamander/blob/5bd95fa85b9c4891dfa3c316482a379ba3c6cf8e/docs/maintenance/abnahme-details/BUILD-02.md?plain=1#L23).
 - **Offen / nächster fachlicher Schritt:** Finale CI-Matrix und tatsächliche Paket-/Setup-Ausführung auf identischem SHA mit Herkunftsnachweis und Run-IDs; älteren Buildfehler nicht ohne erneute konkrete Reproduktion als aktuellen Defekt behandeln. [Ergänzende Fachquelle](../audit-details/AUD-PKG-0002.md).
 - Status und Priorität führt allein der [Abnahmeplan](../Testluecken-und-Abnahmeplan-5.2.md#build-02); kein neuer Lauf, keine Schließung. Datierte ältere Aussagen unten nur historisch verwenden; vor Bearbeitung HEAD und verlinkte Originalbelege abgleichen. Aktuelle projektweite Reihenfolge: [Übergabe](../Arbeitsstand-und-Uebergabe.md).

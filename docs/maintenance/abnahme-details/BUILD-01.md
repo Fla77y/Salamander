@@ -10,6 +10,7 @@
 
 #### Arbeitsstand und nächste Abnahme (09.12.2026)
 
+- **13.12.** Delta Debug/Release x64 und 24 Win32-SFX-Projektaufrufe/elf Sprachpakete auf ea75b869 GREEN, MSB4175 nicht reproduziert. [Nachweis](../Entwicklungsjournal.md#nachweis-2026-12-13-delta-sfx-green) Kein vollständiger Win32-Solution-/Clean-Build.
 - **Belegt / implementiert:** 09.12. ecf8be78 Delta Debug/Release x64 GREEN, Exit 0 später bestätigt; RC2-Paketbuild historisch. Einzelne Win32-Projekte sind keine vollständige Solution. PR #14 wurde bereits integriert (siehe Meilenstein M1); frühere Nicht-Merge-Aussage im Vertragszitat ist überholt. [Maßgeblicher Nachweis](https://github.com/Fla77y/Salamander/blob/5bd95fa85b9c4891dfa3c316482a379ba3c6cf8e/docs/maintenance/abnahme-details/BUILD-01.md?plain=1#L24).
 - **Offen / nächster fachlicher Schritt:** Vollständiger Clean-/Vierfachbuild auf demselben finalen SHA mit allen Projekten, Warnungs-/Binärinventar und Logs; kein Delta als Clean-Nachweis. [Ergänzende Fachquelle](BUILD-02.md#build-02).
 - Status und Priorität führt allein der [Abnahmeplan](../Testluecken-und-Abnahmeplan-5.2.md#build-01); kein neuer Lauf, keine Schließung. Datierte ältere Aussagen unten nur historisch verwenden; vor Bearbeitung HEAD und verlinkte Originalbelege abgleichen. Aktuelle projektweite Reihenfolge: [Übergabe](../Arbeitsstand-und-Uebergabe.md).

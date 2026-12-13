@@ -10,6 +10,7 @@
 
 #### Arbeitsstand und nächste Abnahme (09.12.2026)
 
+- **13.12.** SFX-Payload (Win32-Converter, elf Version-5-Sprachpakete) und identische UnRAR-DLL samt Lizenz in beiden x64-Buildvarianten auf ea75b869 GREEN. [Nachweis](../Entwicklungsjournal.md#nachweis-2026-12-13-delta-sfx-green) Delta ohne Paket-Buildrecord, noch kein neues Archiv/Setup.
 - **Belegt / implementiert:** 08.12. reale Portable-Pakete auf 6c296a74 mit je 33 SPLs/40 Sidecars PASS; 57924d7a synthetischer Provenienz-/Hash-Nachweis. Frühere Aussage »Paketphase nie erreicht« gilt nicht für spätere Teilnachweise. [Maßgeblicher Nachweis](https://github.com/Fla77y/Salamander/blob/5bd95fa85b9c4891dfa3c316482a379ba3c6cf8e/docs/maintenance/abnahme-details/PKG-01.md?plain=1#L30).
 - **Offen / nächster fachlicher Schritt:** Reale finale Paket-/Installer-/VM-Abnahme mit unabhängiger Positivliste, Modulhashes und Herkunft; 09.12. Delta-Build kein Paketnachweis. [Ergänzende Fachquelle](PKG-02.md#pkg-02).
 - Status und Priorität führt allein der [Abnahmeplan](../Testluecken-und-Abnahmeplan-5.2.md#pkg-01); kein neuer Lauf, keine Schließung. Datierte ältere Aussagen unten nur historisch verwenden; vor Bearbeitung HEAD und verlinkte Originalbelege abgleichen. Aktuelle projektweite Reihenfolge: [Übergabe](../Arbeitsstand-und-Uebergabe.md).

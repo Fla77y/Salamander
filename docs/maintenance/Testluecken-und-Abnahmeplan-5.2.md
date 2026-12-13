@@ -116,13 +116,13 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 
 ### [ ] BUILD-01 – Komplette Vierfach-Buildmatrix (**P0**, TEILBELEGT)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [BUILD-01](abnahme-details/BUILD-01.md#build-01).
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [BUILD-01](abnahme-details/BUILD-01.md#build-01). Delta Debug/Release x64 und 24 Win32-SFX-Projektaufrufe/elf Sprachpakete auf ea75b869 GREEN; Clean-/Vierfachmatrix offen. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-13-delta-sfx-green)
 
 <a id="build-02"></a>
 
 ### [ ] BUILD-02 – CI-Gates und reproduzierbare Artefakte (**P1**, OFFEN)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [BUILD-02](abnahme-details/BUILD-02.md#build-02).
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [BUILD-02](abnahme-details/BUILD-02.md#build-02). MSB4175 im Delta-Gegenlauf ea75b869 nicht reproduziert; kein wiederverwendbarer Full-Buildrecord, reale Paketprovenienz/CI offen. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-13-delta-sfx-green)
 
 ## 6. A4 – manage.cmd und Teststeuerung
 
@@ -130,7 +130,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 
 ### [ ] MGMT-01 – Gesamter Update-/Build-/Test-/Setup-Ablauf (**P1**, OFFEN)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [MGMT-01](abnahme-details/MGMT-01.md#mgmt-01).
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [MGMT-01](abnahme-details/MGMT-01.md#mgmt-01). Regulärer Delta-Build ea75b869 GREEN; Rebuild/Setup als nächster Teilnachweis, Gesamtablauf offen. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-13-delta-sfx-green)
 
 <a id="mgmt-02"></a>
 
@@ -150,7 +150,7 @@ eine kürzere Fixture erfüllt den Grenzfall **nicht**.
 
 ### [ ] PKG-01 – Vollständiges und byteidentisches Plugin-Paket (**P0**, TEILBELEGT)
 
-**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [PKG-01](abnahme-details/PKG-01.md#pkg-01).
+**Verbindlicher Abnahmevertrag, Fälle und Nachweise:** [PKG-01](abnahme-details/PKG-01.md#pkg-01). SFX- und UnRAR-Payload in beiden Buildvarianten auf ea75b869 GREEN; keine neuen fertigen Archive/Installer. [Nachweis](Entwicklungsjournal.md#nachweis-2026-12-13-delta-sfx-green)
 
 <a id="pkg-02"></a>
 

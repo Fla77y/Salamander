@@ -8,6 +8,7 @@
 
 ### Arbeitsstand und Restrisiko (09.12.2026)
 
+- **13.12.** Delta-Gegenlauf ea75b869 einschließlich Win32-SFX GREEN, MSB4175 nicht reproduziert; kein Full-Buildrecord und keine reale Paketphase. [Nachweis](../Entwicklungsjournal.md#nachweis-2026-12-13-delta-sfx-green) Reale Herkunfts-/Hashpublikation bleibt bis zum Rebuild/Setup-Gegenlauf offen.
 - **Belegt / implementiert:** 57924d7a: inkonsistente zweite Prüfsummenabfrage RED→GREEN; gemeinsame geprüfte Hashliste in inertem Inventar mit/ohne Installer PASS; Alt-Setup-Auswahl korrigiert. [Maßgeblicher Beleg](https://github.com/Fla77y/Salamander/blob/5bd95fa85b9c4891dfa3c316482a379ba3c6cf8e/docs/maintenance/audit-details/AUD-PKG-0003.md?plain=1#L11).
 - **Offen / nächster fachlicher Schritt:** Reale Paket-/SkipInstaller-Ausgabe mit altem Setup und Abbruchfall prüfen, exakte tatsächlich erzeugte Dateiliste; fremde Altdateien nicht löschen. [Abnahmevertrag PKG-01](../abnahme-details/PKG-01.md#pkg-01).
 - Führender Rang/Zustand: [Auditindex](../Code-Audit-und-Massnahmenkatalog-5.2.md#aud-pkg-0003); keine Statusaufwertung. Historische Befund-/Aufwandstexte unten beschreiben ihren jeweiligen Quellstand, nicht zwingend einen heutigen Defekt. Vor Produktarbeit HEAD und jüngere Belege abgleichen; projektweite Reihenfolge gemäß [Übergabe](../Arbeitsstand-und-Uebergabe.md).

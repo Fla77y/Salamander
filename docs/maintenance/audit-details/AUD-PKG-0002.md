@@ -8,6 +8,7 @@
 
 ### Arbeitsstand und Restrisiko (09.12.2026)
 
+- **13.12.** Delta-Gegenlauf ea75b869 einschließlich Win32-SFX GREEN, MSB4175 nicht reproduziert; kein Full-Buildrecord und keine reale Paketphase. [Nachweis](../Entwicklungsjournal.md#nachweis-2026-12-13-delta-sfx-green) Reale Herkunfts-/Hashpublikation bleibt bis zum Rebuild/Setup-Gegenlauf offen.
 - **Belegt / implementiert:** 6c296a74 realer Rebuild und SkipBuild-Paketgegenlauf (242 Hashes, beide Archive) PASS; 49fcba1f synthetische Herkunfts-/Artefaktbindung, 57924d7a gemeinsame Hashpublikation PASS. Reale Paketphase 91f2ca32/d5939526 wegen MSB4175 offen; 09.12. Delta x64 inklusive ZIP-SFX GREEN, kein Paketnachweis. [Maßgeblicher Beleg](https://github.com/Fla77y/Salamander/blob/5bd95fa85b9c4891dfa3c316482a379ba3c6cf8e/docs/maintenance/audit-details/AUD-PKG-0002.md?plain=1#L17).
 - **Offen / nächster fachlicher Schritt:** Reale Herkunftsprüfung mit vollständigem aktuellem Paket, spätere Dateiveränderungen und öffentliche Quellattestierung; keine ältere Build-SHA als heutige Herkunft ausgeben. [Abnahmevertrag BUILD-02](../abnahme-details/BUILD-02.md#build-02).
 - Führender Rang/Zustand: [Auditindex](../Code-Audit-und-Massnahmenkatalog-5.2.md#aud-pkg-0002); keine Statusaufwertung. Historische Befund-/Aufwandstexte unten beschreiben ihren jeweiligen Quellstand, nicht zwingend einen heutigen Defekt. Vor Produktarbeit HEAD und jüngere Belege abgleichen; projektweite Reihenfolge gemäß [Übergabe](../Arbeitsstand-und-Uebergabe.md).
