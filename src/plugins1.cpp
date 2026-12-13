@@ -4431,6 +4431,47 @@ DWORD CPluginData::TryCreateArchiveW(CFilesWindow* panel, const WCHAR* archivePa
     return error;
 }
 
+bool CPluginData::SupportsUnicodeArchiveUpdateW()
+{
+    return SupportCustomPack && InitDLL(MainWindow->HWindow) && PluginIfaceForArchiver.NotEmpty() &&
+        GetProcAddress(DLL, SalamanderSdk::UnicodeArchiveUpdateExportName) != nullptr;
+}
+
+DWORD CPluginData::TryUpdateArchiveW(CFilesWindow* panel, const WCHAR* archivePath, HANDLE source,
+    const WCHAR* memberName, const BY_HANDLE_FILE_INFORMATION& expectedArchive, BOOL overwriteArchive)
+{
+    if (!panel || !archivePath || !*archivePath || source == INVALID_HANDLE_VALUE || !memberName || !*memberName)
+        return ERROR_INVALID_PARAMETER;
+    if (!SupportsUnicodeArchiveUpdateW())
+        return ERROR_NOT_SUPPORTED;
+
+    DWORD error = ERROR_REVISION_MISMATCH;
+    EnterPlugin();
+    try
+    {
+        const auto query = reinterpret_cast<SalamanderSdk::QueryUnicodeArchiveUpdate>(
+            GetProcAddress(DLL, SalamanderSdk::UnicodeArchiveUpdateExportName));
+        SalamanderSdk::UnicodeArchiveUpdateV1 extension{};
+        if (SalamanderSdk::NegotiateUnicodeArchiveUpdateV1(query, extension))
+        {
+            CSalamanderForOperations operations(panel);
+            SetLastError(ERROR_SUCCESS);
+            if (extension.UpdateArchiveW(&operations, archivePath, source, memberName, &expectedArchive, overwriteArchive))
+                error = ERROR_SUCCESS;
+            else
+            {
+                error = GetLastError();
+                if (error == ERROR_SUCCESS)
+                    error = ERROR_GEN_FAILURE;
+            }
+        }
+    }
+    catch (const std::bad_alloc&) { error = ERROR_NOT_ENOUGH_MEMORY; }
+    catch (...) { error = ERROR_INVALID_DATA; }
+    LeavePlugin();
+    return error;
+}
+
 bool CPluginData::SupportsUnicodeArchiveDeletionW() const
 {
     return SupportPanelEdit && DLL &&

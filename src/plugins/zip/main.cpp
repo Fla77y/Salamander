@@ -560,44 +560,9 @@ BOOL WINAPI CreateZipFileW(CSalamanderForOperationsAbstract* operations, const W
     return error == ERROR_SUCCESS;
 }
 
-DWORD DeleteZipMembers(CSalamanderForOperationsAbstract* operations, const WCHAR* path,
-    CPluginDataInterfaceAbstract* panelData, const SalamanderSdk::UnicodeArchiveMemberV1* snapshot,
-    DWORD memberCount, const DWORD* selected, DWORD selectedCount)
+DWORD PublishZipReplacement(CSalamanderForOperationsAbstract* operations, const WCHAR* path,
+    Salamander::ArchiveMutationOriginal& original, Salamander::ArchiveMutationStage& stage, DWORD error)
 {
-    if (!operations || !operations->ProgressGetHWND() || !path || !*path ||
-        !panelData || !snapshot || !memberCount || !selected || !selectedCount)
-        return ERROR_INVALID_PARAMETER;
-    auto* panel = dynamic_cast<CZipWidePanelData*>(panelData);
-    if (!panel)
-        return ERROR_INVALID_DATA;
-    Salamander::ArchiveMutationOriginal original;
-    DWORD error = original.Open(path);
-    if (error != ERROR_SUCCESS)
-        return error;
-    ZipMutationHandle source;
-    error = original.DuplicateForReader(source.Value);
-    if (error != ERROR_SUCCESS)
-        return error;
-    if (!panel->MatchesIdentity(source.Value))
-        return ERROR_INVALID_DATA;
-
-    Salamander::ArchiveMutationStage stage;
-    error = stage.CreateForTarget(path, true);
-    if (error != ERROR_SUCCESS)
-        return error;
-    try
-    {
-        ZipMutationHandle writer;
-        error = stage.DuplicateForWriter(writer.Value);
-        if (error == ERROR_SUCCESS)
-        {
-            CZipList zip;
-            error = zip.RewriteWideDeletion(source.Release(), writer.Value, snapshot, memberCount,
-                                            selected, selectedCount, operations);
-        } // release duplicate reader/writer before any rename
-    }
-    catch (const std::bad_alloc&) { error = ERROR_NOT_ENOUGH_MEMORY; }
-    catch (...) { error = ERROR_INVALID_DATA; }
     if (error != ERROR_SUCCESS)
     {
         const DWORD cleanup = stage.Close();
@@ -637,6 +602,134 @@ DWORD DeleteZipMembers(CSalamanderForOperationsAbstract* operations, const WCHAR
         MessageBoxW(operations->ProgressGetHWND(), message.c_str(), L"ZIP", MB_OK | MB_ICONEXCLAMATION);
     }
     return error;
+}
+
+DWORD UpdateZipFile(CSalamanderForOperationsAbstract* operations, const WCHAR* path,
+    HANDLE source, const WCHAR* member, const BY_HANDLE_FILE_INFORMATION* expectedArchive, BOOL overwrite)
+{
+    if (!operations || !path || !*path || source == INVALID_HANDLE_VALUE ||
+        !member || !*member || !expectedArchive)
+        return ERROR_INVALID_PARAMETER;
+    Salamander::ArchiveMutationOriginal original;
+    DWORD error = original.Open(path);
+    if (error != ERROR_SUCCESS)
+        return error;
+    ZipMutationHandle archive;
+    error = original.DuplicateForReader(archive.Value);
+    if (error != ERROR_SUCCESS)
+        return error;
+    BY_HANDLE_FILE_INFORMATION actual{};
+    if (!GetFileInformationByHandle(archive.Value, &actual))
+        return GetLastError();
+    if (actual.dwVolumeSerialNumber != expectedArchive->dwVolumeSerialNumber ||
+        actual.nFileIndexHigh != expectedArchive->nFileIndexHigh ||
+        actual.nFileIndexLow != expectedArchive->nFileIndexLow ||
+        actual.nFileSizeHigh != expectedArchive->nFileSizeHigh ||
+        actual.nFileSizeLow != expectedArchive->nFileSizeLow ||
+        CompareFileTime(&actual.ftLastWriteTime, &expectedArchive->ftLastWriteTime) != 0)
+        return ERROR_INVALID_DATA;
+
+    CConfiguration configuration = ::Config;
+    CExtendedOptions options;
+    if (configuration.ShowExOptions)
+    {
+        CPackDialog dialog(SalamanderGeneral->GetMainWindowHWND(), nullptr,
+            &configuration, &options, "", overwrite ? PD_NEWARCHIVE : 0, path);
+        if (dialog.Proceed() != IDOK)
+            return ERROR_CANCELLED;
+        ::Config = configuration;
+    }
+    if (options.Action != PA_NORMAL || options.Encrypt)
+        return ERROR_NOT_SUPPORTED;
+
+    operations->OpenProgressDialog(LoadStr(overwrite ? IDS_CREAETARCH : IDS_ADDTOARCHIVE), FALSE, nullptr, FALSE);
+    struct ProgressClose
+    {
+        CSalamanderForOperationsAbstract* Operations;
+        ~ProgressClose() { Operations->CloseProgressDialog(); }
+    } progress{operations};
+    if (!operations->ProgressGetHWND())
+        return ERROR_GEN_FAILURE;
+
+    Salamander::ArchiveMutationStage stage;
+    error = stage.CreateForTarget(path, true);
+    if (error != ERROR_SUCCESS)
+        return error;
+    try
+    {
+        ZipMutationHandle writer;
+        error = stage.DuplicateForWriter(writer.Value);
+        if (error == ERROR_SUCCESS)
+        {
+            if (overwrite)
+            {
+                CloseHandle(archive.Release());
+                error = WriteWideZipMember(source, writer.Value, member,
+                    configuration.Level, configuration.TimeToNewestFile, operations);
+            }
+            else
+            {
+                CZipList zip;
+                error = zip.RewriteWideAddition(archive.Release(), writer.Value, source, member,
+                    configuration.Level, configuration.TimeToNewestFile, operations);
+            }
+        }
+    }
+    catch (const std::bad_alloc&) { error = ERROR_NOT_ENOUGH_MEMORY; }
+    catch (...) { error = ERROR_INVALID_DATA; }
+    return PublishZipReplacement(operations, path, original, stage, error);
+}
+
+BOOL WINAPI UpdateZipFileW(CSalamanderForOperationsAbstract* operations, const WCHAR* path, HANDLE source,
+    const WCHAR* member, const BY_HANDLE_FILE_INFORMATION* expectedArchive, BOOL overwrite)
+{
+    DWORD error;
+    try { error = UpdateZipFile(operations, path, source, member, expectedArchive, overwrite); }
+    catch (const std::bad_alloc&) { error = ERROR_NOT_ENOUGH_MEMORY; }
+    catch (...) { error = ERROR_INVALID_DATA; }
+    SetLastError(error);
+    return error == ERROR_SUCCESS;
+}
+
+DWORD DeleteZipMembers(CSalamanderForOperationsAbstract* operations, const WCHAR* path,
+    CPluginDataInterfaceAbstract* panelData, const SalamanderSdk::UnicodeArchiveMemberV1* snapshot,
+    DWORD memberCount, const DWORD* selected, DWORD selectedCount)
+{
+    if (!operations || !operations->ProgressGetHWND() || !path || !*path ||
+        !panelData || !snapshot || !memberCount || !selected || !selectedCount)
+        return ERROR_INVALID_PARAMETER;
+    auto* panel = dynamic_cast<CZipWidePanelData*>(panelData);
+    if (!panel)
+        return ERROR_INVALID_DATA;
+    Salamander::ArchiveMutationOriginal original;
+    DWORD error = original.Open(path);
+    if (error != ERROR_SUCCESS)
+        return error;
+    ZipMutationHandle source;
+    error = original.DuplicateForReader(source.Value);
+    if (error != ERROR_SUCCESS)
+        return error;
+    if (!panel->MatchesIdentity(source.Value))
+        return ERROR_INVALID_DATA;
+
+    Salamander::ArchiveMutationStage stage;
+    error = stage.CreateForTarget(path, true);
+    if (error != ERROR_SUCCESS)
+        return error;
+    try
+    {
+        ZipMutationHandle writer;
+        error = stage.DuplicateForWriter(writer.Value);
+        if (error == ERROR_SUCCESS)
+        {
+            CZipList zip;
+            error = zip.RewriteWideDeletion(source.Release(), writer.Value, snapshot, memberCount,
+                                            selected, selectedCount, operations);
+        } // release duplicate reader/writer before any rename
+    }
+    catch (const std::bad_alloc&) { error = ERROR_NOT_ENOUGH_MEMORY; }
+    catch (...) { error = ERROR_INVALID_DATA; }
+    return PublishZipReplacement(operations, path, original, stage, error);
 }
 
 BOOL WINAPI DeleteZipMembersW(CSalamanderForOperationsAbstract* operations, const WCHAR* path,
@@ -696,6 +789,16 @@ extern "C" BOOL WINAPI SalamanderPluginQueryUnicodeArchiveCreation(
         capacity < sizeof(SalamanderSdk::UnicodeArchiveCreationV1))
         return FALSE;
     *output = {static_cast<DWORD>(sizeof(*output)), version, CreateZipFileW};
+    return TRUE;
+}
+
+extern "C" BOOL WINAPI SalamanderPluginQueryUnicodeArchiveUpdate(
+    DWORD version, DWORD capacity, SalamanderSdk::UnicodeArchiveUpdateV1* output)
+{
+    if (!output || version != SalamanderSdk::UnicodeArchiveUpdateVersion1 ||
+        capacity < sizeof(SalamanderSdk::UnicodeArchiveUpdateV1))
+        return FALSE;
+    *output = {static_cast<DWORD>(sizeof(*output)), version, UpdateZipFileW};
     return TRUE;
 }
 

@@ -45,6 +45,11 @@ public:
         const SalamanderSdk::UnicodeArchiveMemberV1* snapshot, DWORD memberCount,
         const DWORD* selected, DWORD selectedCount, CSalamanderForOperationsAbstract* operations);
 
+    // Keep the original local records and directory entries byte for byte,
+    // appending one new leaf in an exclusively owned stage.
+    DWORD RewriteWideAddition(HANDLE ownedArchive, HANDLE writer, HANDLE source, const WCHAR* member,
+        int level, bool timeToNewest, CSalamanderForOperationsAbstract* operations);
+
     // Internal preflight. The retained ZipFile owns the source until this
     // object is destroyed; offsets must never be reused with another handle.
     DWORD PrepareWideExtraction(const WCHAR* path, const SalamanderSdk::UnicodeArchiveMemberV1* expected,

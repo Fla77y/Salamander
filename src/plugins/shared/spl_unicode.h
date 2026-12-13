@@ -446,6 +446,38 @@ inline bool NegotiateUnicodeArchiveCreationV1(QueryUnicodeArchiveCreation query,
     return true;
 }
 
+// Updates an already existing ordinary archive, using the identity captured
+// by the host before the user chose Add or Overwrite. All inputs are borrowed.
+// Append must refuse a duplicate member. Overwrite replaces the entire file
+// transactionally. This table never creates an archive at a missing path.
+constexpr DWORD UnicodeArchiveUpdateVersion1 = 1;
+constexpr char UnicodeArchiveUpdateExportName[] = "SalamanderPluginQueryUnicodeArchiveUpdate";
+#pragma pack(push, 4)
+struct UnicodeArchiveUpdateV1
+{
+    DWORD Size;
+    DWORD Version;
+    BOOL (WINAPI* UpdateArchiveW)(CSalamanderForOperationsAbstract*, const WCHAR* archivePath,
+        HANDLE source, const WCHAR* memberName, const BY_HANDLE_FILE_INFORMATION* expectedArchive,
+        BOOL overwriteArchive);
+};
+#pragma pack(pop)
+using QueryUnicodeArchiveUpdate = BOOL (WINAPI*)(DWORD, DWORD, UnicodeArchiveUpdateV1*);
+inline bool NegotiateUnicodeArchiveUpdateV1(QueryUnicodeArchiveUpdate query,
+                                             UnicodeArchiveUpdateV1& output)
+{
+    output = {};
+    if (!query)
+        return false;
+    UnicodeArchiveUpdateV1 candidate{};
+    if (!query(UnicodeArchiveUpdateVersion1, static_cast<DWORD>(sizeof(candidate)), &candidate) ||
+        candidate.Size != sizeof(candidate) || candidate.Version != UnicodeArchiveUpdateVersion1 ||
+        !candidate.UpdateArchiveW)
+        return false;
+    output = candidate;
+    return true;
+}
+
 // Optional W mutation contract, independent of all legacy vtables.
 // The host supplies the complete live panel snapshot and exact selected
 // indices, with the original plugin-owned panel interface. The plugin must

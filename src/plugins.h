@@ -2676,6 +2676,9 @@ public:
 
     DWORD TryCreateArchiveW(CFilesWindow* panel, const WCHAR* archivePath,
         HANDLE source, const WCHAR* memberName);
+    bool SupportsUnicodeArchiveUpdateW();
+    DWORD TryUpdateArchiveW(CFilesWindow* panel, const WCHAR* archivePath, HANDLE source, const WCHAR* memberName,
+        const BY_HANDLE_FILE_INFORMATION& expectedArchive, BOOL overwriteArchive);
     bool SupportsUnicodeArchiveDeletionW() const;
     DWORD TryDeleteArchivePanelRowsW(CSalamanderForOperationsAbstract* operations,
         const CUnicodeArchivePanelTree& tree, std::size_t directory,

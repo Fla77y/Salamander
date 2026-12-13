@@ -33,6 +33,7 @@
 #include "chicon.h"
 #include "common.h"
 #include "list.h"
+#include "add_del.h"
 
 DWORD CZipList::OpenWideArchive(const WCHAR* path)
 {
@@ -550,6 +551,154 @@ DWORD CZipList::RewriteWideDeletion(HANDLE ownedSource, HANDLE writer,
     if (actualSize.QuadPart < 0 || static_cast<QWORD>(actualSize.QuadPart) != written)
         return ERROR_WRITE_FAULT;
     return progress(operations, 0) ? ERROR_SUCCESS : ERROR_CANCELLED;
+}
+
+DWORD CZipList::RewriteWideAddition(HANDLE ownedArchive, HANDLE writer, HANDLE source,
+    const WCHAR* member, int level, bool timeToNewest, CSalamanderForOperationsAbstract* operations)
+{
+    const DWORD opened = AdoptWideArchive(ownedArchive);
+    if (opened != ERROR_SUCCESS)
+        return opened;
+    if (!operations || writer == INVALID_HANDLE_VALUE || source == INVALID_HANDLE_VALUE || !member || !*member)
+        return ERROR_INVALID_PARAMETER;
+    const auto memberCount = static_cast<DWORD>(CentralEntryCount);
+    CEOCentrDirRecord end = EOCentrDir._EOCentrDirRecord;
+    if (Zip64 || ExtraBytes || MultiVol || end.DiskNum || end.StartDisk ||
+        memberCount >= 0xfffeu || ZipFile->Size >= 0xffffffffu ||
+        CentrDirOffs + CentrDirSize != EOCentrDirOffs ||
+        EOCentrDirOffs + sizeof(end) + end.CommentLen != ZipFile->Size)
+        return ERROR_NOT_SUPPORTED;
+
+    using SdkMember = SalamanderSdk::UnicodeArchiveMemberV1;
+    struct Inventory
+    {
+        const WCHAR* Incoming;
+        CSalamanderForOperationsAbstract* Operations;
+        std::vector<std::wstring> Names;
+        std::vector<SdkMember> Members;
+        FILETIME Newest{};
+        bool Collision = false;
+    } inventory{member, operations, {}, {}};
+    inventory.Names.reserve(memberCount);
+    inventory.Members.reserve(memberCount);
+    DWORD error = VisitOpenedWideMembers([](void* context, const SdkMember* existing) -> BOOL {
+        auto& current = *static_cast<Inventory*>(context);
+        const std::wstring_view path(existing->Path);
+        const auto first = path.substr(0, path.find_first_of(L"/\\"));
+        if (CompareStringOrdinal(first.data(), static_cast<int>(first.size()), current.Incoming, -1, TRUE) == CSTR_EQUAL)
+        {
+            current.Collision = true;
+            return FALSE;
+        }
+        if (!current.Operations->ProgressAddSize(0, TRUE))
+            return FALSE;
+        current.Names.emplace_back(path);
+        current.Members.push_back(*existing);
+        if (!existing->IsDirectory && existing->LastWriteDefined &&
+            CompareFileTime(&existing->LastWrite, &current.Newest) > 0)
+            current.Newest = existing->LastWrite;
+        return TRUE;
+    }, &inventory);
+    if (inventory.Collision)
+        return ERROR_ALREADY_EXISTS;
+    if (error != ERROR_SUCCESS)
+        return error;
+
+    if (memberCount)
+    {
+        for (DWORD i = 0; i < memberCount; ++i)
+            inventory.Members[i].Path = inventory.Names[i].c_str();
+        std::vector<WideExtractionMember> records;
+        error = PrepareWideExtractionImpl(nullptr, inventory.Members.data(), memberCount, records,
+            [](void* context, int size) -> BOOL {
+                return static_cast<CSalamanderForOperationsAbstract*>(context)->ProgressAddSize(size, TRUE);
+            }, operations, true);
+        if (error != ERROR_SUCCESS)
+            return error;
+        std::sort(records.begin(), records.end(), [](const auto& a, const auto& b) {
+            return a.HeaderOffset < b.HeaderOffset;
+        });
+        QWORD previous = 0;
+        for (const auto& record : records)
+        {
+            if (record.HeaderOffset != previous || record.RecordEnd <= record.HeaderOffset)
+                return ERROR_NOT_SUPPORTED;
+            previous = record.RecordEnd;
+        }
+        if (previous != CentrDirOffs)
+            return ERROR_NOT_SUPPORTED;
+    }
+    else if (CentrDirOffs != 0)
+        return ERROR_NOT_SUPPORTED;
+
+    const auto write = [&](const void* data, DWORD size) -> DWORD {
+        DWORD actual = 0;
+        if (!WriteFile(writer, data, size, &actual, nullptr))
+            return GetLastError();
+        return actual == size ? ERROR_SUCCESS : ERROR_WRITE_FAULT;
+    };
+    constexpr DWORD chunkSize = 64 * 1024;
+    auto buffer = std::make_unique<char[]>(chunkSize);
+    const auto copy = [&](QWORD start, QWORD length) -> DWORD {
+        ZipFile->FilePointer = start;
+        while (length)
+        {
+            if (!operations->ProgressAddSize(0, TRUE))
+                return ERROR_CANCELLED;
+            const auto chunk = static_cast<DWORD>(length > chunkSize ? chunkSize : length);
+            if (Read(ZipFile, buffer.get(), chunk, nullptr, nullptr))
+            {
+                const DWORD failure = GetLastError();
+                return failure ? failure : ERROR_READ_FAULT;
+            }
+            const DWORD written = write(buffer.get(), chunk);
+            if (written != ERROR_SUCCESS)
+                return written;
+            length -= chunk;
+        }
+        return ERROR_SUCCESS;
+    };
+
+    error = copy(0, CentrDirOffs);
+    if (error != ERROR_SUCCESS)
+        return error;
+    WideZipLocalMember added;
+    error = WriteWideZipLocalMember(source, writer, member, level, CentrDirOffs, operations, added);
+    if (error != ERROR_SUCCESS)
+        return error;
+
+    const QWORD size = CentrDirSize + sizeof(added.Header) + added.Name.size();
+    const QWORD total = added.EndOffset + size + sizeof(end) + end.CommentLen;
+    if (total >= 0xffffffffULL)
+        return ERROR_FILE_TOO_LARGE;
+    end.DiskTotalEntries = end.TotalEntries = static_cast<__UINT16>(memberCount + 1);
+    end.CentrDirOffs = static_cast<__UINT32>(added.EndOffset);
+    end.CentrDirSize = static_cast<__UINT32>(size);
+    error = copy(CentrDirOffs, CentrDirSize);
+    if (error == ERROR_SUCCESS)
+        error = write(&added.Header, sizeof(added.Header));
+    if (error == ERROR_SUCCESS)
+        error = write(added.Name.data(), static_cast<DWORD>(added.Name.size()));
+    if (error == ERROR_SUCCESS)
+        error = write(&end, sizeof(end));
+    if (error == ERROR_SUCCESS)
+        error = copy(EOCentrDirOffs + sizeof(end), end.CommentLen);
+    if (error != ERROR_SUCCESS)
+        return error;
+
+    LARGE_INTEGER actualSize{};
+    if (!GetFileSizeEx(writer, &actualSize))
+        return GetLastError();
+    if (actualSize.QuadPart != static_cast<LONGLONG>(total))
+        return ERROR_WRITE_FAULT;
+    if (timeToNewest)
+    {
+        const FILETIME& time = CompareFileTime(&added.LastWrite, &inventory.Newest) > 0
+            ? added.LastWrite : inventory.Newest;
+        if (!SetFileTime(writer, nullptr, nullptr, &time))
+            return GetLastError();
+    }
+    return operations->ProgressAddSize(0, TRUE) ? ERROR_SUCCESS : ERROR_CANCELLED;
 }
 
 namespace

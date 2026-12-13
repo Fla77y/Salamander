@@ -15,6 +15,7 @@ function Get-RequiredSalamanderPluginUnicodeExports {
     switch ($Plugin) {
         'zip' {
             'SalamanderPluginQueryUnicodeArchiveCreation'
+            'SalamanderPluginQueryUnicodeArchiveUpdate'
             'SalamanderPluginQueryUnicodeArchiveDeletion'
         }
         'pictview' { 'SalamanderPluginQueryUnicodeViewer' }

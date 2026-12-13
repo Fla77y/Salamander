@@ -730,7 +730,7 @@ void CPackDialog::ResetControls()
     CALL_STACK_MESSAGE1("CPackDialog::ResetControls()");
     if (WideArchive)
     {
-        SetWindowText(Dlg, LoadStr(IDS_CREAETARCH));
+        SetWindowText(Dlg, LoadStr((Flags & PD_NEWARCHIVE) ? IDS_CREAETARCH : IDS_ADDTOARCHIVE));
         if (!SetDlgItemTextW(Dlg, IDC_ARCHIVE, WideArchive))
         {
             EndDialog(Dlg, IDCANCEL);

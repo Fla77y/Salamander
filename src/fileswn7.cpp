@@ -1746,14 +1746,17 @@ void CFilesWindow::PackUnicodeFile(CFilesWindow* target, int pluginIndex, int de
                 else
                     alternate = other;
             }
-            PackerConfig.Move = FALSE; // W create is copy-only
+            PackerConfig.Move = FALSE; // W pack is copy-only
+            bool firstPackDialog = true;
+        chooseArchive:
             CPackDialog dlg(HWindow, path, alternate, wideSubject, &PackerConfig);
-            if (!Configuration.QuickRenameSelectAll)
+            if (firstPackDialog && !Configuration.QuickRenameSelectAll)
             {
                 const auto dot = path.find_last_of(L'.');
                 if (dot != std::wstring::npos)
                     dlg.SetSelectionEnd(static_cast<int>(dot));
             }
+            firstPackDialog = false;
             if (dlg.Execute() != IDOK)
                 return ERROR_CANCELLED;
 
@@ -1785,7 +1788,77 @@ void CFilesWindow::PackUnicodeFile(CFilesWindow* target, int pluginIndex, int de
                     std::u16string(path.begin(), path.end()), destination, validation))
                 return ERROR_INVALID_NAME;
 
-            result = plugin->TryCreateArchiveW(this, path.c_str(), input.Value, member.c_str());
+            std::wstring targetExtended;
+            if (!Salamander::TryMakeExtendedLengthPath(path.c_str(), targetExtended, result))
+                return result;
+            SourceHandle existing{CreateFileW(targetExtended.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ,
+                nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr)};
+            if (existing.Value == INVALID_HANDLE_VALUE)
+            {
+                result = GetLastError();
+                if (result != ERROR_FILE_NOT_FOUND)
+                    return result;
+                result = plugin->TryCreateArchiveW(this, path.c_str(), input.Value, member.c_str());
+            }
+            else
+            {
+                if (!plugin->SupportsUnicodeArchiveUpdateW())
+                    return ERROR_ALREADY_EXISTS;
+                BY_HANDLE_FILE_INFORMATION identity{};
+                if (!GetFileInformationByHandle(existing.Value, &identity))
+                    return GetLastError();
+                if ((identity.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) ||
+                    GetFileType(existing.Value) != FILE_TYPE_DISK)
+                    return ERROR_NOT_SUPPORTED;
+
+                WIN32_FIND_DATAW targetName{};
+                HANDLE targetFind = FindFirstFileW(targetExtended.c_str(), &targetName);
+                if (targetFind == INVALID_HANDLE_VALUE)
+                    return GetLastError();
+                FindClose(targetFind);
+                const auto nameStart = path.find_last_of(L'\\') + 1;
+                path.replace(nameStart, std::wstring::npos, targetName.cFileName);
+                BOOL overwrite = FALSE;
+                if (Configuration.CnfrmAddToArchive)
+                {
+                    char filesDirs[200];
+                    ExpandPluralFilesDirs(filesDirs, 200, 1, 0, epfdmNormal, FALSE);
+                    char prompt[3 * MAX_PATH];
+                    sprintf(prompt, LoadStr(IDS_CONFIRM_ADDTOARCHIVE), "%s", filesDirs);
+                    CTruncatedString promptText;
+                    std::wstring widePrompt;
+                    if (!promptText.Set(prompt, "\x01") ||
+                        !Salamander::TryGetUnicodePanelDirectory(promptText.Get(), widePrompt))
+                        return ERROR_INVALID_DATA;
+                    const auto placeholder = widePrompt.find(L'\x01');
+                    if (placeholder == std::wstring::npos || widePrompt.find(L'\x01', placeholder + 1) != std::wstring::npos)
+                        return ERROR_INVALID_DATA;
+                    widePrompt.replace(placeholder, 1, targetName.cFileName);
+
+                    BOOL dontShow = FALSE;
+                    char alias[200];
+                    sprintf(alias, "%d\t%s\t%d\t%s",
+                        DIALOG_YES, LoadStr(IDS_CONFIRM_ADDTOARCHIVE_ADD),
+                        DIALOG_NO, LoadStr(IDS_CONFIRM_ADDTOARCHIVE_OVER));
+                    CMessageBox confirm(HWindow,
+                        MSGBOXEX_YESNOCANCEL | MSGBOXEX_ESCAPEENABLED | MSGBOXEX_ICONQUESTION | MSGBOXEX_SILENT | MSGBOXEX_HINT,
+                        LoadStr(IDS_QUESTION), &promptText, LoadStr(IDS_CONFIRM_ADDTOARCHIVE_NOASK),
+                        &dontShow, NULL, 0, NULL, alias, NULL, NULL, &widePrompt);
+                    const int answer = confirm.Execute();
+                    Configuration.CnfrmAddToArchive = !dontShow;
+                    if (answer != IDYES && answer != IDNO)
+                        goto chooseArchive;
+                    overwrite = answer == IDNO;
+                }
+
+                // Open the same identity with delete access inside the extension.
+                // A competing file installed after closing this read handle is refused.
+                CloseHandle(existing.Value);
+                existing.Value = INVALID_HANDLE_VALUE;
+                if (!sourceParents.StillOrdinary() || directory != GetDiskPathW())
+                    return ERROR_INVALID_DATA;
+                result = plugin->TryUpdateArchiveW(this, path.c_str(), input.Value, member.c_str(), identity, overwrite);
+            }
             if (result == ERROR_SUCCESS)
             {
                 published.swap(path);

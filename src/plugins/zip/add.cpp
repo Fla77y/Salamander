@@ -3161,8 +3161,8 @@ struct WideZipEncoder
 // Use the existing ZIP compressor with native-handle callbacks. Both local
 // and central names are the same strict UTF-8 bytes with general-purpose bit
 // 11; all 32-bit sizes and offsets are checked before publication.
-DWORD WriteWideZipMember(HANDLE source, HANDLE writer, const WCHAR* member,
-    int level, bool timeToNewest, CSalamanderForOperationsAbstract* operations)
+DWORD WriteWideZipLocalMember(HANDLE source, HANDLE writer, const WCHAR* member,
+    int level, QWORD start, CSalamanderForOperationsAbstract* operations, WideZipLocalMember& result)
 {
     if (!operations || source == INVALID_HANDLE_VALUE || writer == INVALID_HANDLE_VALUE ||
         !member || !*member || level < 0 || level > 9)
@@ -3196,11 +3196,11 @@ DWORD WriteWideZipMember(HANDLE source, HANDLE writer, const WCHAR* member,
     LARGE_INTEGER stageSize{};
     if (!GetFileSizeEx(writer, &stageSize))
         return GetLastError();
-    if (stageSize.QuadPart != 0)
+    if (start >= 0xffffffffULL || stageSize.QuadPart != static_cast<LONGLONG>(start))
         return ERROR_INVALID_DATA;
     DWORD error = WideZipSeek(source, 0);
     if (error == ERROR_SUCCESS)
-        error = WideZipSeek(writer, 0);
+        error = WideZipSeek(writer, start);
     if (error != ERROR_SUCCESS)
         return error;
 
@@ -3283,9 +3283,8 @@ DWORD WriteWideZipMember(HANDLE source, HANDLE writer, const WCHAR* member,
         basicBefore.LastWriteTime.QuadPart != basicAfter.LastWriteTime.QuadPart ||
         basicBefore.ChangeTime.QuadPart != basicAfter.ChangeTime.QuadPart)
         return ERROR_INVALID_DATA;
-    const ULONGLONG centralStart = sizeof(local) + name.size() + encoder.WrittenBytes;
-    const ULONGLONG centralLength = sizeof(CFileHeader) + name.size();
-    if (centralStart + centralLength + sizeof(CEOCentrDirRecord) >= 0xffffffffULL)
+    const QWORD localEnd = start + sizeof(local) + name.size() + encoder.WrittenBytes;
+    if (localEnd >= 0xffffffffULL)
         return ERROR_FILE_TOO_LARGE;
 
     local.Flag = static_cast<__UINT16>(GPF_UTF8 | (method == CM_DEFLATED ? (local.Flag & 6) : 0));
@@ -3293,11 +3292,11 @@ DWORD WriteWideZipMember(HANDLE source, HANDLE writer, const WCHAR* member,
     local.VersionExtr = static_cast<__UINT16>(VN_NEED_TO_EXTR(method));
     local.Crc = encoder.Crc;
     local.CompSize = static_cast<__UINT32>(encoder.WrittenBytes);
-    error = WideZipSeek(writer, 0);
+    error = WideZipSeek(writer, start);
     if (error == ERROR_SUCCESS)
         error = WideZipWriteExact(writer, &local, sizeof(local));
     if (error == ERROR_SUCCESS)
-        error = WideZipSeek(writer, centralStart);
+        error = WideZipSeek(writer, localEnd);
     if (error != ERROR_SUCCESS)
         return error;
 
@@ -3316,23 +3315,41 @@ DWORD WriteWideZipMember(HANDLE source, HANDLE writer, const WCHAR* member,
     central.InterAttr = internal;
     central.ExternAttr = before.dwFileAttributes & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN |
         FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_ARCHIVE);
+    central.LocHeaderOffs = static_cast<__UINT32>(start);
+    result = {central, std::move(name), before.ftLastWriteTime, localEnd};
+    return ERROR_SUCCESS;
+}
+
+DWORD WriteWideZipMember(HANDLE source, HANDLE writer, const WCHAR* member,
+    int level, bool timeToNewest, CSalamanderForOperationsAbstract* operations)
+{
+    WideZipLocalMember encoded;
+    DWORD error = WriteWideZipLocalMember(source, writer, member, level, 0, operations, encoded);
+    if (error != ERROR_SUCCESS)
+        return error;
+    const QWORD centralStart = encoded.EndOffset;
+    const QWORD centralLength = sizeof(encoded.Header) + encoded.Name.size();
+    if (centralStart + centralLength + sizeof(CEOCentrDirRecord) >= 0xffffffffULL)
+        return ERROR_FILE_TOO_LARGE;
+
     CEOCentrDirRecord end{};
     end.Signature = SIG_EOCENTRDIR;
     end.DiskTotalEntries = end.TotalEntries = 1;
     end.CentrDirOffs = static_cast<__UINT32>(centralStart);
     end.CentrDirSize = static_cast<__UINT32>(centralLength);
-    error = WideZipWriteExact(writer, &central, sizeof(central));
+    error = WideZipWriteExact(writer, &encoded.Header, sizeof(encoded.Header));
     if (error == ERROR_SUCCESS)
-        error = WideZipWriteExact(writer, name.data(), static_cast<DWORD>(name.size()));
+        error = WideZipWriteExact(writer, encoded.Name.data(), static_cast<DWORD>(encoded.Name.size()));
     if (error == ERROR_SUCCESS)
         error = WideZipWriteExact(writer, &end, sizeof(end));
     if (error != ERROR_SUCCESS)
         return error;
+    LARGE_INTEGER stageSize{};
     if (!GetFileSizeEx(writer, &stageSize))
         return GetLastError();
     if (stageSize.QuadPart != static_cast<LONGLONG>(centralStart + centralLength + sizeof(end)))
         return ERROR_WRITE_FAULT;
-    if (timeToNewest && !SetFileTime(writer, nullptr, nullptr, &before.ftLastWriteTime))
+    if (timeToNewest && !SetFileTime(writer, nullptr, nullptr, &encoded.LastWrite))
         return GetLastError();
     return operations->ProgressAddSize(0, TRUE) ? ERROR_SUCCESS : ERROR_CANCELLED;
 }

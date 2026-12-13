@@ -3,10 +3,25 @@
 
 #pragma once
 
+#ifndef SSZIP
+struct WideZipLocalMember
+{
+    CFileHeader Header{};
+    std::string Name;
+    FILETIME LastWrite{};
+    QWORD EndOffset = 0;
+};
+
+// Append a single local record at the end of the owned stage. The caller
+// serializes the returned central record and decides when to publish.
+DWORD WriteWideZipLocalMember(HANDLE source, HANDLE writer, const WCHAR* member,
+    int level, QWORD start, CSalamanderForOperationsAbstract* operations, WideZipLocalMember& result);
+
 // Encode one exact native source into an exclusively owned empty ZIP stage.
 // Both handles are borrowed; source position may change. No publication here.
 DWORD WriteWideZipMember(HANDLE source, HANDLE writer, const WCHAR* member,
     int level, bool timeToNewest, CSalamanderForOperationsAbstract* operations);
+#endif
 
 //action flags
 
