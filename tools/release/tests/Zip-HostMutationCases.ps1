@@ -14,12 +14,14 @@ function Initialize-ZipHostMutation {
     if (-not (Test-Path -LiteralPath $module -PathType Leaf)) { throw "Missing built ZIP plugin: $module" }
     $null = [IO.Directory]::CreateDirectory($destination)
     $seed = [IO.Directory]::CreateDirectory((Join-Path $root 'zip-seed')).FullName
-    $member = 'payload.txt'
+    $member = if ($ZipHostMutation -ceq 'UnicodeAdd') {
+        'payload-' + [char]0x6771 + [char]0x4EAC + [char]::ConvertFromUtf32(0x1F600) + '-e' + [char]0x0301 + '.txt'
+    } else { 'payload.txt' }
     $keep = 'keep.txt'
     $archive = if ($ZipHostMutation -eq 'Delete') { Join-Path $source 'fixture.zip' } else { Join-Path $destination 'fixture.zip' }
     $disk = Join-Path $source $member
     $keepPath = Join-Path $seed $keep
-    $old = Join-Path $seed $member
+    $old = Join-Path $seed 'payload.txt'
     [IO.File]::WriteAllText($keepPath, ('KEEP-UNCHANGED-0123456789' * 512), [Text.Encoding]::ASCII)
     [IO.File]::WriteAllText($old, ('OLD-PAYLOAD-abcdef' * 512), [Text.Encoding]::ASCII)
     $expected = [ordered]@{}
@@ -46,12 +48,18 @@ function Initialize-ZipHostMutation {
 function Assert-ZipMutationContents {
     param([Parameter(Mandatory)]$Fixture)
     $null = Invoke-ZipHostFixtureTool -Arguments @('t','-bd',$Fixture.Archive) -Directory $Fixture.Seed
-    $listing = Invoke-ZipHostFixtureTool -Arguments @('l','-slt',$Fixture.Archive) -Directory $Fixture.Seed
-    # Exclude the archive header, then require exactly the expected member
-    # names (including duplicate detection); do not trust extraction alone.
-    $parts = @($listing -split '(?m)^----------\r?$')
-    if ($parts.Count -ne 2) { throw '7-Zip member listing is not recognized.' }
-    $members = @([regex]::Matches($parts[1], '(?m)^Path = ([^\r\n]+)') | ForEach-Object { $_.Groups[1].Value })
+    if ($ZipHostMutation -ceq 'UnicodeAdd') {
+        $central = [IO.Compression.ZipFile]::OpenRead($Fixture.Archive)
+        try { $members = @($central.Entries | ForEach-Object FullName) }
+        finally { $central.Dispose() }
+    } else {
+        $listing = Invoke-ZipHostFixtureTool -Arguments @('l','-slt',$Fixture.Archive) -Directory $Fixture.Seed
+        # Exclude the archive header, then require exactly the expected member
+        # names (including duplicate detection); do not trust extraction alone.
+        $parts = @($listing -split '(?m)^----------\r?$')
+        if ($parts.Count -ne 2) { throw '7-Zip member listing is not recognized.' }
+        $members = @([regex]::Matches($parts[1], '(?m)^Path = ([^\r\n]+)') | ForEach-Object { $_.Groups[1].Value })
+    }
     $expectedNames = @($Fixture.Expected.Keys | Sort-Object)
     Assert-True ($members.Count -eq $expectedNames.Count -and
         (($members | Sort-Object) -join [char]0) -ceq ($expectedNames -join [char]0)) 'Exact ZIP member set without duplicates'
@@ -120,12 +128,18 @@ function Test-ZipHostMutation {
             [ZipHostDialogs]::TryMutation($mainWindowHandle, [uint32]$process.Id, 'Pack', $Fixture.Archive, $Fixture.Member, $Fixture.Disk)
         } 'verified Pack dialog with ZIP plugin and exact destination'
         $phases = @('Options')
-        if ($ZipHostMutation -in @('Add','Replace')) { $phases = @('Add') + $phases }
+        if ($ZipHostMutation -in @('Add','Replace','UnicodeAdd')) { $phases = @('Add') + $phases }
         if ($ZipHostMutation -eq 'Replace') { $phases += 'Replace' }
     }
     $seen = [Collections.Generic.HashSet[string]]::new()
     Wait-Until {
         if ($process.HasExited) { throw 'Host exited during ZIP mutation.' }
+        if ($ZipHostMutation -ceq 'UnicodeAdd' -and [ZipHostDialogs]::TryMutation(
+            $mainWindowHandle, [uint32]$process.Id, 'CreateCollision', $Fixture.Archive, $Fixture.Member, $Fixture.Disk)) {
+            Assert-True ((Get-FileHash -LiteralPath $Fixture.Archive -Algorithm SHA256).Hash -ceq $Fixture.Before) 'Refused UnicodeAdd preserved the existing archive'
+            Assert-True ((Get-FileHash -LiteralPath $Fixture.Disk -Algorithm SHA256).Hash -ceq $Fixture.Expected[$Fixture.Member]) 'Refused UnicodeAdd preserved the original source'
+            throw 'ZIP refused explicit Unicode Add with ERROR_ALREADY_EXISTS before offering the original Add/Overwrite choice.'
+        }
         foreach ($phase in $phases) {
             if (-not $seen.Contains($phase) -and
                 [ZipHostDialogs]::TryMutation($mainWindowHandle, [uint32]$process.Id, $phase, $Fixture.Archive, $Fixture.Member, $Fixture.Disk)) {
@@ -145,6 +159,9 @@ function Test-ZipHostMutation {
     Assert-True (@($process.Modules | Where-Object {
         [string]::Equals($_.FileName, $Fixture.Plugin, [StringComparison]::OrdinalIgnoreCase)
     }).Count -eq 1) 'Exact built ZIP plugin loaded'
+    if ($ZipHostMutation -ceq 'UnicodeAdd') {
+        Assert-True ($seen.Contains('Add') -and $seen.Contains('Options')) 'UnicodeAdd used the original Add choice and ZIP options'
+    }
     Assert-ZipMutationContents -Fixture $Fixture
     Write-Host "PASS: real ZIP plugin $ZipHostMutation with independent member and SHA-256 verification."
 }

@@ -16,7 +16,7 @@ $configuration = 'Release'
 $validOptions = @('--update', '--build', '--test', '--test-privileged', '--setup', '--run',
                   '--test-gui-large-unicode-copy', '--test-gui-large-unicode-parent-copy', '--test-gui-long-history', '--test-gui-long-clipboard', '--test-gui-environment-reload', '--test-gui-viewer-reliability', '--test-gui-legacy-find', '--test-clipboard-snapshot',
                   '--test-legacy-find-efs', '--test-legacy-find-near-limit', '--test-wer-build', '--test-cross-volume-ads', '--test-cross-volume-recursive-refusal', '--test-cross-volume-recursive-move',
-                  '--debug', '--release', '--all', '--build-delta', '--build-clean', '--test-all', '--test-gui', '--test-gui-max-path', '--test-gui-baseline', '--test-gui-operations-baseline', '--test-gui-names', '--test-gui-unicode-rename', '--test-gui-unicode-recycle', '--test-gui-unicode-permanent-delete', '--test-gui-unicode-parent', '--test-recycle-restore', '--test-plugin-exports', '--test-zip-sfx', '--test-gui-zip-host', '--test-gui-zip-mutation', '--test-gui-zip-unicode-delete', '--test-gui-zip-unicode-create', '--test-gui-zip-unicode-create-long-target', '--test-gui-zip-unicode-create-long-source', '--test-gui-zip-unicode-create-cancel', '--test-gui-zip-unicode-create-collision', '--test-gui-7zip-host', '--test-gui-7zip-resolved-recovery', '--test-gui-archive-recovery', '--test-gui-renamer', '--test-plugin-renamer', '--test-plugin-renamer-native', '--test-plugin-zip', '--test-plugin-7z', '--test-plugin-load', '--test-gui-row-identities', '--test-gui-unicode-multiselect', '--test-gui-unicode-directory-rename', '--test-gui-unicode-transfer', '--test-gui-saved-unicode-copy-filter', '--test-gui-saved-unicode-ignore-ads', '--test-gui-saved-unicode-copy-speed', '--test-gui-saved-unicode-copy-attributes', '--test-gui-saved-unicode-start-on-idle', '--test-gui-unicode-transfer-collision', '--test-gui-bestfit', '--test-gui-unicode-open', '--test-gui-name-collisions', '--test-gui-unsafe-unicode-operations', '--test-gui-unicode-find', '--test-gui-manual', '--test-gui-temp-delete', '--test-pictview', '--test-pictview-window', '--test-pictview-host', '--test-plugin-pictview', '--test-plugin-pictview-unicode', '--diagnose-gui', '--help', '-h', '/?')
+                  '--debug', '--release', '--all', '--build-delta', '--build-clean', '--test-all', '--test-gui', '--test-gui-max-path', '--test-gui-baseline', '--test-gui-operations-baseline', '--test-gui-names', '--test-gui-unicode-rename', '--test-gui-unicode-recycle', '--test-gui-unicode-permanent-delete', '--test-gui-unicode-parent', '--test-recycle-restore', '--test-plugin-exports', '--test-zip-sfx', '--test-gui-zip-host', '--test-gui-zip-mutation', '--test-gui-zip-unicode-delete', '--test-gui-zip-unicode-create', '--test-gui-zip-unicode-create-long-target', '--test-gui-zip-unicode-create-long-source', '--test-gui-zip-unicode-create-cancel', '--test-gui-zip-unicode-create-collision', '--test-gui-zip-unicode-add', '--test-gui-7zip-host', '--test-gui-7zip-resolved-recovery', '--test-gui-archive-recovery', '--test-gui-renamer', '--test-plugin-renamer', '--test-plugin-renamer-native', '--test-plugin-zip', '--test-plugin-7z', '--test-plugin-load', '--test-gui-row-identities', '--test-gui-unicode-multiselect', '--test-gui-unicode-directory-rename', '--test-gui-unicode-transfer', '--test-gui-saved-unicode-copy-filter', '--test-gui-saved-unicode-ignore-ads', '--test-gui-saved-unicode-copy-speed', '--test-gui-saved-unicode-copy-attributes', '--test-gui-saved-unicode-start-on-idle', '--test-gui-unicode-transfer-collision', '--test-gui-bestfit', '--test-gui-unicode-open', '--test-gui-name-collisions', '--test-gui-unsafe-unicode-operations', '--test-gui-unicode-find', '--test-gui-manual', '--test-gui-temp-delete', '--test-pictview', '--test-pictview-window', '--test-pictview-host', '--test-plugin-pictview', '--test-plugin-pictview-unicode', '--diagnose-gui', '--help', '-h', '/?')
 $requestedSet = [System.Collections.Generic.HashSet[string]]::new(
     [StringComparer]::OrdinalIgnoreCase)
 
@@ -50,6 +50,7 @@ Open Salamander – Verwaltung für Visual Studio 2026
   manage.cmd --test-gui-zip-unicode-create-long-source  Unicode-ZIP-Erstellung mit Quellpfad über 260 UTF-16-Einheiten
   manage.cmd --test-gui-zip-unicode-create-cancel  Unicode-ZIP-Erstellung im ZIP-Optionsdialog abbrechen
   manage.cmd --test-gui-zip-unicode-create-collision  Konkurrierendes Zielarchiv bei der Unicode-ZIP-Erstellung schützen
+  manage.cmd --test-gui-zip-unicode-add  Separater Abnahmefall für Unicode-Hinzufügen in bestehendes ZIP
   manage.cmd --test-plugin-zip  Alle vorhandenen ZIP-SFX-/Host-/Mutationstests
   manage.cmd --test-plugin-7z  7-Zip-Host: Dateien und Verzeichnisse entpacken, Abbruch, Unicode, lange Archivpfade und Überschreibkollisionen (Yes/Skip/Cancel) (7-Zip, Windows-Desktop)
   manage.cmd --test-gui-7zip-host  Vollständige 7-Zip-Hostmatrix
@@ -1368,7 +1369,7 @@ try {
                 if ($requestedSet.Contains('--test-gui-zip-mutation') -or $requestedSet.Contains('--test-gui-zip-unicode-delete') -or
                     $requestedSet.Contains('--test-gui-zip-unicode-create') -or $requestedSet.Contains('--test-gui-zip-unicode-create-long-target') -or
                     $requestedSet.Contains('--test-gui-zip-unicode-create-long-source') -or $requestedSet.Contains('--test-gui-zip-unicode-create-cancel') -or
-                    $requestedSet.Contains('--test-gui-zip-unicode-create-collision')) {
+                    $requestedSet.Contains('--test-gui-zip-unicode-create-collision') -or $requestedSet.Contains('--test-gui-zip-unicode-add')) {
                     $guiTest = Join-Path $repository 'tools\release\tests\Test-SalamanderGui-LongPaths.ps1'
                     $testedExe = Join-Path (Get-VariantDirectory $guiMode) 'salamand.exe'
                     $zipMutationCases = if ($requestedSet.Contains('--test-gui-zip-mutation')) {
@@ -1382,6 +1383,8 @@ try {
                         if ($requestedSet.Contains('--test-gui-zip-unicode-create-cancel')) { 'UnicodeCreateCancel' }
                         if ($requestedSet.Contains('--test-gui-zip-unicode-create-collision')) { 'UnicodeCreateCollision' }
                     }
+                    # Keep the pending W-Add contract as a separate acceptance case.
+                    if ($requestedSet.Contains('--test-gui-zip-unicode-add')) { $zipMutationCases = @($zipMutationCases) + 'UnicodeAdd' }
                     foreach ($zipMutation in $zipMutationCases) {
                         Invoke-TestCase -Name "ZIP plugin host $guiMode $zipMutation" -RequiresGuiSafety -Action {
                             $sevenZip = Find-Executable '7z.exe' @(

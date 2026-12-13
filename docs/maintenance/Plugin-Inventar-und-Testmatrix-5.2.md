@@ -48,7 +48,7 @@ Für jede Dateifunktion gelten die [Testdaten und Grenzfälle](Testluecken-und-A
 | unole | Archiv L/E für OLE Compound Files | Offen. Unicode-Streamname in OLE-Fixture, Extraktion und beschädigter Compound-Header. |
 | unrar | Archiv L/E für RAR mit UnRAR-Runtime | Offen. RAR4/5 im tatsächlichen Host extrahieren, Unicode-Namen, Verschlüsselung, falsches Passwort und Runtime-Identität prüfen. Loader-PASS allein belegt diese Fälle nicht. |
 | wmobile | FS-Panel für Windows Mobile. Liste, Navigation, F5/F6, Löschen, Umbenennen, Anzeigen, Verzeichnisanlage und Attribute | Offen. Kontrolliertes RAPI-Gerät, Unicode-Rundtrip und Verbindungsverlust. |
-| zip | Archiv L/E und M, Menü, W-Archivlisting/-panel/-extraktion/-delete/-create | Teilbelegt E4. W-Listing/F5, Datei-Create mit getrennten 442-Einheiten-Quell- und 447-Einheiten-Zielpfaden und Datei-Delete. W-Add/Replace sowie Verzeichnisse, Mehrfachauswahl und weitere Mutations-/Menüparität offen. |
+| zip | Archiv L/E und M, Menü, W-Archivlisting/-panel/-extraktion/-delete/-create | Teilbelegt E4. W-Listing/F5, Datei-Create mit getrennten 442-Einheiten-Quell- und 447-Einheiten-Zielpfaden und Datei-Delete. W-Add [RED](Entwicklungsjournal.md#nachweis-2026-12-13-up-03-zip-add-red). W-Replace sowie Verzeichnisse, Mehrfachauswahl und weitere Mutations-/Menüparität offen. |
 
 ### Belegte Operationsgruppen
 
