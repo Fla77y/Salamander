@@ -236,4 +236,4 @@ Ausgangs-HEAD `9767ef61cabfd5de5060090af2e6ce728ead01d4` auf `bugfix/v5.2`.
 
 ## 13.12.2026 – UP-01-Nachweisrotation beim UP-03-ZIP-Test
 
-Ausgangs-HEAD `409cfc2e15d05bbba76ebf4b3edc99aad589e7b1`. [Byteidentisches Originaljournal](2026-12-13-409cfc2e/Entwicklungsjournal.md), Originalpfad `docs/maintenance/Entwicklungsjournal.md`, Git-Blob `a582a3e52dd68efea992fb9a1aba5fa9fa51fea8`. Der ältere Inventarnachweis UP-01 wurde über seinen Originalanker erschlossen. Die aktuelle Modulmatrix und die offenen Verträge verbleiben an ihren führenden Stellen.
+Ausgangs-HEAD `409cfc2e15d05bbba76ebf4b3edc99aad589e7b1`. [Byteidentisches Originaljournal](2026-12-13-409cfc2e/Entwicklungsjournal.md), Originalpfad `docs/maintenance/Entwicklungsjournal.md`, Git-Blob `a582a3e52dd68efea992fb9a1aba5fa9fa51fea8`. Der ältere Inventarnachweis UP-01 wurde über seinen Originalanker erschlossen. Beim Folgeauftrag ebenso den bereits identisch enthaltenen ersten PE-Exportnachweis UP-02 und den gezielten PE-Quellvertrags-Gegenlauf verlinkt. Die aktuelle Modulmatrix und die offenen Verträge verbleiben an ihren führenden Stellen.
