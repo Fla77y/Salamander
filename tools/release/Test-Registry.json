@@ -299,7 +299,7 @@
       "Path": "tools/release/tests/Test-PluginBinary-Contract.ps1",
       "Kind": "Automatic",
       "Owner": "tools/Manage-Salamander.ps1",
-      "Reason": ""
+      "Reason": "x64 PE gate for all Solution SPLs, the base SDK entry points, and the optional Unicode exports used by the host."
     },
     {
       "Path": "tools/release/tests/Test-PluginBinary-Inventory.ps1",
@@ -317,7 +317,7 @@
       "Path": "tools/release/tests/Test-PluginExport-Parser.ps1",
       "Kind": "Automatic",
       "Owner": "tools/release/tests/Test-Package-Helpers.ps1",
-      "Reason": ""
+      "Reason": "Offline export parser fixtures and complete source definition/public export inventory for all Solution SPLs."
     },
     {
       "Path": "tools/release/tests/Test-PluginModulePaths-Contract.ps1",

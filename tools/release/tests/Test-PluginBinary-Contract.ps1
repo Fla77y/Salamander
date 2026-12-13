@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 <#
 .SYNOPSIS
-    Read-only ABI smoke test for the priority x64 plug-ins, including PictView.
+    Read-only ABI smoke test for all x64 Solution plug-ins and their host-used Unicode exports.
 .DESCRIPTION
     Inspects PE headers and export tables with Visual Studio dumpbin.
     Never loads or executes a plug-in DLL. Successful checks do NOT prove
@@ -36,7 +36,6 @@ if ([string]::IsNullOrWhiteSpace($dumpbin)) {
     throw "dumpbin.exe not found beneath $toolchainRoot"
 }
 
-$requiredExports = @('SalamanderPluginEntry', 'SalamanderPluginGetReqVer')
 $requiredPluginNames = @('7zip', 'checksum', 'filecomp', 'renamer', 'pictview')
 $inventory = @(Get-SalamanderPluginInventory -Repository $repository -BuiltDirectory $BuildDirectory)
 Assert-SalamanderBuiltPluginCompleteness -Inventory $inventory
@@ -82,17 +81,11 @@ foreach ($plugin in $builtPlugins) {
     }
     $report = $dump -join [Environment]::NewLine
 
-    # Assert: require x64 COFF machine and the two exported ABI entry points.
+    # Assert: require x64 COFF machine and the exact host-used public exports.
     if ($report -notmatch '(?im)^\s*8664\s+machine\b') {
         throw "Plug-in is not a supported x64 PE image: $binary"
     }
-    $symbols = @($requiredExports)
-    if ($name -ieq 'renamer') {
-        # The migrated host must negotiate the exact Unicode selection;
-        # losing this optional export would restore the legacy path guard.
-        $symbols += 'SalamanderPluginQueryUnicodeMenu'
-    }
-    foreach ($symbol in $symbols) {
+    foreach ($symbol in (Get-RequiredSalamanderPluginExports -Plugin $name)) {
         if (-not (Test-ModuleDefinitionExport -Definition $source -Name $symbol)) {
             throw "Export $symbol missing in $declaration"
         }

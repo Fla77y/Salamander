@@ -2,6 +2,28 @@
 # SPDX-FileCopyrightText: 2026 Open Salamander Authors
 # SPDX-License-Identifier: GPL-2.0-or-later
 
+# These extensions are optional for SDK-103-compatible modules in general.
+# A shipped provider already used by the host must retain its public names.
+function Get-RequiredSalamanderPluginExports {
+    param([Parameter(Mandatory)][string]$Plugin)
+
+    'SalamanderPluginEntry'
+    'SalamanderPluginGetReqVer'
+    if ($Plugin -in @('7zip', 'zip')) {
+        'SalamanderPluginQueryUnicodeArchiveListing'
+        'SalamanderPluginQueryUnicodeArchivePanelListing'
+        'SalamanderPluginQueryUnicodeArchiveExtraction'
+    }
+    switch ($Plugin) {
+        'zip' {
+            'SalamanderPluginQueryUnicodeArchiveCreation'
+            'SalamanderPluginQueryUnicodeArchiveDeletion'
+        }
+        'pictview' { 'SalamanderPluginQueryUnicodeViewer' }
+        'renamer' { 'SalamanderPluginQueryUnicodeMenu' }
+    }
+}
+
 # Recognize an exact public export name in a dumpbin /exports table row.
 # C++ exports can have a decorated internal name and demangled signature;
 # these must not be mistaken for the public ABI name.

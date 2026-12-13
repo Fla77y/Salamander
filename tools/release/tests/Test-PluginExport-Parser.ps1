@@ -129,14 +129,25 @@ foreach ($plugin in $names) {
         throw "Missing plug-in .def source: $relative"
     }
     $definition = Get-Content -LiteralPath $definitionPath -Raw -Encoding UTF8
-    foreach ($symbol in @('SalamanderPluginEntry',
-                          'SalamanderPluginGetReqVer')) {
+    $required = @(Get-RequiredSalamanderPluginExports -Plugin $plugin)
+    if ('SalamanderPluginEntry' -cnotin $required -or 'SalamanderPluginGetReqVer' -cnotin $required) {
+        throw "$relative base SDK exports are missing from the required PE export inventory."
+    }
+    $declaredOptional = @([regex]::Matches($definition,
+        '(?m)^[ \t]*(?:EXPORTS[ \t]+)?(SalamanderPluginQueryUnicode[A-Za-z0-9]+)(?=[ \t;=]|\r?$)') |
+        ForEach-Object { $_.Groups[1].Value })
+    $requiredOptional = @($required | Where-Object { $_ -clike 'SalamanderPluginQueryUnicode*' })
+    if ($declaredOptional.Count -ne $requiredOptional.Count -or
+        @($declaredOptional | Where-Object { $_ -cnotin $requiredOptional }).Count -ne 0) {
+        throw "$relative Unicode export declarations differ from the required PE export inventory."
+    }
+    foreach ($symbol in $required) {
         if (-not (Test-ModuleDefinitionExport -Definition $definition -Name $symbol)) {
             throw "Missing source SDK export $symbol in $relative"
         }
     }
 }
-Write-Host "PASS: $($names.Count) declared plug-ins contain both required SDK exports in their .def files."
+Write-Host "PASS: $($names.Count) declared plug-ins contain both required SDK exports and match their Unicode PE export inventory."
 
 
 # UP-02 / RED: release ABI verification must discover every built SPL,
