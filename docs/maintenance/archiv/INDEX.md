@@ -257,3 +257,7 @@ Ausgangs-HEAD `64a6eb40037c914cac7b69b36b571e9139fd5ddc`, Originalpfad `docs/mai
 ## 15.12.2026 – UnicodeTree-Vierfachnachweis rotiert
 
 Ausgangs-HEAD `ae8e10773df75eb86fc2ecdfb605b33d56e9ac1e`, Originalpfad `docs/maintenance/Entwicklungsjournal.md`, Git-Blob `ec7752c10e28f2630fb4f7cf05f3e2e578b3c074`. [Byteidentisches Originaljournal](2026-12-15-ae8e1077/Entwicklungsjournal.md#nachweis-2026-12-14-up-03-zip-tree-x64-green). Ursprünglicher Anker bleibt aktiv; neuer UnicodeDelete-RED und W-Add-RED ungekürzt aktiv. Strukturgegenlauf offen.
+
+## 15.12.2026 – Archiv-Session-RED Detailnachweis rotiert
+
+Ausgangs-HEAD `248a0073cc9726b2636296a4a6888fae7e8fcff8`, Originalpfad `docs/maintenance/Entwicklungsjournal.md`, Git-Blob `83cff06c43c83874e6e11f8d21bf63572e1574d2`. [Byteidentisches Originaljournal](2026-12-15-248a0073/Entwicklungsjournal.md#nachweis-2026-12-15-up-03-zip-delete-panel-red). RED bleibt über ursprünglichen Anker vollständig auffindbar, aktive Kurzangabe und aktueller Detail-/Isolationsnachweis erhalten alle offenen Aufgaben. Strukturgegenlauf offen.
