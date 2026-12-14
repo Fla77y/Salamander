@@ -253,3 +253,7 @@ Ausgangs-HEAD `0a3efa9abedf48e286f307875d90e69aea27e7ad`, Originalpfad `docs/mai
 ## 14.12.2026 – ZIP-Panel RED/Fix und Debug-GREEN-Nachweise rotiert
 
 Ausgangs-HEAD `64a6eb40037c914cac7b69b36b571e9139fd5ddc`, Originalpfad `docs/maintenance/Entwicklungsjournal.md`, Git-Blob `ab77806c077faef0a11c89f55d756a84d0602a8e`. [Byteidentisches Originaljournal](2026-12-14-64a6eb40/Entwicklungsjournal.md#nachweis-2026-12-14-up-03-zip-tree-red-fix) mit beiden ursprünglichen Ankern; im aktiven Journal Kurzverweise und neuer Vierfach-GREEN-Nachweis. W-Add-RED bleibt vollständig aktiv. Strukturgegenlauf offen.
+
+## 15.12.2026 – UnicodeTree-Vierfachnachweis rotiert
+
+Ausgangs-HEAD `ae8e10773df75eb86fc2ecdfb605b33d56e9ac1e`, Originalpfad `docs/maintenance/Entwicklungsjournal.md`, Git-Blob `ec7752c10e28f2630fb4f7cf05f3e2e578b3c074`. [Byteidentisches Originaljournal](2026-12-15-ae8e1077/Entwicklungsjournal.md#nachweis-2026-12-14-up-03-zip-tree-x64-green). Ursprünglicher Anker bleibt aktiv; neuer UnicodeDelete-RED und W-Add-RED ungekürzt aktiv. Strukturgegenlauf offen.
