@@ -249,3 +249,7 @@ Ausgangs-HEAD `dc6c2d5dba2fbd0bb178e551b5368b7196d9c6d7`, Originalpfad `docs/mai
 ## 14.12.2026 – ZIP-Panel-Reproduktionsvorbereitung rotiert
 
 Ausgangs-HEAD `0a3efa9abedf48e286f307875d90e69aea27e7ad`, Originalpfad `docs/maintenance/Entwicklungsjournal.md`, Git-Blob `8aa89789fa8accf65b882581be102449d7d2c948`. [Byteidentisches Originaljournal](2026-12-14-0a3efa9a/Entwicklungsjournal.md#nachweis-2026-12-14-up-03-zip-tree-red-vorbereitung). Nur überholte Reproduktionsvorbereitung rotiert, ursprünglicher Anker, RED/Fix und neuer Debug-GREEN-Nachweis aktiv. Strukturgegenlauf offen.
+
+## 14.12.2026 – ZIP-Panel RED/Fix und Debug-GREEN-Nachweise rotiert
+
+Ausgangs-HEAD `64a6eb40037c914cac7b69b36b571e9139fd5ddc`, Originalpfad `docs/maintenance/Entwicklungsjournal.md`, Git-Blob `ab77806c077faef0a11c89f55d756a84d0602a8e`. [Byteidentisches Originaljournal](2026-12-14-64a6eb40/Entwicklungsjournal.md#nachweis-2026-12-14-up-03-zip-tree-red-fix) mit beiden ursprünglichen Ankern; im aktiven Journal Kurzverweise und neuer Vierfach-GREEN-Nachweis. W-Add-RED bleibt vollständig aktiv. Strukturgegenlauf offen.
