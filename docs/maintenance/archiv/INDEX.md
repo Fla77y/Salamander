@@ -241,3 +241,7 @@ Ausgangs-HEAD `409cfc2e15d05bbba76ebf4b3edc99aad589e7b1`. [Byteidentisches Origi
 ## 13.12.2026 – ZIP-Langzielnachweis beim Kollisionslauf rotiert
 
 Ausgangs-HEAD `858b2400085f698c84917d91155a9adb30007483`, Originalpfad `docs/maintenance/Entwicklungsjournal.md`, Git-Blob `5baa37c95670498b4a2a26a6d47138ce3ba9ec03`. Der Langzielnachweis bleibt unverändert im [Originaljournal](2026-12-13-858b2400/Entwicklungsjournal.md#nachweis-2026-12-13-up-03-zip-create-langziel) und trägt den ursprünglichen Anker. Der Langquellnachweis aus demselben Blob bleibt ebenso [unter seinem Originalanker](2026-12-13-858b2400/Entwicklungsjournal.md#nachweis-2026-12-13-up-03-zip-create-langquelle) auffindbar. Bei W-Add-RED ebenso den identisch enthaltenen [Optionsabbruch](2026-12-13-858b2400/Entwicklungsjournal.md#nachweis-2026-12-13-up-03-zip-create-abbruch) verlinkt.
+
+## 14.12.2026 – ZIP-Create-Kollisionsnachweis rotiert
+
+Ausgangs-HEAD `dc6c2d5dba2fbd0bb178e551b5368b7196d9c6d7`, Originalpfad `docs/maintenance/Entwicklungsjournal.md`, Git-Blob `78a6e7545bcc21773417c10613da0e8a21b299f6`. [Byteidentisches Originaljournal](2026-12-14-dc6c2d5d/Entwicklungsjournal.md#nachweis-2026-12-13-up-03-zip-create-kollision). Nur abgeschlossenen Kollisionsnachweis im aktiven Journal verlinkt; W-Add-RED und neuer ZIP-Panel-Befund bleiben aktiv. Strukturgegenlauf offen.

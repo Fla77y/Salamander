@@ -32,7 +32,7 @@ $sessionRepo = $PSScriptRoot
 $sessionDriverRelative = 'tools/release/tests/Test-SalamanderGui-LongPaths.ps1'
 $sessionDriver = Join-Path $sessionRepo $sessionDriverRelative
 $sessionDriverRoot = Split-Path -Parent $sessionDriver
-$sessionExpectedBlob = 'dc6ae7d123c6fb303e5b3a19f929f1c7cb44c9d9'
+$sessionExpectedBlob = '2cea5ed85408f489b122cb3da39e25899e4c9d68'
 
 function Replace-SessionLiteral([string]$Text,[string]$Old,[string]$New) {
     # Get-SessionDriver normalizes the source to LF. Multiline literals in
@@ -442,7 +442,7 @@ $sessionSingles=[ordered]@{
     '--test-gui-max-path'='MaximumPathOnly'
     '--test-gui'=''
 }
-$sessionGroups=@('--test-gui-unicode-open','--test-gui-zip-host','--test-gui-zip-mutation','--test-gui-zip-unicode-delete','--test-gui-zip-unicode-create','--test-gui-zip-unicode-create-long-target','--test-gui-zip-unicode-create-long-source','--test-gui-zip-unicode-create-cancel','--test-gui-zip-unicode-create-collision','--test-gui-zip-unicode-add','--test-gui-7zip-host','--test-gui-7zip-resolved-recovery','--test-gui-renamer','--test-recycle-restore')
+$sessionGroups=@('--test-gui-unicode-open','--test-gui-zip-host','--test-gui-zip-unicode-tree','--test-gui-zip-mutation','--test-gui-zip-unicode-delete','--test-gui-zip-unicode-create','--test-gui-zip-unicode-create-long-target','--test-gui-zip-unicode-create-long-source','--test-gui-zip-unicode-create-cancel','--test-gui-zip-unicode-create-collision','--test-gui-zip-unicode-add','--test-gui-7zip-host','--test-gui-7zip-resolved-recovery','--test-gui-renamer','--test-recycle-restore')
 $sessionBlocked=[ordered]@{
     '--test-gui-archive-recovery'='Dedicated recovery startup mode must run in a separate process; use manage.cmd --test-gui-archive-recovery'
     '--test-gui-large-unicode-copy'='Instrumented copy startup and independent checkpoints'
@@ -777,8 +777,10 @@ foreach ($mode in $sessionModes) {
     if ($sessionSet.Contains('--test-gui-unicode-open')) {
         foreach ($case in @(Get-ValidatedCases UnicodeOpenCase)) { Add-SessionCase $mode "$mode --test-gui-unicode-open $case" @{UnicodeOpenCase=$case} }
     }
-    if ($sessionSet.Contains('--test-gui-zip-host')) {
-        foreach ($case in @(Get-ValidatedCases ZipHostEncryption)) { Add-SessionCase $mode "$mode ZIP Deflate $case" @{ZipHostEncryption=$case} }
+    if ($sessionSet.Contains('--test-gui-zip-host') -or $sessionSet.Contains('--test-gui-zip-unicode-tree')) {
+        foreach ($case in @(Get-ValidatedCases ZipHostEncryption)) {
+            if ($sessionSet.Contains('--test-gui-zip-host') -or $case -ceq 'UnicodeTree') { Add-SessionCase $mode "$mode ZIP Deflate $case" @{ZipHostEncryption=$case} }
+        }
     }
     if ($sessionSet.Contains('--test-gui-zip-mutation') -or $sessionSet.Contains('--test-gui-zip-unicode-delete') -or
         $sessionSet.Contains('--test-gui-zip-unicode-create') -or $sessionSet.Contains('--test-gui-zip-unicode-create-long-target') -or

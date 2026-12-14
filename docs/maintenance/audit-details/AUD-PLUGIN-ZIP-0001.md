@@ -39,3 +39,5 @@
 Das vollständige historische Register ist im Original mit allen Linktexten und Zieladressen erhalten. [Fundstellenliste AUD-PLUGIN-ZIP-0001](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/audit-details/PLUGIN-ZIP.md?plain=1#L35-L55). Einschlägige Befunde bei Bedarf anhand der unten verlinkten Bereiche gezielt laden; nachfolgende nicht als Linklisten verfasste Aktualisierungen bleiben hier erhalten.
 
 - [18 historische Fundstelle(n), Originalzeilen 37–54](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/audit-details/PLUGIN-ZIP.md?plain=1#L37-L54).
+
+**14.12.2026 – ZIP-Panel Fehler 123 (CONFIRMED_STATIC):** W-Reader liefert reguläre `/`-Pfade, Snapshot lehnt diese und abschließende leere Komponenten ab. Nutzerarchiv unabhängig validiert. Neuer isolierter Hostfall UnicodeTree; RED und Korrektur noch offen. [Nachweis](../Entwicklungsjournal.md#nachweis-2026-12-14-up-03-zip-tree-red-vorbereitung).

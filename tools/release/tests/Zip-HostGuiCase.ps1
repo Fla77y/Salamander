@@ -581,6 +581,7 @@ function Test-ZipHostExtraction {
 
 # Separate real-host scenarios. The original short ASCII cases stay unchanged.
 function Initialize-ZipHostWideFixture {
+    param([switch]$Tree)
     if ($root -match '[^\x20-\x7e]' -or $root.Length -ge 200) { throw 'ZIP host fixture root must be short ASCII.' }
     $module = Join-Path (Split-Path -Parent $SalamanderExe) 'plugins\zip\zip.spl'
     if (-not (Test-Path -LiteralPath $module -PathType Leaf)) { throw "Missing built ZIP plugin: $module" }
@@ -602,10 +603,44 @@ function Initialize-ZipHostWideFixture {
     $password = 'SfxTest123'
     $options = @('a','-tzip','-mm=Deflate','-mcu=on','-bd','-y')
     if ($encrypted) { $options += @('-mem=AES256', "-p$password") }
-    $null = Invoke-ZipHostFixtureTool -Arguments ($options + @($archive,$control,$leaf)) -Directory $seed
+    $directoryName = 'nested-e' + [char]0x0301
+    if ($Tree) {
+        # ZIP specification uses '/' and an explicit directory marker.
+        # The long control name forces W dispatch even under UTF-8 ACP.
+        $zip = [IO.Compression.ZipFile]::Open($archive, [IO.Compression.ZipArchiveMode]::Create)
+        try {
+            [void]$zip.CreateEntry($directoryName + '/')
+            foreach ($name in @($control,$leaf)) {
+                $entry = $zip.CreateEntry($directoryName + '/' + $name)
+                $stream = $entry.Open()
+                try {
+                    $bytes = [IO.File]::ReadAllBytes((Join-Path $seed $name))
+                    $stream.Write($bytes, 0, $bytes.Length)
+                }
+                finally { $stream.Dispose() }
+            }
+        }
+        finally { $zip.Dispose() }
+        $zip = [IO.Compression.ZipFile]::OpenRead($archive)
+        try {
+            $actualPaths = @($zip.Entries | ForEach-Object FullName)
+            $expectedPaths = @(($directoryName + '/'), ($directoryName + '/' + $control), ($directoryName + '/' + $leaf))
+            Assert-True (($actualPaths -join [char]0) -ceq ($expectedPaths -join [char]0)) 'ZIP fixture stored exact forward slash paths'
+        }
+        finally { $zip.Dispose() }
+        $null = Invoke-ZipHostFixtureTool -Arguments @('t','-bd',$archive) -Directory $seed
+    }
+    else {
+        $null = Invoke-ZipHostFixtureTool -Arguments ($options + @($archive,$control,$leaf)) -Directory $seed
+    }
     $options = @('x','-bd','-y',"-o$reference")
     if ($encrypted) { $options += "-p$password" }
     $null = Invoke-ZipHostFixtureTool -Arguments ($options + @($archive)) -Directory $seed
+    if ($Tree) {
+        $top = @([IO.Directory]::EnumerateFileSystemEntries($reference) | ForEach-Object { [IO.Path]::GetFileName($_) })
+        Assert-True ($top.Count -eq 1 -and $top[0] -ceq $directoryName) 'Independent ZIP reference exact directory name'
+        $reference = Join-Path $reference $directoryName
+    }
     $expected = @($control,$leaf)
     $actual = @([IO.Directory]::EnumerateFileSystemEntries($reference) | ForEach-Object { [IO.Path]::GetFileName($_) })
     Assert-True ((($actual | Sort-Object -CaseSensitive) -join [char]0) -ceq
@@ -618,11 +653,12 @@ function Initialize-ZipHostWideFixture {
         Plugin = [IO.Path]::GetFullPath($module); Leaf = $leaf; PayloadHash = $hash
         SourceFile = $file; Encrypted = $encrypted; Password = $password
         Control = $control; ControlFile = $controlFile; ControlHash = $controlHash
+        DirectoryName = $directoryName
     }
 }
 
 function Test-ZipHostWideExtraction {
-    param([Parameter(Mandatory)]$Fixture)
+    param([Parameter(Mandatory)]$Fixture, [switch]$Tree)
     Assert-True ((Read-PanelPath) -ceq $source) 'Unicode ZIP source panel'
     Send-Keys '{TAB}'
     Assert-True ((Read-PanelPath) -ceq $destination) 'Unicode ZIP destination panel'
@@ -640,6 +676,16 @@ function Test-ZipHostWideExtraction {
     Assert-True (@($process.Modules | Where-Object {
         [string]::Equals($_.FileName, $Fixture.Plugin, [StringComparison]::OrdinalIgnoreCase)
     }).Count -eq 1) 'Exact ZIP SPL loaded in real host'
+    if ($Tree) {
+        Send-Keys '{END}'
+        Assert-True ((Read-FocusedFilename) -ceq $Fixture.DirectoryName) 'Exact Unicode ZIP directory selected'
+        Send-Keys '{ENTER}'
+        Wait-Until {
+            if ($process.HasExited) { throw 'Host exited entering Unicode ZIP directory.' }
+            if (Get-TestDialog) { throw "Unicode ZIP directory displayed a dialog: $(Get-TestDialog)" }
+            (Read-PanelPath).TrimEnd([char]92) -ceq ($Fixture.Archive + '\' + $Fixture.DirectoryName)
+        } 'Exact Unicode ZIP directory navigation'
+    }
     Send-Keys '{END}'
     Assert-True ((Read-FocusedFilename) -ceq $Fixture.Leaf) 'Exact Unicode ZIP member selected'
     Send-Keys '{UP}'

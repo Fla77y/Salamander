@@ -1020,6 +1020,7 @@
     "--test",
     "--test-zip-sfx",
     "--test-gui-zip-host",
+    "--test-gui-zip-unicode-tree",
     "--test-gui-zip-mutation",
     "--test-gui-zip-unicode-delete",
     "--test-gui-zip-unicode-create",
