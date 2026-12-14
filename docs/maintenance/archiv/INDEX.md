@@ -245,3 +245,7 @@ Ausgangs-HEAD `858b2400085f698c84917d91155a9adb30007483`, Originalpfad `docs/mai
 ## 14.12.2026 – ZIP-Create-Kollisionsnachweis rotiert
 
 Ausgangs-HEAD `dc6c2d5dba2fbd0bb178e551b5368b7196d9c6d7`, Originalpfad `docs/maintenance/Entwicklungsjournal.md`, Git-Blob `78a6e7545bcc21773417c10613da0e8a21b299f6`. [Byteidentisches Originaljournal](2026-12-14-dc6c2d5d/Entwicklungsjournal.md#nachweis-2026-12-13-up-03-zip-create-kollision). Nur abgeschlossenen Kollisionsnachweis im aktiven Journal verlinkt; W-Add-RED und neuer ZIP-Panel-Befund bleiben aktiv. Strukturgegenlauf offen.
+
+## 14.12.2026 – ZIP-Panel-Reproduktionsvorbereitung rotiert
+
+Ausgangs-HEAD `0a3efa9abedf48e286f307875d90e69aea27e7ad`, Originalpfad `docs/maintenance/Entwicklungsjournal.md`, Git-Blob `8aa89789fa8accf65b882581be102449d7d2c948`. [Byteidentisches Originaljournal](2026-12-14-0a3efa9a/Entwicklungsjournal.md#nachweis-2026-12-14-up-03-zip-tree-red-vorbereitung). Nur überholte Reproduktionsvorbereitung rotiert, ursprünglicher Anker, RED/Fix und neuer Debug-GREEN-Nachweis aktiv. Strukturgegenlauf offen.
