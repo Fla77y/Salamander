@@ -40,4 +40,4 @@ Das vollständige historische Register ist im Original mit allen Linktexten und 
 
 - [18 historische Fundstelle(n), Originalzeilen 37–54](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/audit-details/PLUGIN-ZIP.md?plain=1#L37-L54).
 
-**14.12.2026 – ZIP-Panel Fehler 123 (CONFIRMED_STATIC):** W-Reader liefert reguläre `/`-Pfade, Snapshot lehnt diese und abschließende leere Komponenten ab. Nutzerarchiv unabhängig validiert. Neuer isolierter Hostfall UnicodeTree; RED und Korrektur noch offen. [Nachweis](../Entwicklungsjournal.md#nachweis-2026-12-14-up-03-zip-tree-red-vorbereitung).
+**14.12.2026 – ZIP-Panel Fehler 123 (CONFIRMED_STATIC):** W-Reader liefert reguläre `/`-Pfade, Snapshot lehnt diese und abschließende leere Komponenten ab. Nutzerarchiv unabhängig validiert. Isolierter Hostfall UnicodeTree RED auf `de19b691` bestätigt (123); Snapshot verarbeitet nun beide Archivtrenner und einen expliziten Verzeichnismarker bei unverändertem Member.Path. Unveränderter GREEN-Gegenlauf offen. [Nachweis](../Entwicklungsjournal.md#nachweis-2026-12-14-up-03-zip-tree-red-fix).

@@ -9,6 +9,7 @@
 #include <map>
 #include <new>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <utility>
 
@@ -18,7 +19,7 @@ namespace Salamander
 // CFileData name allocations survive the enumeration callback.
 struct UnicodeArchiveMember
 {
-    std::wstring Path;
+    std::wstring Path; // exact provider spelling, including stored separators
     SalamanderSdk::UnicodeArchiveMemberV1 Metadata{}; // Metadata.Path is always null
 };
 
@@ -166,7 +167,7 @@ public:
             for (const auto index : node.Files)
             {
                 const auto& path = members_[index].Path;
-                const auto slash = path.find_last_of(L'\\');
+                const auto slash = path.find_last_of(L"/\\");
                 candidate.push_back({UnicodeArchiveRowKind::File, directory, index,
                                      path.substr(slash == std::wstring::npos ? 0 : slash + 1)});
             }
@@ -239,7 +240,7 @@ public:
                         std::find(node.Files.begin(), node.Files.end(), row.Index) == node.Files.end())
                         return ERROR_INVALID_DATA;
                     const auto& path = members_[row.Index].Path;
-                    const auto slash = path.find_last_of(L'\\');
+                    const auto slash = path.find_last_of(L"/\\");
                     if (path.substr(slash == std::wstring::npos ? 0 : slash + 1) != row.Name)
                         return ERROR_INVALID_DATA;
                     pending.push_back({false, row.Index, row.Name});
@@ -291,7 +292,7 @@ public:
                     for (auto it = child.Files.rbegin(); it != child.Files.rend(); ++it)
                     {
                         const auto& path = members_[*it].Path;
-                        const auto slash = path.find_last_of(L'\\');
+                        const auto slash = path.find_last_of(L"/\\");
                         pending.push_back({false, *it, item.RelativePath + L'\\' +
                                            path.substr(slash == std::wstring::npos ? 0 : slash + 1)});
                     }
@@ -451,18 +452,23 @@ private:
         std::size_t parent = 0;
         std::size_t start = 0;
 
+        // ZIP stores '/' separators and may end explicit directory names
+        // with a separator. Interpret these only for the panel tree; retain
+        // the original provider spelling for extraction and mutation checks.
+        std::wstring_view panelPath(member.Path);
+        if (item->IsDirectory && (panelPath.back() == L'/' || panelPath.back() == L'\\'))
+            panelPath.remove_suffix(1);
+
         for (;;)
         {
-            const std::size_t end = member.Path.find(L'\\', start);
-            const bool last = end == std::wstring::npos;
-            const std::wstring name = member.Path.substr(start, last ? end : end - start);
-            // Do not collapse absolute, empty, dot or traversal components.
-            // A slash is not a literal Windows name component. Refuse an
-            // unaddressable tree rather than silently changing the identity.
-            // Other filesystem restrictions are checked at extraction time,
-            // not by rewriting the original archive names here.
-            if (name.empty() || name == L"." || name == L".." ||
-                name.find(L'/') != std::wstring::npos)
+            const std::size_t end = panelPath.find_first_of(L"/\\", start);
+            const bool last = end == std::wstring_view::npos;
+            const std::wstring name(panelPath.substr(start, last ? end : end - start));
+            // Reject absolute, empty, dot and traversal components, including
+            // repeated separators. Only one explicit directory marker above
+            // may be ignored. Other filesystem restrictions remain checked
+            // at extraction time without rewriting the stored member name.
+            if (name.empty() || name == L"." || name == L"..")
                 return ERROR_INVALID_NAME;
 
             if (!last || item->IsDirectory)
