@@ -265,3 +265,7 @@ Ausgangs-HEAD `248a0073cc9726b2636296a4a6888fae7e8fcff8`, Originalpfad `docs/mai
 ## 15.12.2026 – W-F8-Isolationsnachweis rotiert
 
 Ausgangs-HEAD `47bd72feb1a837371f137c430a1964d76f206e6b`, Originalpfad `docs/maintenance/Entwicklungsjournal.md`, Git-Blob `8d8c6602f178dd6735e09e35167e7feb4f88af08`. [Byteidentisches Originaljournal](2026-12-15-47bd72fe/Entwicklungsjournal.md#nachweis-2026-12-15-up-03-zip-delete-isolation), ursprüngliche Anker und RED-Verweise erhalten; aktuelle Fehlerbilddiagnose und Fix aktiv, kein Abnahmestatuswechsel. Strukturgegenlauf offen.
+
+## 15.12.2026 – W-F8-Fixnachweis rotiert
+
+Ausgangs-HEAD `0fc342b26c840ab5cbf9648f61a2ca466caf5142`, Originalpfad `docs/maintenance/Entwicklungsjournal.md`, Git-Blob `88d58a6c4aaa4927d5aca3fee3aaa3d9eb665888`. [Byteidentisches Originaljournal](2026-12-15-0fc342b2/Entwicklungsjournal.md#nachweis-2026-12-15-up-03-zip-delete-refresh-fix). Ursprünglicher Anker, RED und Diagnose bleiben erhalten; neuer isolierter GREEN-Nachweis aktiv, integrierte Abnahme weiterhin offen. Strukturgegenlauf offen.
