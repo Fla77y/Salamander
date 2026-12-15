@@ -613,6 +613,7 @@ void CFilesWindow::UnpackZIPArchive(CFilesWindow* target, BOOL deleteOp, const c
 {
     CALL_STACK_MESSAGE3("CFilesWindow::UnpackZIPArchive(, %d, %s)", deleteOp, tgtPath);
     const bool wideDelete = HasUnicodeArchivePanel() && deleteOp;
+    bool refreshWideDelete = false;
     if (wideDelete)
     {
         auto* plugin = GetPluginDataForPluginIface();
@@ -1113,6 +1114,7 @@ void CFilesWindow::UnpackZIPArchive(CFilesWindow* target, BOOL deleteOp, const c
                                : PackDelFromArc(MainWindow->HWindow, this, GetZIPArchive(), PluginData.GetInterface(),
                                                 GetZIPPath(), PanelSalEnumSelection, &data))
                 {                                                   // deletion succeeded
+                    refreshWideDelete = wideDelete;
                     SetSel(FALSE, -1, TRUE);                        // explicit redraw
                     PostMessage(HWindow, WM_USER_SELCHANGED, 0, 0); // sel-change notify
                 }
@@ -1128,6 +1130,17 @@ void CFilesWindow::UnpackZIPArchive(CFilesWindow* target, BOOL deleteOp, const c
 
     UpdateWindow(MainWindow->HWindow);
     delete[] (data.Indexes);
+
+    if (refreshWideDelete)
+    {
+        // The committed W mutation invalidates the displayed snapshot.
+        // Do not wait for the snooper or an asynchronous path notification
+        // before returning to the panel. Force a new listing even if the
+        // replacement archive happens to have the same size and timestamp.
+        // No selection indices or borrowed plugin rows are in use now.
+        SetZIPArchiveSize(CQuadWord(-1, -1));
+        RefreshDirectory();
+    }
 
     //---  if any Salamander window is active, suspend mode ends
     EndStopRefresh();

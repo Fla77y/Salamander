@@ -261,3 +261,7 @@ Ausgangs-HEAD `ae8e10773df75eb86fc2ecdfb605b33d56e9ac1e`, Originalpfad `docs/mai
 ## 15.12.2026 – Archiv-Session-RED Detailnachweis rotiert
 
 Ausgangs-HEAD `248a0073cc9726b2636296a4a6888fae7e8fcff8`, Originalpfad `docs/maintenance/Entwicklungsjournal.md`, Git-Blob `83cff06c43c83874e6e11f8d21bf63572e1574d2`. [Byteidentisches Originaljournal](2026-12-15-248a0073/Entwicklungsjournal.md#nachweis-2026-12-15-up-03-zip-delete-panel-red). RED bleibt über ursprünglichen Anker vollständig auffindbar, aktive Kurzangabe und aktueller Detail-/Isolationsnachweis erhalten alle offenen Aufgaben. Strukturgegenlauf offen.
+
+## 15.12.2026 – W-F8-Isolationsnachweis rotiert
+
+Ausgangs-HEAD `47bd72feb1a837371f137c430a1964d76f206e6b`, Originalpfad `docs/maintenance/Entwicklungsjournal.md`, Git-Blob `8d8c6602f178dd6735e09e35167e7feb4f88af08`. [Byteidentisches Originaljournal](2026-12-15-47bd72fe/Entwicklungsjournal.md#nachweis-2026-12-15-up-03-zip-delete-isolation), ursprüngliche Anker und RED-Verweise erhalten; aktuelle Fehlerbilddiagnose und Fix aktiv, kein Abnahmestatuswechsel. Strukturgegenlauf offen.
