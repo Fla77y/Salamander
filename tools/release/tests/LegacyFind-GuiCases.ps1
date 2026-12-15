@@ -1653,7 +1653,15 @@ function Test-LegacyFindUnicodeMasks {
     Assert-True ((Read-LegacyFindResult -Index 0) -ceq $expected) (
         'A question mark consumes one complete supplementary character')
     $displayName = [SalamanderGuiNative]::LegacyFindDisplayedName($legacyWindow, [uint32]$process.Id, 0)
-    Assert-True ([string]::Equals($displayName, [IO.Path]::GetFileName($expected),
+    $expectedName = [IO.Path]::GetFileName($expected)
+    if (-not [string]::Equals($displayName, $expectedName, [StringComparison]::Ordinal)) {
+        $actualUnits = if ($null -eq $displayName) { '<null>' } else {
+            (@($displayName.ToCharArray() | ForEach-Object { '{0:X4}' -f [int]$_ }) -join ' ')
+        }
+        $expectedUnits = (@($expectedName.ToCharArray() | ForEach-Object { '{0:X4}' -f [int]$_ }) -join ' ')
+        Write-Host "Find MSAA label mismatch: actual UTF-16=[$actualUnits]; expected UTF-16=[$expectedUnits]"
+    }
+    Assert-True ([string]::Equals($displayName, $expectedName,
         [StringComparison]::Ordinal)) 'The result list exposes the original Unicode name as its displayed label'
 }
 

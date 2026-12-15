@@ -280,7 +280,22 @@ function Test-SevenZipDirectoryMergeHost {
             $errorText = [ZipHostDialogs]::ArchiveCopyError($mainWindowHandle, [uint32]$process.Id)
             if ($errorText) { throw "Archive copy error merging existing Unicode directory: $errorText" }
             if (-not [SalamanderGuiNative]::IsWindowEnabled($mainWindowHandle)) { return $false }
-            if (Get-TestDialog) { throw "Unexpected 7z directory extraction dialog: $(Get-TestDialog)" }
+            $dialog = Get-TestDialog
+            if ($dialog) {
+                # Normal copy progress can open between the Enabled and dialog polls.
+                if ($dialog -clike 'Copy | *' -and
+                    [ZipHostDialogs]::IsOnlyArchiveCopyProgress($mainWindowHandle, [uint32]$process.Id)) {
+                    return $false
+                }
+                # The exact observed progress popup may have closed during enumeration.
+                # Recheck the live state, and never pass on this iteration.
+                if ($dialog -ceq 'Copy | Total: | Cancel' -and
+                    [SalamanderGuiNative]::IsWindowEnabled($mainWindowHandle) -and -not (Get-TestDialog)) {
+                    return $false
+                }
+                throw "Unexpected 7z directory extraction dialog: $dialog"
+            }
+            if ([ZipHostDialogs]::IsOnlyArchiveCopyProgress($mainWindowHandle, [uint32]$process.Id)) { return $false }
             if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { return $false }
             try { (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -ceq $Fixture.Hashes[$Fixture.Relative] }
             catch [IO.IOException] { return $false }

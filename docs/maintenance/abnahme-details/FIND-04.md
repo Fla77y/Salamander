@@ -75,3 +75,5 @@ Das vollständige historische Register ist im Original mit allen Linktexten und 
 ---
 
 <!-- Originalanker: https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/abnahme-details/FIND.md?plain=1#L197; kanonische ID-Anker im Gruppenindex. -->
+
+**15.12., Volltest 0fc342b2:** Release UnicodeMasks RED beim MSAA-Anzeigenamen trotz exakter kopierter Originalidentität. Erwartete/tatsächliche UTF-16-Einheiten werden bei unveränderter Assertion diagnostiziert; Produktursache und Gegenlauf offen. [Nachweis](../Entwicklungsjournal.md#nachweis-2026-12-15-volltest-608-red)

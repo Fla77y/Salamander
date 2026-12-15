@@ -39,3 +39,5 @@
 Das vollständige historische Register ist im Original mit allen Linktexten und Zieladressen erhalten. [Fundstellenliste AUD-PLUGIN-7Z-0002](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/audit-details/PLUGIN-7Z.md?plain=1#L407-L541). Einschlägige Befunde bei Bedarf anhand der unten verlinkten Bereiche gezielt laden; nachfolgende nicht als Linklisten verfasste Aktualisierungen bleiben hier erhalten.
 
 - [132 historische Fundstelle(n), Originalzeilen 409–540](https://github.com/Fla77y/Salamander/blob/ea52c776849d7b0ebe77faa4578ee34873badfc2/docs/maintenance/audit-details/PLUGIN-7Z.md?plain=1#L409-L540).
+
+**15.12., Volltest 0fc342b2:** Debug UnicodeDirectoryMerge RED im Fortschrittsdialog-Rennfenster des Tests; Guard SHA-256 unverändert, Abschluss nicht belegt. Vorhandene verifizierte Fortschrittslogik aus 7z-Pfadtest übernommen, Gegenlauf offen. Kein neuer Produktbefund oder Statuswechsel. [Nachweis](../Entwicklungsjournal.md#nachweis-2026-12-15-volltest-608-red)
